@@ -310,7 +310,7 @@ class ExportService:
                 duration_s=float(keys["duration_s"]),
                 gain_db=float(keys["gain_db"]),
             )
-        except (KeyError, ValueError):
+        except KeyError, ValueError:
             return None
 
     def preview_export(
@@ -412,7 +412,7 @@ class ExportService:
                 size_bytes=int(keys["size"]),
                 sha256=keys["sha256"],
             )
-        except (KeyError, ValueError):
+        except KeyError, ValueError:
             return None
 
     def _export_run(

@@ -26,8 +26,9 @@ esac
 # directly so `run.sh --self-test` (and the AppImage extraction check) is exact.
 for argument in "$@"; do
     case "$argument" in
-        --self-test | --smoke-test | --smoke-separation | --preflight | --worker | \
-            --import | --install-model | --report | --help | -h)
+        --self-test | --smoke-test | --smoke-separation | --smoke-pipeline | \
+            --preflight | --worker | --import | --install-model | --report | \
+            --help | -h)
             exec "$here/StemForge" "$@"
             ;;
     esac

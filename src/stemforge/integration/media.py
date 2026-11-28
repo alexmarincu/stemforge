@@ -162,7 +162,7 @@ def _confine(root: Path, request_path: str) -> Path | None:
         return None
     try:
         candidate = (resolved_root / request_path).resolve(strict=False)
-    except (OSError, ValueError):
+    except OSError, ValueError:
         return None
     if candidate == resolved_root or not candidate.is_relative_to(resolved_root):
         return None

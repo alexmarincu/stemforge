@@ -236,7 +236,13 @@ def test_package_script_builds_zip_and_setup_from_one_tree_with_hashes() -> None
 def test_smoke_script_runs_every_frozen_flag_and_uses_a_temporary_home() -> None:
     text = _text(SMOKE_PS1)
 
-    for flag in ("--self-test", "--smoke-test", "--preflight", "--smoke-separation"):
+    for flag in (
+        "--self-test",
+        "--smoke-test",
+        "--smoke-pipeline",
+        "--preflight",
+        "--smoke-separation",
+    ):
         assert flag in text
     assert "--install-model" in text
     assert "--accept-model-licence" in text
@@ -607,7 +613,7 @@ def _bundle(tmp_path: Path, *, licence: bool = True) -> Path:
     _write(bundle / "_internal" / "models" / "models.lock.json", b"{}")
     _write(bundle / "_internal" / "torch" / "lib" / "torch_cpu.dll")
     _write(bundle / "_internal" / "torch" / "bin" / "torch_shm_manager.exe")
-    _write(bundle / "_internal" / "lameenc.cp313-win_amd64.pyd")
+    _write(bundle / "_internal" / "lameenc.cp314-win_amd64.pyd")
     for relative in (
         "ffmpeg/ffmpeg.exe",
         "ffmpeg/ffprobe.exe",

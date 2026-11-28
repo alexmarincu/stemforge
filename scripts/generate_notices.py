@@ -98,6 +98,7 @@ _LICENCE_ALIASES: Final[Mapping[str, str]] = {
 }
 
 _SPDX_EXPRESSION: Final = re.compile(r"^[A-Za-z0-9.+-]+( (?:AND|OR|WITH) [A-Za-z0-9.+-]+)*$")
+_PYTHON_RANGE: Final = re.compile(r">=3\.(\d+),<3\.(\d+)")
 
 
 class ReleaseConfigError(ValueError):
@@ -325,6 +326,23 @@ def read_version(version_file: Path) -> str:
     raise ValueError(f"{version_file} does not define __version__")
 
 
+def python_minor(root: Path) -> str:
+    """The one CPython minor named by ``[project].requires-python``.
+
+    The range must be ``>=3.N,<3.N+1``. The generated notices expand this value
+    so they cannot name an interpreter the pin excludes.
+    """
+    with (root / "pyproject.toml").open("rb") as handle:
+        requires = str(tomllib.load(handle)["project"]["requires-python"])
+    match = _PYTHON_RANGE.fullmatch(requires)
+    if match is None or int(match.group(2)) != int(match.group(1)) + 1:
+        raise ValueError(
+            "requires-python must name exactly one CPython minor as "
+            f"'>=3.N,<3.N+1', got {requires!r}"
+        )
+    return f"3.{match.group(1)}"
+
+
 def generate(
     root: Path,
     destination: Path,
@@ -336,11 +354,12 @@ def generate(
     config = load_release(root / "packaging/release.toml")
     config.require_valid()
     version = read_version(root / config.version_file)
+    python = python_minor(root)
     lock = _read_lock(root / config.paths["uv_lock"])
     vendor = _read_json(root / config.paths["vendor_lock"])
     _verify_vendor_sources(root / config.paths["vendor_sources"], vendor)
     _verify_source_offer_record(vendor, config)
-    native = _read_native(root / config.paths["native_manifest"])
+    native = _read_native(root / config.paths["native_manifest"], python=python)
     overrides = _read_python_overrides(root / config.paths["python_manifest"])
     dist_infos = _dist_info_map(site_packages or _site_packages(root / config.paths["venv"]))
 
@@ -577,7 +596,7 @@ def _verify_source_offer_record(vendor: Mapping[str, object], config: ReleaseCon
             )
 
 
-def _read_native(path: Path) -> tuple[NativeComponent, ...]:
+def _read_native(path: Path, *, python: str) -> tuple[NativeComponent, ...]:
     with path.open("rb") as handle:
         data = tomllib.load(handle)
     entries = data.get("component")
@@ -596,8 +615,8 @@ def _read_native(path: Path) -> tuple[NativeComponent, ...]:
                 kind=str(mapping["kind"]),
                 spdx=str(mapping["spdx"]),
                 homepage=str(mapping.get("homepage", "")),
-                source=str(mapping.get("source", "")),
-                notice=str(mapping.get("notice", "")).strip(),
+                source=str(mapping.get("source", "")).replace("{python}", python),
+                notice=str(mapping.get("notice", "")).strip().replace("{python}", python),
                 copyright=str(mapping.get("copyright", "")),
                 texts=tuple(str(item) for item in mapping.get("texts", ())),
                 packages=tuple(str(item) for item in mapping.get("packages", ())),

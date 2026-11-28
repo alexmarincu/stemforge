@@ -207,9 +207,9 @@ See [`LICENSES/numpy/`](./LICENSES/numpy/).
 - **Licence:** `PSF-2.0`
 - **Copyright:** Copyright (c) 2001-2026 the Python Software Foundation
 - **Upstream:** https://www.python.org/
-- **Source:** https://github.com/python/cpython/tree/3.13
+- **Source:** https://github.com/python/cpython/tree/3.14
 
-StemForge's frozen payload embeds CPython 3.13 under the Python Software
+StemForge's frozen payload embeds CPython 3.14 under the Python Software
 Foundation License 2.0. The Windows runtime also conveys OpenSSL
 (`libssl`/`libcrypto`, Apache-2.0) and the Microsoft Visual C++ runtime, which
 are noticed below.
@@ -227,9 +227,9 @@ See [`LICENSES/python-runtime/`](./LICENSES/python-runtime/).
 - **Source:** https://gitlab.gnome.org/GNOME/pygobject/-/tags/3.50.2
 
 PyGObject is the GTK/WebKit bridge used by pywebview in the Linux bundle. It is
-built for the frozen CPython 3.13 and shipped as a separate, replaceable `gi`
-package under `_internal/`, so the LGPL relinking right is preserved. The GTK 3,
-WebKitGTK 4.1, and Soup 3 typelibs and shared libraries remain host-provided;
+built for the frozen CPython 3.14 and shipped as a separate, replaceable `gi`
+package under `_internal/`, so the LGPL relinking right is preserved. The GTK
+3, WebKitGTK 4.1, and Soup 3 typelibs and shared libraries remain host-provided;
 PyGObject does not carry them.
 
 Licence text: [`LGPL-2.1-or-later`](./LICENSES/common/LGPL-2.1-or-later.txt).

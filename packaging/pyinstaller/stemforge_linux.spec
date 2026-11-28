@@ -8,10 +8,11 @@ torch/Demucs imports happen inside ``run()``, so they are listed as hidden
 imports; ``torch/test`` and ``torch/bin`` are trimmed (162 MB measured).
 
 PyGObject is part of the payload because the frozen CPython cannot borrow the
-host's ``gi`` (it is built for the host Python, not 3.13). The GTK/WebKit
-typelibs and shared libraries stay host-provided, so ``libstdc++.so.6`` and
-``libgcc_s.so.1`` are deliberately not bundled: host WebKitGTK/ICU must resolve
-their C++ ABI against the same runtime as the rest of the desktop stack.
+host's ``gi`` (it is built for the host Python, not the frozen CPython). The
+GTK/WebKit typelibs and shared libraries stay host-provided, so
+``libstdc++.so.6`` and ``libgcc_s.so.1`` are deliberately not bundled: host
+WebKitGTK/ICU must resolve their C++ ABI against the same runtime as the rest
+of the desktop stack.
 """
 
 from pathlib import Path

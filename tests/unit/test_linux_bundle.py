@@ -549,6 +549,19 @@ def test_run_sh_falls_back_to_browser_mode() -> None:
     assert "vendor/rubberband" in script
 
 
+def test_run_sh_short_circuits_every_headless_smoke_flag() -> None:
+    script = (PROJECT_ROOT / "packaging" / "linux" / "run.sh").read_text("utf-8")
+
+    for flag in (
+        "--self-test",
+        "--smoke-test",
+        "--smoke-separation",
+        "--smoke-pipeline",
+        "--preflight",
+    ):
+        assert flag in script, flag
+
+
 def test_the_smoke_script_covers_the_appimage() -> None:
     script = (PROJECT_ROOT / "packaging" / "linux" / "smoke-test.sh").read_text("utf-8")
 
@@ -556,6 +569,7 @@ def test_the_smoke_script_covers_the_appimage() -> None:
     assert "--appimage-extract-and-run" in script
     assert "--self-test" in script
     assert "--smoke-test" in script
+    assert "--smoke-pipeline" in script
 
 
 def test_the_bundle_readme_documents_the_host_contract() -> None:
@@ -576,6 +590,7 @@ def test_the_bundle_readme_documents_the_host_contract() -> None:
         "--appimage-extract-and-run",
         "--self-test",
         "--smoke-test",
+        "--smoke-pipeline",
         "--with-separation",
         "unsigned",
     ):

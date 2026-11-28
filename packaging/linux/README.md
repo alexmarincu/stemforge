@@ -153,6 +153,7 @@ Run these from the extracted Bundle:
 ./run.sh --preflight             # human-readable dependency report; --json too
 ./run.sh --self-test             # imports the runtime and executes the vendor tools
 ./run.sh --smoke-test            # boots the local server and polls it
+./run.sh --smoke-pipeline        # ffmpeg decode, Rubber Band shift, ffmpeg export
 ./run.sh --install-model --accept-model-licence
 ./run.sh --smoke-separation      # one-second synthetic separation; needs the model
 ```

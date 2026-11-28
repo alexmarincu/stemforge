@@ -924,7 +924,7 @@ class ArtifactStore:
         for line in lines:
             try:
                 payload = json.loads(line)
-            except (json.JSONDecodeError, TypeError, ValueError):
+            except json.JSONDecodeError, TypeError, ValueError:
                 continue
             if not isinstance(payload, dict):
                 continue
@@ -1309,7 +1309,7 @@ def _read_manifest(
 
     try:
         decoded: object = json.loads(raw)
-    except (json.JSONDecodeError, TypeError, ValueError):
+    except json.JSONDecodeError, TypeError, ValueError:
         return _ManifestResult(_ManifestStatus.INVALID)
     if not isinstance(decoded, dict):
         return _ManifestResult(_ManifestStatus.INVALID)
@@ -1537,7 +1537,7 @@ def _read_manifest_json(path: Path) -> Mapping[str, object] | None:
     """Best-effort read used for LRU metadata, including newer schema versions."""
     try:
         decoded: object = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError, TypeError, ValueError):
+    except OSError, json.JSONDecodeError, TypeError, ValueError:
         return None
     if not isinstance(decoded, dict):
         return None

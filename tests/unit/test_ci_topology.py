@@ -70,7 +70,7 @@ COVERAGE_PRODUCERS = {
 }
 
 # Recorded topology for the release workflow.
-RELEASE_WORKFLOW_SHA256 = "103dda0cd888ebe1c85069da5fdec00ce4012b484478418132f9839068770f82"
+RELEASE_WORKFLOW_SHA256 = "d5b798467378c2a977b53cec82299fa6d6e12c87d13bc62bb2afcf3aad826007"
 
 
 def _load(path: Path) -> dict[str, Any]:
@@ -152,6 +152,23 @@ def test_every_workflow_file_parses() -> None:
     for path in paths:
         workflow = _load(path)
         assert isinstance(workflow.get("jobs"), dict), path
+
+
+def test_every_setup_uv_pin_matches_the_supported_python_minor() -> None:
+    from scripts.generate_notices import python_minor
+
+    minor = python_minor(REPO_ROOT)
+    pins = 0
+    for path in sorted(WORKFLOW_DIR.glob("*.yml")):
+        workflow = _load(path)
+        for job in workflow.get("jobs", {}).values():
+            for step in job.get("steps", []):
+                if not str(step.get("uses", "")).startswith("astral-sh/setup-uv"):
+                    continue
+                pins += 1
+                version = step.get("with", {}).get("python-version")
+                assert version == minor, f"{path}: setup-uv pins {version!r}, expected {minor!r}"
+    assert pins > 0
 
 
 @pytest.mark.parametrize(

@@ -218,7 +218,7 @@ def system_locale() -> str | None:
             return _normalize_system_locale(value)
     try:
         value = locale.getlocale()[0]
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return None
     return _normalize_system_locale(value)
 
@@ -291,7 +291,7 @@ def _render(
 def _format(message_id: str, text: str, placeholders: Mapping[str, object]) -> str:
     try:
         return text.format_map(placeholders)
-    except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+    except AttributeError, IndexError, KeyError, TypeError, ValueError:
         _LOG.warning("message %r could not be formatted; rendering it verbatim", message_id)
         return text
 

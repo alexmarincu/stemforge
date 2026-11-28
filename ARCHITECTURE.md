@@ -48,7 +48,7 @@ These constraints shape the code; they are not preferences.
 | Constraint | Consequence in the code |
 |---|---|
 | GPL-3.0-only with Corresponding Source | [`LICENSE`](LICENSE), generated [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) and [`SOURCE_OFFER.md`](SOURCE_OFFER.md), and a `LICENSES/` tree in every Bundle. |
-| Python 3.13 only | `requires-python = ">=3.13,<3.14"` in [`pyproject.toml`](pyproject.toml); the frozen CPython is the only interpreter shipped. |
+| Python 3.14 only | `requires-python = ">=3.14,<3.15"` in [`pyproject.toml`](pyproject.toml); the frozen CPython is the only interpreter shipped (ADR [0020](docs/adr/0020-the-runtime-is-cpython-3-14.md)). |
 | CPU-only torch | Torch is a direct dependency from the `pytorch-cpu` index, and both build scripts refuse a non-`+cpu` wheel. |
 | Linux and Windows only, x86-64 with AVX2 | Preflight rejects other systems (exit 7); PyInstaller specs and packaging scripts exist only for these targets. |
 | Host GTK 3, WebKitGTK 4.1, Soup 3, and GStreamer on Linux | The Bundle does not carry them; `run.sh` falls back to browser mode when the native stack is absent (ADR [0011](docs/adr/0011-the-linux-appimage-is-a-thin-host-dependent-wrapper.md)). |
@@ -237,7 +237,7 @@ outside the layer contract:
 | Module | Responsibility |
 |---|---|
 | `__main__.py` | CLI parsing, launch order, headless modes, worker dispatch, fatal boxes. |
-| `smoke.py` | `--self-test`, `--smoke-test`, and `--smoke-separation`. |
+| `smoke.py` | `--self-test`, `--smoke-test`, `--smoke-separation`, and `--smoke-pipeline`. |
 | `logging_setup.py` | App log, per-Job logs, and Job-log retention. |
 
 ### 5.3 Key types and where they live
@@ -333,6 +333,7 @@ Every mode returns a process exit code and never opens the workspace window.
 | `--self-test` | Checks the runtime, data roots, Bundle roots, assets, vendor binaries, and CPU torch build. | Emits a JSON report; `stemforge --self-test` is part of `scripts/check.sh`. |
 | `--smoke-test` | Runs the self-test, then boots the local server headlessly and polls `/` for HTTP 200. | Used by the frozen-bundle CI gate. |
 | `--smoke-separation` | Runs a one-second synthetic WAV through the real worker with the installed weights. | Never downloads; also asserts the worker's RSS ceiling. |
+| `--smoke-pipeline` | Decodes a synthetic tone with FFmpeg, shifts it one semitone with Rubber Band, and exports it with FFmpeg. | Needs no weights and no network; both frozen-bundle smoke scripts run it. |
 | `--worker separation` | Internal dispatch to `workers.separation.run`. | Scanned before argparse, environment setup, and the instance lock, so a second process can still run the bundled worker. |
 
 The model-install Job precedes Separation: it verifies installed weights first (an

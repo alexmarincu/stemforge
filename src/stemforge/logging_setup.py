@@ -54,7 +54,7 @@ class _CappedFileHandler(logging.FileHandler):
         if stream is not None:
             try:
                 self._size = stream.tell()
-            except (OSError, ValueError):
+            except OSError, ValueError:
                 self._size = self._max_bytes
 
 

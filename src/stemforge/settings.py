@@ -254,7 +254,7 @@ class SettingsStore:
 
         try:
             payload: object = json.loads(raw)
-        except (json.JSONDecodeError, TypeError, ValueError):
+        except json.JSONDecodeError, TypeError, ValueError:
             return self._recover_corrupt(raw, reason="invalid JSON")
 
         if not isinstance(payload, dict):
@@ -370,7 +370,7 @@ def read_language(paths: AppPaths) -> str | None:
     try:
         raw = (paths.config / SETTINGS_FILENAME).read_text(encoding="utf-8")
         payload: object = json.loads(raw)
-    except (OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError):
+    except OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError:
         return None
     if not isinstance(payload, Mapping):
         return None

@@ -205,7 +205,7 @@ def _locked_archives(lock: Mapping[str, object]) -> dict[str, tuple[str, int | N
             size = source.get("size")
             try:
                 recorded[sha] = (filename, int(size) if size is not None else None)
-            except (TypeError, ValueError):
+            except TypeError, ValueError:
                 recorded[sha] = (filename, None)
     return recorded
 
