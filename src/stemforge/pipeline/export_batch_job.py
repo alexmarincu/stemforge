@@ -1,6 +1,6 @@
 """Batch Export Job: every output of one Artifact set, one format, one folder.
 
-A batch is one Job (ADR 0015). It plans the active version's outputs in card
+A batch is one Job (ADR 0016). It plans the active version's outputs in card
 order — Vocals, Instrumental, Drums, Bass, Other — probes them once to check
 free space for the whole set, then runs the existing single-target
 :func:`~stemforge.pipeline.export_job.run_export_job` per item. Item-level

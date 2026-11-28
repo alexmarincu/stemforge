@@ -506,7 +506,7 @@ store directly.
 
 A batch exports every output of one Artifact set — the version tab the Outputs card shows,
 never the Original — in one format and to one existing folder. It is **one `EXPORT_BATCH`
-Job**, not N Export Jobs (ADR 0015), so the Job bar shows aggregate progress, Cancel stops
+Job**, not N Export Jobs (ADR 0016), so the Job bar shows aggregate progress, Cancel stops
 the whole batch, and the runner records one identity and one history entry.
 
 1. `WorkspaceService.export_batch_targets` plans the active version in card order: Vocals,
