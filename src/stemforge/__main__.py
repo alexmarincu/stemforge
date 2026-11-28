@@ -698,13 +698,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.self_test or args.smoke_test or args.smoke_separation or args.smoke_pipeline:
         from stemforge import smoke
 
-        if args.self_test:
-            return smoke.self_test(report=args.report)
-        if args.smoke_test:
-            return smoke.smoke_test(report=args.report)
-        if args.smoke_separation:
-            return smoke.smoke_separation(report=args.report)
-        return smoke.smoke_pipeline(report=args.report)
+        commands = (
+            (args.self_test, smoke.self_test),
+            (args.smoke_test, smoke.smoke_test),
+            (args.smoke_separation, smoke.smoke_separation),
+            (args.smoke_pipeline, smoke.smoke_pipeline),
+        )
+        for enabled, command in commands:
+            if enabled:
+                return command(report=args.report)
+        raise AssertionError("a smoke flag was set but not dispatched")
 
     if args.preflight:
         return _run_preflight(paths, args)

@@ -154,6 +154,23 @@ def test_every_workflow_file_parses() -> None:
         assert isinstance(workflow.get("jobs"), dict), path
 
 
+def test_every_setup_uv_pin_matches_the_supported_python_minor() -> None:
+    from scripts.generate_notices import python_minor
+
+    minor = python_minor(REPO_ROOT)
+    pins = 0
+    for path in sorted(WORKFLOW_DIR.glob("*.yml")):
+        workflow = _load(path)
+        for job in workflow.get("jobs", {}).values():
+            for step in job.get("steps", []):
+                if not str(step.get("uses", "")).startswith("astral-sh/setup-uv"):
+                    continue
+                pins += 1
+                version = step.get("with", {}).get("python-version")
+                assert version == minor, f"{path}: setup-uv pins {version!r}, expected {minor!r}"
+    assert pins > 0
+
+
 @pytest.mark.parametrize(
     "path",
     [CI, NIGHTLY, LINUX_BUNDLE, WINDOWS_BUNDLE],

@@ -34,6 +34,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, Final
 
@@ -829,6 +830,16 @@ def _write_smoke_wav(path: Path, *, seconds: float = SMOKE_SEPARATION_SECONDS) -
     path.write_bytes(header + data)
 
 
+def _riff_chunks(data: bytes) -> Iterator[tuple[bytes, bytes]]:
+    """Yield ``(chunk id, body)`` for a RIFF/WAVE payload, word-aligned."""
+    offset = 12
+    while offset + 8 <= len(data):
+        chunk_id = data[offset : offset + 4]
+        size = struct.unpack("<I", data[offset + 4 : offset + 8])[0]
+        yield chunk_id, data[offset + 8 : offset + 8 + size]
+        offset += 8 + size + (size & 1)
+
+
 def _wav_facts(path: Path) -> tuple[int, int, int, float] | None:
     try:
         data = path.read_bytes()
@@ -836,20 +847,15 @@ def _wav_facts(path: Path) -> tuple[int, int, int, float] | None:
         return None
     if len(data) < 12 or data[:4] != b"RIFF" or data[8:12] != b"WAVE":
         return None
-    offset = 12
     fmt: tuple[int, int, int] | None = None
-    while offset + 8 <= len(data):
-        chunk_id = data[offset : offset + 4]
-        size = struct.unpack("<I", data[offset + 4 : offset + 8])[0]
-        body = data[offset + 8 : offset + 8 + size]
+    for chunk_id, body in _riff_chunks(data):
         if chunk_id == b"fmt " and len(body) >= 16:
             tag, channels, rate = struct.unpack_from("<HHI", body, 0)
             fmt = (tag, channels, rate)
         elif chunk_id == b"data" and fmt is not None:
             tag, channels, rate = fmt
-            frames = size // max(1, channels * 4)
+            frames = len(body) // max(1, channels * 4)
             return tag, channels, rate, frames / rate if rate else 0.0
-        offset += 8 + size + (size & 1)
     return None
 
 
@@ -865,12 +871,8 @@ def _wav_frequency_hz(path: Path) -> float | None:
         return None
     if len(data) < 12 or data[:4] != b"RIFF" or data[8:12] != b"WAVE":
         return None
-    offset = 12
     fmt: tuple[int, int] | None = None
-    while offset + 8 <= len(data):
-        chunk_id = data[offset : offset + 4]
-        size = struct.unpack("<I", data[offset + 4 : offset + 8])[0]
-        body = data[offset + 8 : offset + 8 + size]
+    for chunk_id, body in _riff_chunks(data):
         if chunk_id == b"fmt " and len(body) >= 16:
             tag, channels, rate = struct.unpack_from("<HHI", body, 0)
             if tag not in (3, 0xFFFE) or channels < 1 or rate == 0:
@@ -894,7 +896,6 @@ def _wav_frequency_hz(path: Path) -> float | None:
                     crossings += 1
             seconds = (end - start) / rate
             return crossings / seconds if seconds > 0 else None
-        offset += 8 + size + (size & 1)
     return None
 
 

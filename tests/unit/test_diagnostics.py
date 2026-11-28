@@ -36,7 +36,7 @@ def _facts(**overrides: object) -> diagnostics.DiagnosticsFacts:
         os_version="6.8.0",
         arch="x86_64",
         session_type="wayland",
-        python_version="3.13.18",
+        python_version="3.14.10",
         frozen=False,
         pyinstaller_version="6.22.3",
         cpu_model="Fixture CPU",
@@ -83,7 +83,7 @@ def test_report_has_the_full_structure() -> None:
     lines = text.splitlines()
 
     assert lines[0] == "StemForge 9.9.9 · source · Linux 6.8.0 x86_64 · wayland"
-    assert lines[1] == "Python 3.13.18 · source · PyInstaller 6.22.3"
+    assert lines[1] == "Python 3.14.10 · source · PyInstaller 6.22.3"
     assert lines[2] == ("CPU Fixture CPU, 4/8 · RAM 16.0 GB · free disk (cache) 120.0 GB")
     assert lines[3] == "Preflight: window ok | preview ok | bundle ok | storage ok"
     assert lines[4] == (

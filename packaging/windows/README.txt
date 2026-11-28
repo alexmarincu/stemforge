@@ -77,6 +77,7 @@ These commands exit without opening a window. Exit codes are authoritative; add
     StemForge.exe --preflight
     StemForge.exe --self-test
     StemForge.exe --smoke-test
+    StemForge.exe --smoke-pipeline
     StemForge.exe --smoke-separation
 
 --preflight exit 5 means WebView2 or .NET Framework 4.8 is missing. Exit 6 means

@@ -237,7 +237,7 @@ outside the layer contract:
 | Module | Responsibility |
 |---|---|
 | `__main__.py` | CLI parsing, launch order, headless modes, worker dispatch, fatal boxes. |
-| `smoke.py` | `--self-test`, `--smoke-test`, and `--smoke-separation`. |
+| `smoke.py` | `--self-test`, `--smoke-test`, `--smoke-separation`, and `--smoke-pipeline`. |
 | `logging_setup.py` | App log, per-Job logs, and Job-log retention. |
 
 ### 5.3 Key types and where they live
@@ -333,6 +333,7 @@ Every mode returns a process exit code and never opens the workspace window.
 | `--self-test` | Checks the runtime, data roots, Bundle roots, assets, vendor binaries, and CPU torch build. | Emits a JSON report; `stemforge --self-test` is part of `scripts/check.sh`. |
 | `--smoke-test` | Runs the self-test, then boots the local server headlessly and polls `/` for HTTP 200. | Used by the frozen-bundle CI gate. |
 | `--smoke-separation` | Runs a one-second synthetic WAV through the real worker with the installed weights. | Never downloads; also asserts the worker's RSS ceiling. |
+| `--smoke-pipeline` | Decodes a synthetic tone with FFmpeg, shifts it one semitone with Rubber Band, and exports it with FFmpeg. | Needs no weights and no network; both frozen-bundle smoke scripts run it. |
 | `--worker separation` | Internal dispatch to `workers.separation.run`. | Scanned before argparse, environment setup, and the instance lock, so a second process can still run the bundled worker. |
 
 The model-install Job precedes Separation: it verifies installed weights first (an

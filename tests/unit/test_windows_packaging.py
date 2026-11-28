@@ -613,7 +613,7 @@ def _bundle(tmp_path: Path, *, licence: bool = True) -> Path:
     _write(bundle / "_internal" / "models" / "models.lock.json", b"{}")
     _write(bundle / "_internal" / "torch" / "lib" / "torch_cpu.dll")
     _write(bundle / "_internal" / "torch" / "bin" / "torch_shm_manager.exe")
-    _write(bundle / "_internal" / "lameenc.cp313-win_amd64.pyd")
+    _write(bundle / "_internal" / "lameenc.cp314-win_amd64.pyd")
     for relative in (
         "ffmpeg/ffmpeg.exe",
         "ffmpeg/ffprobe.exe",
