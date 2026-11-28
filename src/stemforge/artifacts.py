@@ -1049,7 +1049,7 @@ class ArtifactStore:
             return RemoveReport(source_removed=existed, renders_removed=tuple(removed_renders))
 
     def youtube_cache_bytes(self) -> int:
-        """The size of ``<cache>/yt-dlp/`` for the Settings & About row."""
+        """The size of ``<cache>/yt-dlp/`` for the Settings row."""
         with self._lock:
             return _directory_size(self.youtube_cache_dir)
 

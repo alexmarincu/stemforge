@@ -149,17 +149,11 @@ async def test_the_romanian_page_covers_the_main_screen_about_and_export(
             "Trage un fișier local sau importă de pe YouTube. Totul rulează pe această mașină."
         )
 
-        user.find(marker="settings-about").click()
-        await user.should_see("Setări și despre")
-        await user.should_see(marker="about-licence-authoritative")
-        assert _only(user, "about-licence-authoritative").text == (
-            "Versiunile în engleză ale fișierelor de licență sunt autoritative."
-        )
-        await user.should_see(marker="about-translation-credit")
-        assert _only(user, "about-translation-credit").text == (
-            "Traducere în română: StemForge contributors."
-        )
+        user.find(marker="open-settings").click()
+        await user.should_see("Setări")
+        await user.should_see("Stocare")
         await user.should_see("Comportament")
+        await user.should_see("Asistență")
         await user.should_see("Limbă")
         assert _only(user, "language-hint").text == "Modificările se aplică imediat."
         select = _only(user, "language-select")
@@ -168,6 +162,18 @@ async def test_the_romanian_page_covers_the_main_screen_about_and_export(
         assert select.options["en"] == "English"
         assert select.options["ro"] == "Română"
         user.find(marker="settings-close").click()
+
+        user.find(marker="open-about").click()
+        await user.should_see("Despre")
+        await user.should_see(marker="about-licence-authoritative")
+        assert _only(user, "about-licence-authoritative").text == (
+            "Versiunile în engleză ale fișierelor de licență sunt autoritative."
+        )
+        await user.should_see(marker="about-translation-credit")
+        assert _only(user, "about-translation-credit").text == (
+            "Traducere în română: StemForge contributors."
+        )
+        user.find(marker="about-close").click()
 
         harness.media.fail_probe = True
         harness.dialog._selections = [(str(harness.source_file("Broken.wav")),)]

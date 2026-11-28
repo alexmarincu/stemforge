@@ -476,10 +476,11 @@ async def test_the_gate_shows_size_revision_licence_and_consent(tmp_path: Path) 
             assert _enabled(user, "model-download") is True
             await user.should_not_see(marker="separation-action")
 
-            # Licence details opens About, not a modal of its own.
+            # Licence details opens About, not the Settings dialog.
             user.find(marker="model-licence-details").click()
-            await user.should_see(marker="settings-dialog")
-            user.find(marker="settings-close").click()
+            await user.should_see(marker="about-dialog")
+            await user.should_see(marker="about-weights-note")
+            user.find(marker="about-close").click()
 
             # The rest of the app stays usable without the model.
             assert _enabled(user, "add-audio") is True

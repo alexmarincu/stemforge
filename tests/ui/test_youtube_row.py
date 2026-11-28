@@ -305,9 +305,9 @@ async def test_the_toggle_hides_only_the_youtube_row_and_keeps_consent(
         await user.should_see(marker="youtube-action")
         await user.should_see(marker="dropzone")
 
-        user.find(marker="settings-about").click()
+        user.find(marker="open-settings").click()
         await user.should_see(marker="settings-dialog")
-        await user.should_see("Settings & About")
+        await user.should_see("Settings")
         await user.should_see("YouTube import")
         await user.should_see("Off hides YouTube import.")
         user.find(marker="youtube-toggle").click()
@@ -327,7 +327,7 @@ async def test_the_toggle_hides_only_the_youtube_row_and_keeps_consent(
             is False
         )
 
-        user.find(marker="settings-about").click()
+        user.find(marker="open-settings").click()
         user.find(marker="youtube-toggle").click()
         user.find(marker="settings-close").click()
 

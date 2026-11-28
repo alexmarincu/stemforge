@@ -352,7 +352,7 @@ async def test_clear_youtube_cache_is_a_settings_action(harness: Harness) -> Non
     (cache / "scratch.part").write_bytes(b"x" * 2_097_152)
 
     async for user, _workspace_page in _open_page(harness):
-        user.find(marker="settings-about").click()
+        user.find(marker="open-settings").click()
         await user.should_see(marker="settings-dialog")
         await user.should_see("Storage")
         await user.should_see("YouTube cache")

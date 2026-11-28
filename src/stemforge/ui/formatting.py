@@ -45,6 +45,11 @@ class ErrorCopy:
     headline: str
     action: str
 
+    @property
+    def sentence(self) -> str:
+        """The headline and action as one user-facing sentence."""
+        return f"{self.headline} {self.action}"
+
 
 @dataclass(frozen=True, slots=True)
 class ModelLicenceCopy:
