@@ -3,10 +3,10 @@
   "component": "Microsoft Edge WebView2 Evergreen Bootstrapper",
   "filename": "MicrosoftEdgeWebview2Setup.exe",
   "url": "https://go.microsoft.com/fwlink/p/?LinkId=2124703",
-  "resolved_url": "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/cc1101bc-3d8a-4c67-8678-b753ccdc08ad/MicrosoftEdgeWebview2Setup.exe",
-  "size": 1826528,
-  "sha256": "fc2972da71d43e0c57b8d85a5cb9b200ed221f723cf43052d08ca722eb0bb22e",
-  "retrieved": "2026-11-21",
+  "resolved_url": "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/9b528ab8-af1b-4197-aff0-5f4ef619d36e/MicrosoftEdgeWebview2Setup.exe",
+  "size": 1841888,
+  "sha256": "32b9a5803be0d338b20f3faf9bd0932bead82320158c03d3807eddca081494b4",
+  "retrieved": "2026-11-28",
   "license": "Microsoft proprietary redistributable; covered by Microsoft's terms, not StemForge's licence",
-  "notes": "The fwlink is Microsoft's stable Evergreen Bootstrapper entry point; the resolved URL, size and SHA-256 above are the download observed on 2026-11-21. Microsoft rotates the bootstrapper whenever a new runtime ships, so packaging/windows/package.ps1 fails closed on a size or SHA-256 mismatch and the pin must be refreshed deliberately; the replacement build is Authenticode-signed by Microsoft Corporation. The bootstrapper is shipped unmodified, embedded in the installer as a dontcopy file and included in the portable ZIP."
+  "notes": "The fwlink is Microsoft's stable Evergreen Bootstrapper entry point; the resolved URL, size and SHA-256 above are the download observed on 2026-11-28. Microsoft rotates the bootstrapper whenever a new runtime ships, so packaging/windows/package.ps1 fails closed on a size or SHA-256 mismatch and the pin must be refreshed deliberately; the replacement build is Authenticode-signed by Microsoft Corporation. The bootstrapper is shipped unmodified, embedded in the installer as a dontcopy file and included in the portable ZIP."
 }
