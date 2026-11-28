@@ -265,11 +265,11 @@ class WorkspaceService:
         return self._cache.cache_cap_bytes()
 
     def logs_dir(self) -> Path:
-        """The app's log root, shown and opened from Settings & About."""
+        """The app's log root, shown and opened from Settings → Support."""
         return self._paths.logs
 
     def youtube_cache_bytes(self) -> int:
-        """The size of ``<cache>/yt-dlp/`` shown in Settings & About."""
+        """The size of ``<cache>/yt-dlp/`` shown in Settings."""
         return self._cache.youtube_cache_bytes()
 
     def clear_youtube_cache(self) -> int:

@@ -51,7 +51,7 @@ from stemforge.integration.dialogs import (
 )
 from stemforge.integration.shell import PathOpener
 from stemforge.ui import formatting, theme
-from stemforge.ui.components.about import SettingsDialog
+from stemforge.ui.components.about import AboutDialog
 from stemforge.ui.components.diagnostics import (
     ClipboardWriter,
     DiagnosticsProvider,
@@ -75,6 +75,7 @@ from stemforge.ui.components.export import (
 )
 from stemforge.ui.components.pitch import PitchCard
 from stemforge.ui.components.separation import SeparationCard
+from stemforge.ui.components.settings import SettingsDialog
 from stemforge.ui.components.youtube import YouTubeRow
 from stemforge.ui.failure import JobFailure
 from stemforge.ui.toast import toast
@@ -213,7 +214,7 @@ SHELL_CSS: Final = (
 .sf-yt-disclaimer { font-size: 11px; color: var(--dim); line-height: 1.45; }
 .sf-setting-row { display: flex; align-items: center; justify-content: space-between;
   gap: 16px; padding: 8px 0; }
-.sf-settings-mark { flex: none; }
+.sf-about-mark { flex: none; }
 .sf-setting-main { display: flex; flex-direction: column; gap: 2px; }
 .sf-setting-label { font-size: 12.5px; font-weight: 550; }
 .sf-field-error { color: var(--bad-text); }
@@ -582,7 +583,7 @@ class WorkspacePage:
             self.service,
             on_job_started=self._separation_job_started,
             on_cancel=self._cancel_active_job,
-            on_open_about=self._open_settings,
+            on_open_about=self._open_about,
             on_clear_cache=self._clear_cache,
             diagnostics=context.diagnostics,
             clipboard=context.clipboard,
@@ -637,7 +638,7 @@ class WorkspacePage:
                         self._on_ended,
                         js_handler="() => emit(true)",
                     )
-                # A host outside every refreshable region so Settings & About
+                # A host outside every refreshable region so Settings or About
                 # stays open when a Job finishes and refreshes the rail footer.
                 self._dialog_host = ui.element("div")
         # The sheet is one persistent dialog; see ExportSheet.build for why.
@@ -823,12 +824,19 @@ class WorkspacePage:
         with bar:
             ui.element("i").style(f"width:{percent}%")
         with ui.element("div").classes("sf-foot-line"):
-            (
-                ui.button(i18n.t("settings.title"), on_click=self._open_settings, color=None)
-                .props("flat dense no-caps size=sm")
-                .classes("sf-fineprint")
-                .mark("settings-about")
-            )
+            with ui.row().classes("items-center gap-2"):
+                (
+                    ui.button(i18n.t("settings.title"), on_click=self._open_settings, color=None)
+                    .props("flat dense no-caps size=sm")
+                    .classes("sf-fineprint")
+                    .mark("open-settings")
+                )
+                (
+                    ui.button(i18n.t("about.title"), on_click=self._open_about, color=None)
+                    .props("flat dense no-caps size=sm")
+                    .classes("sf-fineprint")
+                    .mark("open-about")
+                )
             ui.label(i18n.t("page.version_prefix", version=__version__)).classes("sf-fineprint")
 
     @ui.refreshable_method
@@ -2713,10 +2721,8 @@ class WorkspacePage:
         self._banner.refresh()
 
     def _open_settings(self) -> None:
-        if self._dialog_host is not None:
-            self._dialog_host.clear()
-        with self._dialog_host if self._dialog_host is not None else contextlib.nullcontext():
-            SettingsDialog(
+        self._open_in_dialog_host(
+            lambda: SettingsDialog(
                 self.service,
                 on_language_change=self.context.on_language_change or self._reload_page,
                 on_youtube_toggle=self._on_youtube_toggle,
@@ -2724,6 +2730,19 @@ class WorkspacePage:
                 diagnostics=self.context.diagnostics,
                 clipboard=self.context.clipboard,
             ).open()
+        )
+
+    def _open_about(self) -> None:
+        self._open_in_dialog_host(
+            lambda: AboutDialog(self.service, open_path=self.context.open_path).open()
+        )
+
+    def _open_in_dialog_host(self, build: Callable[[], None]) -> None:
+        """Clear the shared host so at most one app dialog is open at a time."""
+        if self._dialog_host is not None:
+            self._dialog_host.clear()
+        with self._dialog_host if self._dialog_host is not None else contextlib.nullcontext():
+            build()
 
     def _reload_page(self, _preference: str) -> None:
         ui.navigate.reload()

@@ -1,9 +1,10 @@
 """Native OS shell actions: open a folder in the platform file manager.
 
-The About modal needs one OS action that is not a dialog: reveal the bundle's
-``LICENSES/`` directory. Like :mod:`stemforge.integration.dialogs`, the real
-implementation sits behind a tiny protocol so every unit and UI test injects a
-scripted opener and never launches a file manager.
+The Settings and About dialogs need one OS action that is not a dialog: reveal
+the log directory and the bundle's ``LICENSES/`` directory. Like
+:mod:`stemforge.integration.dialogs`, the real implementation sits behind a tiny
+protocol so every unit and UI test injects a scripted opener and never launches
+a file manager.
 
 Resolution is Linux/Windows only (the target matrix). A missing path is a
 coded ``licensing.files_missing`` failure, not a traceback; a launcher that

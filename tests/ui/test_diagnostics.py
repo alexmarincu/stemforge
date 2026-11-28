@@ -172,11 +172,11 @@ async def _run_failing_import(user, workspace_page, harness: Harness) -> None:
     await user.should_see(marker="import-error")
 
 
-async def test_about_has_copy_diagnostics_and_a_read_only_modal(harness: Harness) -> None:
+async def test_settings_has_copy_diagnostics_and_a_read_only_modal(harness: Harness) -> None:
     async for user, _page in _open_page(harness):
-        user.find(marker="settings-about").click()
+        user.find(marker="open-settings").click()
         await user.should_see(marker="settings-dialog")
-        user.find(marker="about-copy-diagnostics").click()
+        user.find(marker="settings-copy-diagnostics").click()
         await user.should_see(marker="diagnostics-dialog")
         await user.should_see("Contains local file paths. Review before sharing.")
         await user.should_see(marker="diagnostics-text")
@@ -195,8 +195,9 @@ async def test_copy_failure_keeps_the_text_selectable_and_says_so(
 ) -> None:
     harness.clipboard.succeeds = False
     async for user, _page in _open_page(harness):
-        user.find(marker="settings-about").click()
-        user.find(marker="about-copy-diagnostics").click()
+        user.find(marker="open-settings").click()
+        await user.should_see(marker="settings-dialog")
+        user.find(marker="settings-copy-diagnostics").click()
         await user.should_see(marker="diagnostics-dialog")
         user.find(marker="diagnostics-copy").click()
         await asyncio.sleep(0.05)

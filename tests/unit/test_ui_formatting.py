@@ -361,6 +361,7 @@ def test_a_dynamic_headline_at_the_cap_falls_back_to_the_catalog_base(
 
     assert len(copy.headline) <= formatting.MAX_HEADLINE_LENGTH
     assert (copy.headline, copy.action) == ("Catalog base headline.", "Catalog base action.")
+    assert copy.sentence == "Catalog base headline. Catalog base action."
 
 
 def test_dynamic_copy_falls_back_when_context_is_missing() -> None:
