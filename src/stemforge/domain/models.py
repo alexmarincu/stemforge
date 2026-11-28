@@ -55,7 +55,7 @@ class JobState(StrEnum):
 
 
 class ExportBatchItemState(StrEnum):
-    """One output's outcome inside a batch Export (ADR 0015)."""
+    """One output's outcome inside a batch Export (ADR 0016)."""
 
     WRITTEN = "written"
     FAILED = "failed"

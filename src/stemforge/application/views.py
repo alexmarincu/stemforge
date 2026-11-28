@@ -190,7 +190,7 @@ class ExportBatchResult:
     """A batch Job's last recorded outcomes, safe to read after any terminal state.
 
     The runner records ``result_keys`` only on success, so the per-item record
-    lives in ``ExportService`` (ADR 0015). The page reads this view instead of
+    lives in ``ExportService`` (ADR 0016). The page reads this view instead of
     inferring what was written from the Job's state.
     """
 

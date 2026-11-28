@@ -17,7 +17,7 @@ A failed Export is never a modal error: the page's one Job bar shows progress
 while the Job runs, then the inline status bar shows the destination on success
 or the coded error with Retry. Retry re-submits the same spec without reopening
 the sheet or the save dialog. A batch leaves a per-item results bar instead
-(ADR 0015); Save original uses its own sibling bar.
+(ADR 0016); Save original uses its own sibling bar.
 """
 
 from __future__ import annotations
@@ -921,7 +921,7 @@ class ExportBatchStatusBar:
 
     The headline and every row come from the per-item record, never from the
     Job's state: a failed batch may have written files, and a cancelled one
-    usually has (ADR 0015).
+    usually has (ADR 0016).
     """
 
     def build(

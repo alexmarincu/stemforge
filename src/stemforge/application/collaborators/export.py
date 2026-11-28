@@ -35,7 +35,7 @@ from stemforge.settings import SettingsStore
 
 
 class _BatchOutcomeRecord:
-    """The lock-guarded per-item record for one batch Job (ADR 0015).
+    """The lock-guarded per-item record for one batch Job (ADR 0016).
 
     It is created before the Job is submitted, so the worker can write an
     outcome the moment it starts, and it is stored by job id once the runner

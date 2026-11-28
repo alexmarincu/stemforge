@@ -132,7 +132,7 @@ ALL_CODES: Final[frozenset[str]] = frozenset(
 )
 
 # A destination-level failure would hit every remaining batch item the same
-# way, so the batch stops instead of trying them (ADR 0015).
+# way, so the batch stops instead of trying them (ADR 0016).
 EXPORT_BATCH_ABORT_CODES: Final[frozenset[str]] = frozenset(
     {EXPORT_WRITE_FAILED, STORAGE_DISK_FULL}
 )
