@@ -2,11 +2,12 @@
 
 The frozen-build contract requires ``freeze_support()`` to be the
 first statement in the main guard, and the heavy stack (NiceGUI, torch, Demucs) to
-stay out of this module's imports. ``--self-test``, ``--smoke-test``, and
-``--smoke-separation`` live in :mod:`stemforge.smoke`; ``--preflight`` runs the
-startup checks and never opens a window; ``--import`` and ``--install-model`` run
-one Job headlessly. A normal launch takes the single-instance lock before the
-preflight report, then opens the native workspace window.
+stay out of this module's imports. ``--self-test``, ``--smoke-test``,
+``--smoke-separation``, and ``--smoke-pipeline`` live in :mod:`stemforge.smoke`;
+``--preflight`` runs the startup checks and never opens a window; ``--import`` and
+``--install-model`` run one Job headlessly. A normal launch takes the
+single-instance lock before the preflight report, then opens the native workspace
+window.
 """
 
 from __future__ import annotations
@@ -48,6 +49,11 @@ def _build_parser() -> argparse.ArgumentParser:
         "--smoke-separation",
         action="store_true",
         help="run a one-second separation through the worker, then exit",
+    )
+    parser.add_argument(
+        "--smoke-pipeline",
+        action="store_true",
+        help="decode, pitch-shift, and export a synthetic tone, then exit",
     )
     parser.add_argument(
         "--preflight",
@@ -120,6 +126,7 @@ def _headless_mode(args: argparse.Namespace) -> bool:
         or args.self_test
         or args.smoke_test
         or args.smoke_separation
+        or args.smoke_pipeline
         or (args.report is not None and not args.preflight)
     )
 
@@ -678,18 +685,26 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _run_install_model(args, paths)
     if args.diagnostics or (
         args.report is not None
-        and not (args.self_test or args.smoke_test or args.smoke_separation or args.preflight)
+        and not (
+            args.self_test
+            or args.smoke_test
+            or args.smoke_separation
+            or args.smoke_pipeline
+            or args.preflight
+        )
     ):
         return _run_diagnostics(paths, args)
 
-    if args.self_test or args.smoke_test or args.smoke_separation:
+    if args.self_test or args.smoke_test or args.smoke_separation or args.smoke_pipeline:
         from stemforge import smoke
 
         if args.self_test:
             return smoke.self_test(report=args.report)
         if args.smoke_test:
             return smoke.smoke_test(report=args.report)
-        return smoke.smoke_separation(report=args.report)
+        if args.smoke_separation:
+            return smoke.smoke_separation(report=args.report)
+        return smoke.smoke_pipeline(report=args.report)
 
     if args.preflight:
         return _run_preflight(paths, args)

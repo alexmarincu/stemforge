@@ -12,12 +12,14 @@ from __future__ import annotations
 
 import argparse
 import ast
+import re
 import sys
 import tomllib
 from pathlib import Path
 from typing import Final
 
 REPO_ROOT: Final = Path(__file__).resolve().parents[1]
+_PYTHON_RANGE: Final = re.compile(r">=3\.(\d+),<3\.(\d+)")
 
 
 def _version_file(root: Path) -> str:
@@ -50,6 +52,19 @@ def package_version(root: Path, name: str) -> str:
     raise ValueError(f"uv.lock has no package named {name}")
 
 
+def python_minor(root: Path) -> str:
+    """The one CPython minor named by ``[project].requires-python``."""
+    with (root / "pyproject.toml").open("rb") as handle:
+        requires = str(tomllib.load(handle)["project"]["requires-python"])
+    match = _PYTHON_RANGE.fullmatch(requires)
+    if match is None or int(match.group(2)) != int(match.group(1)) + 1:
+        raise ValueError(
+            "requires-python must name exactly one CPython minor as "
+            f"'>=3.N,<3.N+1', got {requires!r}"
+        )
+    return f"3.{match.group(1)}"
+
+
 def _vendor_versions(root: Path) -> dict[str, str]:
     with (root / "packaging" / "vendor.lock.json").open(encoding="utf-8") as handle:
         import json
@@ -66,6 +81,7 @@ def render(root: Path) -> str:
     """Render the release notes for the version in ``root``."""
     version = read_version(root)
     yt_dlp = package_version(root, "yt-dlp")
+    python = python_minor(root)
     vendor = _vendor_versions(root)
     with (root / "packaging" / "release.toml").open("rb") as handle:
         release = tomllib.load(handle)
@@ -97,6 +113,8 @@ def render(root: Path) -> str:
         "",
         "## Shipped versions",
         "",
+        f"- **CPython {python}** is the frozen runtime; StemForge never uses the",
+        "  system Python.",
         f"- **yt-dlp {yt_dlp}** (pinned; YouTube changes can break import until a new",
         "  StemForge release — there is no runtime updater).",
         f"- FFmpeg {vendor.get('ffmpeg', 'see vendor.lock.json')} (GPL static; includes"
@@ -145,8 +163,9 @@ def render(root: Path) -> str:
         "- No loudness normalization, waveform display, stem mixer, or batch export.",
         "- One active Job: an export waits behind a Separation. The Workspace is",
         "  ephemeral; the cache and recent list survive.",
-        "- CI covers preflight, the frozen server, and the frozen separation; it does",
-        "  not exercise the native window, native dialogs, or live YouTube import.",
+        "- CI covers preflight, the frozen server, the frozen pipeline, and the",
+        "  frozen separation; it does not exercise the native window, native",
+        "  dialogs, or live YouTube import.",
         "- **Windows figures are unmeasured** in this effort (startup, render-to-first-",
         "  frame, and RSS); measuring them is hardening work, and this release does",
         "  not claim they meet the envelope.",

@@ -23,6 +23,7 @@ from scripts.generate_notices import (
     compare_trees,
     generate,
     load_release,
+    python_minor,
     release_problems,
 )
 
@@ -110,6 +111,46 @@ def test_every_package_row_declares_an_spdx_id_or_curated_expression(
 def test_curated_entries_are_present(generated: GeneratedTree, needle: str) -> None:
     notices = (generated.root / "THIRD_PARTY_NOTICES.md").read_text()
     assert needle in notices
+
+
+def test_runtime_notices_name_the_single_pinned_python_minor(
+    generated: GeneratedTree,
+) -> None:
+    """The shipped notices cannot name an interpreter the pin excludes."""
+    import re
+
+    minor = python_minor(REPO_ROOT)
+    assert f">=3.{minor.split('.')[1]}," in _requires_python()
+
+    relative_paths = (
+        "THIRD_PARTY_NOTICES.md",
+        "LICENSES/python-runtime/NOTICE.md",
+        "LICENSES/pygobject/NOTICE.md",
+    )
+    for relative in relative_paths:
+        text = (generated.root / relative).read_text()
+        assert f"CPython {minor}" in text, relative
+        assert set(re.findall(r"CPython (3\.\d+)", text)) == {minor}, relative
+
+    notices = (generated.root / "THIRD_PARTY_NOTICES.md").read_text()
+    assert f"https://github.com/python/cpython/tree/{minor}" in notices
+    for path in generated.root.rglob("*"):
+        if path.is_file():
+            assert "{python}" not in path.read_text(encoding="utf-8", errors="ignore"), path
+
+
+def test_python_minor_requires_exactly_one_supported_minor(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nrequires-python = ">=3.14,<3.16"\n', encoding="utf-8"
+    )
+
+    with pytest.raises(ValueError, match="exactly one CPython minor"):
+        python_minor(tmp_path)
+
+
+def _requires_python() -> str:
+    with (REPO_ROOT / "pyproject.toml").open("rb") as handle:
+        return str(tomllib.load(handle)["project"]["requires-python"])
 
 
 def test_pooled_texts_are_lf_and_named_by_their_content_hash(generated: GeneratedTree) -> None:

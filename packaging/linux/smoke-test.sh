@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run the frozen bundle's diagnostic flags and keep the JSON reports.
-# --self-test plus --smoke-test, no weights, exit nonzero on failure.
+# --self-test, --smoke-test, and --smoke-pipeline always run; none needs weights.
 # --with-separation and the AppImage extraction check are separate opt-ins.
 set -euo pipefail
 
@@ -72,6 +72,7 @@ mkdir -p "$STEMFORGE_HOME"
 status=0
 "$bundle/StemForge" --self-test --report "$reports/self-test.json" || status=1
 "$bundle/StemForge" --smoke-test --report "$reports/smoke-test.json" || status=1
+"$bundle/StemForge" --smoke-pipeline --report "$reports/smoke-pipeline.json" || status=1
 if ((with_separation)); then
     "$bundle/StemForge" --smoke-separation --report "$reports/smoke-separation.json" ||
         status=1

@@ -556,6 +556,7 @@ def test_the_smoke_script_covers_the_appimage() -> None:
     assert "--appimage-extract-and-run" in script
     assert "--self-test" in script
     assert "--smoke-test" in script
+    assert "--smoke-pipeline" in script
 
 
 def test_the_bundle_readme_documents_the_host_contract() -> None:
@@ -576,6 +577,7 @@ def test_the_bundle_readme_documents_the_host_contract() -> None:
         "--appimage-extract-and-run",
         "--self-test",
         "--smoke-test",
+        "--smoke-pipeline",
         "--with-separation",
         "unsigned",
     ):

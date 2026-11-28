@@ -1,4 +1,5 @@
-"""The frozen-build test flags: ``--self-test``, ``--smoke-test``, ``--smoke-separation``.
+"""The frozen-build test flags: ``--self-test``, ``--smoke-test``, ``--smoke-separation``,
+``--smoke-pipeline``.
 
 Each flag builds a JSON report, prints it to stdout, optionally
 writes it to ``--report <path>``, and returns the exit code: ``0`` when every
@@ -10,7 +11,9 @@ torch build *if* torch is installed. ``--smoke-test`` runs the same checks, then
 boots the NiceGUI server headlessly and polls ``/`` for HTTP 200.
 ``--smoke-separation`` runs a one-second synthetic source through the real
 Separation worker using the installed weights; it never downloads, and it is not
-part of ``--smoke-test``.
+part of ``--smoke-test``. ``--smoke-pipeline`` decodes a synthetic source with
+FFmpeg, shifts it one semitone with Rubber Band, and exports it with FFmpeg; it
+needs no weights and no network.
 """
 
 from __future__ import annotations
@@ -44,6 +47,10 @@ SMOKE_TIMEOUT_SECONDS: Final = 30.0
 SMOKE_SEPARATION_TIMEOUT_SECONDS: Final = 60.0
 SMOKE_SEPARATION_RSS_BYTES: Final = 2 * 1024 * 1024 * 1024
 SMOKE_SEPARATION_SECONDS: Final = 1.0
+SMOKE_PIPELINE_SECONDS: Final = 1.0
+SMOKE_PIPELINE_SEMITONES: Final = 1
+SMOKE_TONE_HZ: Final = 440.0
+SMOKE_PIPELINE_TOLERANCE_SEMITONES: Final = 0.15
 REQUIRE_VENDOR_ENV_VAR: Final = "STEMFORGE_REQUIRE_VENDOR"
 SERVER_SHUTDOWN_TIMEOUT_SECONDS: Final = 10.0
 
@@ -83,6 +90,13 @@ def _first_line(text: str, *, limit: int = 200) -> str:
     lines = [line.strip() for line in text.strip().splitlines() if line.strip()]
     line = lines[0] if lines else ""
     return line if len(line) <= limit else f"{line[: limit - 3]}..."
+
+
+def _failure_detail(exc: BaseException) -> str:
+    """One line naming a coded failure, or the exception type when uncoded."""
+    code = getattr(exc, "code", "")
+    detail = getattr(exc, "detail", None) or str(exc)
+    return f"{code or type(exc).__name__}: {detail}"
 
 
 def _require_vendor() -> bool:
@@ -477,6 +491,21 @@ def smoke_separation(*, report: Path | None = None) -> int:
     return 0 if result["ok"] and written else 1
 
 
+def smoke_pipeline(*, report: Path | None = None) -> int:
+    """``--smoke-pipeline``: a real decode, pitch shift, and export, no weights.
+
+    The synthetic source proves the frozen FFmpeg and Rubber Band binaries work
+    together end to end. A failed stage still prints one JSON report naming that
+    stage, so a bundle log says where the pipeline broke.
+    """
+    try:
+        result = _run_smoke_pipeline()
+    except Exception as exc:
+        result = _error_report("smoke-pipeline", exc)
+    written = _emit(result, report)
+    return 0 if result["ok"] and written else 1
+
+
 def _run_smoke_separation() -> Report:
     from stemforge.domain.cancellation import CancelToken
     from stemforge.engines.separation import WorkerSeparationEngine
@@ -551,13 +580,11 @@ def _run_smoke_separation() -> Report:
             wall_seconds = time.monotonic() - started
         except Exception as exc:
             wall_seconds = time.monotonic() - started
-            code = getattr(exc, "code", "")
-            detail = getattr(exc, "detail", None) or str(exc)
             _check(
                 checks,
                 "separation.worker",
                 "failed",
-                f"{code or type(exc).__name__}: {detail}",
+                _failure_detail(exc),
             )
             return _finalize(
                 {
@@ -643,6 +670,125 @@ def _run_smoke_separation() -> Report:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def _run_smoke_pipeline() -> Report:
+    import shutil
+
+    from stemforge.domain.cancellation import CancelToken
+    from stemforge.engines.media import CanonicalMetadata, ExportFormat, FfmpegTool
+    from stemforge.engines.pitch import RubberBandEngine
+
+    checks: list[Check] = []
+    paths = _check_paths(checks)
+    cache_tmp = paths.cache / "tmp"
+    cache_tmp.mkdir(mode=0o700, parents=True, exist_ok=True)
+    tmp = Path(tempfile.mkdtemp(prefix="smoke-pipeline-", dir=cache_tmp))
+    log = logging.getLogger("stemforge.smoke")
+    cancel = CancelToken()
+    started = time.monotonic()
+    media = FfmpegTool()
+    fmt = ExportFormat.FLAC24
+    report: Report = {
+        "schema": REPORT_SCHEMA,
+        "check": "smoke-pipeline",
+        "app": "stemforge",
+        "version": __version__,
+        "python": sys.version.split()[0],
+        "platform": sys.platform,
+        "frozen": resources.is_frozen(),
+        "semitones": SMOKE_PIPELINE_SEMITONES,
+        "format": fmt.value,
+        "checks": checks,
+    }
+    try:
+        source = tmp / "source.wav"
+        canonical = tmp / "canonical.wav"
+        shifted = tmp / "shifted.wav"
+        exported = tmp / f"export{fmt.suffix}"
+        _write_smoke_wav(source, seconds=SMOKE_PIPELINE_SECONDS)
+
+        try:
+            decoded = media.decode_canonical(source, canonical, cancel=cancel, log=log)
+        except Exception as exc:
+            _check(checks, "pipeline.decode", "failed", _failure_detail(exc))
+            return _finish_pipeline(report, started)
+        _check(
+            checks,
+            "pipeline.decode",
+            "ok",
+            f"{decoded.duration_s:.3f} s, {decoded.sample_rate} Hz, {decoded.channels} ch",
+        )
+
+        pitch = RubberBandEngine(media=media)
+        try:
+            pitch.shift(
+                canonical,
+                shifted,
+                semitones=SMOKE_PIPELINE_SEMITONES,
+                cancel=cancel,
+                log=log,
+            )
+        except Exception as exc:
+            _check(checks, "pipeline.pitch", "failed", _failure_detail(exc))
+            return _finish_pipeline(report, started)
+
+        source_hz = _wav_frequency_hz(canonical)
+        shifted_hz = _wav_frequency_hz(shifted)
+        if source_hz is None or shifted_hz is None or source_hz <= 0.0 or shifted_hz <= 0.0:
+            _check(checks, "pipeline.pitch", "failed", "the shifted WAV has no measurable tone")
+        else:
+            measured = 12.0 * math.log2(shifted_hz / source_hz)
+            deviation = abs(measured - float(SMOKE_PIPELINE_SEMITONES))
+            _check(
+                checks,
+                "pipeline.pitch",
+                "ok" if deviation <= SMOKE_PIPELINE_TOLERANCE_SEMITONES else "failed",
+                f"{source_hz:.1f} Hz -> {shifted_hz:.1f} Hz ({measured:+.3f} st) "
+                f"via {pitch.version}",
+            )
+
+        try:
+            media.encode_export(
+                shifted,
+                exported,
+                fmt=fmt,
+                metadata=CanonicalMetadata(title="StemForge smoke"),
+                gain_db=0.0,
+                cover=None,
+                cancel=cancel,
+                log=log,
+            )
+            info = media.probe(exported)
+        except Exception as exc:
+            _check(checks, "pipeline.export", "failed", _failure_detail(exc))
+            return _finish_pipeline(report, started)
+
+        problems: list[str] = []
+        if info.codec != "flac":
+            problems.append(f"codec={info.codec}")
+        if info.sample_rate != 44_100:
+            problems.append(f"{info.sample_rate} Hz")
+        if info.channels != 2:
+            problems.append(f"{info.channels} ch")
+        if abs(info.duration_s - SMOKE_PIPELINE_SECONDS) > 0.050:
+            problems.append(f"duration {info.duration_s:.3f} s")
+        _check(
+            checks,
+            "pipeline.export",
+            "failed" if problems else "ok",
+            ", ".join(problems)
+            if problems
+            else f"{fmt.value} {info.codec} in {info.duration_s:.3f} s",
+        )
+        return _finish_pipeline(report, started)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _finish_pipeline(report: Report, started: float) -> Report:
+    report["wall_seconds"] = round(time.monotonic() - started, 3)
+    return _finalize(report)
+
+
 def _smoke_worker_environment(paths: AppPaths, *, threads: int) -> dict[str, str]:
     environment = dict(os.environ)
     environment.update(
@@ -659,12 +805,12 @@ def _smoke_worker_environment(paths: AppPaths, *, threads: int) -> dict[str, str
     return environment
 
 
-def _write_smoke_wav(path: Path) -> None:
-    """A deterministic 1 s 440 Hz float32 stereo source, no FFmpeg required."""
-    frames = round(SMOKE_SEPARATION_SECONDS * 44_100)
+def _write_smoke_wav(path: Path, *, seconds: float = SMOKE_SEPARATION_SECONDS) -> None:
+    """A deterministic float32 stereo source, no FFmpeg required."""
+    frames = round(seconds * 44_100)
     samples = array.array("f")
     for frame in range(frames):
-        value = 0.2 * math.sin(2.0 * math.pi * 440.0 * frame / 44_100)
+        value = 0.2 * math.sin(2.0 * math.pi * SMOKE_TONE_HZ * frame / 44_100)
         samples.append(value)
         samples.append(value)
     data = samples.tobytes()
@@ -707,6 +853,51 @@ def _wav_facts(path: Path) -> tuple[int, int, int, float] | None:
     return None
 
 
+def _wav_frequency_hz(path: Path) -> float | None:
+    """Estimate the left channel's tone from positive zero crossings.
+
+    Only float32 WAVs, the shape the decode and pitch stages write, are measured;
+    any other encoding returns ``None`` instead of a wrong frequency.
+    """
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None
+    if len(data) < 12 or data[:4] != b"RIFF" or data[8:12] != b"WAVE":
+        return None
+    offset = 12
+    fmt: tuple[int, int] | None = None
+    while offset + 8 <= len(data):
+        chunk_id = data[offset : offset + 4]
+        size = struct.unpack("<I", data[offset + 4 : offset + 8])[0]
+        body = data[offset + 8 : offset + 8 + size]
+        if chunk_id == b"fmt " and len(body) >= 16:
+            tag, channels, rate = struct.unpack_from("<HHI", body, 0)
+            if tag not in (3, 0xFFFE) or channels < 1 or rate == 0:
+                return None
+            fmt = (channels, rate)
+        elif chunk_id == b"data" and fmt is not None:
+            channels, rate = fmt
+            usable = len(body) - len(body) % (4 * channels)
+            samples = array.array("f")
+            samples.frombytes(body[:usable])
+            frames = len(samples) // channels
+            if frames < 2:
+                return None
+            start = max(1, int(frames * 0.1))
+            end = min(frames - 1, int(frames * 0.9))
+            crossings = 0
+            for frame in range(start, end):
+                previous = samples[(frame - 1) * channels]
+                current = samples[frame * channels]
+                if previous <= 0.0 < current:
+                    crossings += 1
+            seconds = (end - start) / rate
+            return crossings / seconds if seconds > 0 else None
+        offset += 8 + size + (size & 1)
+    return None
+
+
 class _ChildRssSampler:
     """Measure the worker's peak RSS.
 
@@ -737,7 +928,7 @@ class _ChildRssSampler:
             import resource
 
             return int(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss) * 1024
-        except (ImportError, OSError):  # pragma: no cover - non-POSIX
+        except ImportError, OSError:  # pragma: no cover - non-POSIX
             return 0
 
     def _poll_windows(self, pid: int) -> None:  # pragma: no cover - Windows only

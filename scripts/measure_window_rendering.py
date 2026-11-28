@@ -332,7 +332,7 @@ def run(argv: Sequence[str], *, timeout: float = 30.0) -> str:
 def try_run(argv: Sequence[str], *, timeout: float = 30.0) -> str | None:
     try:
         return run(argv, timeout=timeout)
-    except (MeasurementError, OSError, subprocess.TimeoutExpired):
+    except MeasurementError, OSError, subprocess.TimeoutExpired:
         return None
 
 
@@ -366,7 +366,7 @@ def descendants(root: int) -> set[int]:
 def proc_ticks(pid: int) -> tuple[int, int]:
     try:
         return parse_proc_stat(Path(f"/proc/{pid}/stat").read_text(encoding="utf-8"))
-    except (OSError, IndexError, ValueError):
+    except OSError, IndexError, ValueError:
         return (0, 0)
 
 
@@ -739,7 +739,7 @@ def stop(process: subprocess.Popen[bytes]) -> None:
         return
     try:
         os.killpg(os.getpgid(process.pid), signal.SIGTERM)
-    except (ProcessLookupError, PermissionError):
+    except ProcessLookupError, PermissionError:
         return
     try:
         process.wait(timeout=10)
@@ -763,7 +763,7 @@ def wait_for_server(timeout: float) -> None:
             with urllib.request.urlopen(BROWSER_URL, timeout=1) as response:
                 if response.status == 200:
                     return
-        except (urllib.error.URLError, OSError):
+        except urllib.error.URLError, OSError:
             pass
         time.sleep(0.25)
     raise MeasurementError("the browser-mode server did not answer")

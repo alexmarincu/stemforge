@@ -487,7 +487,7 @@ def _tools_from_manifest(manifest: Mapping[str, object]) -> Mapping[str, str]:
 def _discard_broken_source(ctx: JobContext, artifacts: ArtifactStore, source_id: str) -> None:
     try:
         artifacts.remove_source(source_id)
-    except (OSError, ValueError, StemForgeError):
+    except OSError, ValueError, StemForgeError:
         ctx.log.warning("could not delete the broken cached source %s", source_id, exc_info=True)
 
 

@@ -1,4 +1,5 @@
-"""The diagnostic flags: ``--self-test``, ``--smoke-test``, ``--smoke-separation``.
+"""The diagnostic flags: ``--self-test``, ``--smoke-test``, ``--smoke-separation``,
+``--smoke-pipeline``.
 
 Each flag prints one JSON report, writes the same report with ``--report``, and
 uses its exit code as the authoritative result.
@@ -255,3 +256,54 @@ def test_smoke_test_does_not_run_a_separation(tmp_path: Path) -> None:
     names = {check["name"] for check in report["checks"]}
     assert not any(name.startswith("separation.") for name in names)
     assert "smoke-separation" not in report["check"]
+    assert not any(name.startswith("pipeline.") for name in names)
+    assert "smoke-pipeline" not in report["check"]
+
+
+@pytest.mark.unit
+@pytest.mark.skipif(
+    (PROJECT_ROOT / "vendor" / "ffmpeg" / "ffmpeg").is_file(),
+    reason="a checkout with vendor/ present has the binaries this test hides",
+)
+def test_smoke_pipeline_reports_missing_vendor_binaries_clearly(tmp_path: Path) -> None:
+    empty_path = tmp_path / "empty-path"
+    empty_path.mkdir()
+    environment = _environment(tmp_path / "home")
+    for name in ("STEMFORGE_FFMPEG", "STEMFORGE_FFPROBE", "STEMFORGE_RUBBERBAND"):
+        environment.pop(name, None)
+    environment["PATH"] = str(empty_path)
+
+    result = subprocess.run(
+        [sys.executable, "-m", "stemforge", "--smoke-pipeline"],
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=90,
+        check=False,
+    )
+
+    assert result.returncode == 1
+    report = _report(result)
+    assert report["check"] == "smoke-pipeline"
+    assert report["ok"] is False
+    check = _check(report, "pipeline.decode")
+    assert check["status"] == "failed"
+    assert "ffprobe" in check["detail"] or "ffmpeg" in check["detail"]
+
+
+@pytest.mark.integration
+def test_smoke_pipeline_decodes_shifts_and_exports(tmp_path: Path) -> None:
+    result = _run("--smoke-pipeline", home=tmp_path / "home", cwd=tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    report = _report(result)
+    assert report["check"] == "smoke-pipeline"
+    assert report["ok"] is True
+    assert report["frozen"] is False
+    assert report["semitones"] == 1
+    assert report["format"] == "flac24"
+    assert report["wall_seconds"] > 0
+    for name in ("pipeline.decode", "pipeline.pitch", "pipeline.export"):
+        assert _check(report, name)["status"] == "ok", _check(report, name)
+    assert "Hz ->" in _check(report, "pipeline.pitch")["detail"]

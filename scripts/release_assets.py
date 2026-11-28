@@ -282,7 +282,7 @@ def pe_signature(path: Path) -> str:
         directories = optional + (112 if magic == 0x20B else 96)
         security = directories + 4 * 8
         size = int.from_bytes(header[security + 4 : security + 8], "little")
-    except (IndexError, ValueError):
+    except IndexError, ValueError:
         return "unparseable PE header"
     if size:
         return f"signed (certificate table {size} bytes)"
@@ -368,7 +368,7 @@ def _provenance_from_tar(path: Path, prefix: str) -> dict[str, str]:
                         handle = archive.extractfile(info)
                         data = handle.read() if handle is not None else None
                         break
-        except (tarfile.TarError, OSError):
+        except tarfile.TarError, OSError:
             return {}
     if data is None:
         return {}
@@ -971,7 +971,7 @@ def _provenance_from_directory_from_zip(path: Path, prefix: str) -> dict[str, st
                 data = archive.read(name)
             except KeyError:
                 return {}
-    except (zipfile.BadZipFile, OSError):
+    except zipfile.BadZipFile, OSError:
         return {}
     hashes: dict[str, str] = {}
     for line in data.decode("utf-8", errors="replace").splitlines():

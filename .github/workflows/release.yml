@@ -45,7 +45,7 @@ jobs:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
       - uses: astral-sh/setup-uv@v10.3.3
         with:
-          python-version: "3.13"
+          python-version: "3.14"
           enable-cache: true
       - name: Install the full locked environment for the notice check
         run: uv sync --frozen
@@ -126,7 +126,7 @@ jobs:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@v10.3.3
         with:
-          python-version: "3.13"
+          python-version: "3.14"
           enable-cache: true
       - name: Install packaging tools and GUI runtime packages
         run: |
@@ -239,7 +239,7 @@ jobs:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@v10.3.3
         with:
-          python-version: "3.13"
+          python-version: "3.14"
           enable-cache: true
       - name: Install the locked build environment
         run: uv sync --frozen --group build
@@ -449,7 +449,7 @@ jobs:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@v10.3.3
         with:
-          python-version: "3.13"
+          python-version: "3.14"
           enable-cache: true
       - name: Install packaging tools and GUI runtime packages
         run: |
@@ -501,7 +501,7 @@ jobs:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@v10.3.3
         with:
-          python-version: "3.13"
+          python-version: "3.14"
           enable-cache: true
       - name: Install the locked build environment
         run: uv sync --frozen --group build

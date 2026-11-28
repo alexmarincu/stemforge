@@ -48,7 +48,7 @@ These constraints shape the code; they are not preferences.
 | Constraint | Consequence in the code |
 |---|---|
 | GPL-3.0-only with Corresponding Source | [`LICENSE`](LICENSE), generated [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) and [`SOURCE_OFFER.md`](SOURCE_OFFER.md), and a `LICENSES/` tree in every Bundle. |
-| Python 3.13 only | `requires-python = ">=3.13,<3.14"` in [`pyproject.toml`](pyproject.toml); the frozen CPython is the only interpreter shipped. |
+| Python 3.14 only | `requires-python = ">=3.14,<3.15"` in [`pyproject.toml`](pyproject.toml); the frozen CPython is the only interpreter shipped (ADR [0020](docs/adr/0020-the-runtime-is-cpython-3-14.md)). |
 | CPU-only torch | Torch is a direct dependency from the `pytorch-cpu` index, and both build scripts refuse a non-`+cpu` wheel. |
 | Linux and Windows only, x86-64 with AVX2 | Preflight rejects other systems (exit 7); PyInstaller specs and packaging scripts exist only for these targets. |
 | Host GTK 3, WebKitGTK 4.1, Soup 3, and GStreamer on Linux | The Bundle does not carry them; `run.sh` falls back to browser mode when the native stack is absent (ADR [0011](docs/adr/0011-the-linux-appimage-is-a-thin-host-dependent-wrapper.md)). |

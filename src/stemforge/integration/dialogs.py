@@ -387,7 +387,7 @@ def normalize_save_path(raw: object, suffix: str) -> SaveSelection | None:
         return None
     try:
         path = Path(text)
-    except (OSError, ValueError):
+    except OSError, ValueError:
         return None
     if not path.name:
         return None
@@ -410,7 +410,7 @@ def normalize_folder_path(raw: object) -> Path | None:
         return None
     try:
         path = Path(text).expanduser()
-    except (OSError, ValueError):
+    except OSError, ValueError:
         return None
     if not path.is_dir():
         return None
@@ -429,7 +429,7 @@ def is_native_path(path: str) -> bool:
         return False
     try:
         return Path(text).is_absolute()
-    except (OSError, ValueError):
+    except OSError, ValueError:
         return False
 
 
@@ -437,7 +437,7 @@ def is_supported_audio_path(path: str | Path) -> bool:
     """Match the audio extensions case-insensitively, ignoring edge whitespace."""
     try:
         suffix = Path(str(path).strip()).suffix.strip().lower()
-    except (OSError, ValueError):
+    except OSError, ValueError:
         return False
     return suffix in AUDIO_EXTENSIONS
 

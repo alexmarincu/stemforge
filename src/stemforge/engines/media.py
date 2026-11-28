@@ -665,7 +665,7 @@ class FfmpegTool:
                 [str(self.ffmpeg), "-hide_banner", "-h", "filter=aresample"],
                 timeout_s=PROBE_TIMEOUT_S,
             )
-        except (OSError, TimeoutError):
+        except OSError, TimeoutError:
             return False
         return run.ok and _SOXR_LINE.search(run.stdout) is not None
 

@@ -506,7 +506,7 @@ def _segment_frames(separator: object) -> int:
     samplerate = int(getattr(separator, "samplerate", SAMPLE_RATE))
     try:
         seconds = float(segment) if segment is not None else 10.0
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         seconds = 10.0
     return max(1, round(seconds * samplerate))
 
@@ -718,7 +718,7 @@ def _install_signal_handlers(stop: _Stop) -> list[tuple[int, object]]:
             continue
         try:
             previous = signal.signal(signum, handler)
-        except (OSError, ValueError):
+        except OSError, ValueError:
             continue
         installed.append((signum, previous))
     return installed
@@ -737,7 +737,7 @@ def _start_stdin_watch(stop: _Stop) -> None:
     stream = sys.stdin
     try:
         fd = stream.fileno()
-    except (AttributeError, OSError, ValueError):
+    except AttributeError, OSError, ValueError:
         return
 
     def watch() -> None:
@@ -747,7 +747,7 @@ def _start_stdin_watch(stop: _Stop) -> None:
         try:
             if os.read(fd, 1) == b"":
                 stop.request()
-        except (OSError, ValueError):
+        except OSError, ValueError:
             return
 
     threading.Thread(target=watch, name="stemforge-worker-stdin", daemon=True).start()

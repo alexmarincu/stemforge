@@ -236,7 +236,13 @@ def test_package_script_builds_zip_and_setup_from_one_tree_with_hashes() -> None
 def test_smoke_script_runs_every_frozen_flag_and_uses_a_temporary_home() -> None:
     text = _text(SMOKE_PS1)
 
-    for flag in ("--self-test", "--smoke-test", "--preflight", "--smoke-separation"):
+    for flag in (
+        "--self-test",
+        "--smoke-test",
+        "--smoke-pipeline",
+        "--preflight",
+        "--smoke-separation",
+    ):
         assert flag in text
     assert "--install-model" in text
     assert "--accept-model-licence" in text

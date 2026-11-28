@@ -13,7 +13,7 @@
 <p align="center">
   <img alt="Linux · Windows" src="https://img.shields.io/badge/Linux%20%C2%B7%20Windows-26282e?style=flat-square">
   <img alt="Licence: GPL-3.0-only" src="https://img.shields.io/badge/licence-GPL--3.0--only-3a3a3a?style=flat-square">
-  <img alt="Python 3.13" src="https://img.shields.io/badge/python-3.13-3776ab?style=flat-square&logo=python&logoColor=white">
+  <img alt="Python 3.14" src="https://img.shields.io/badge/python-3.14-3776ab?style=flat-square&logo=python&logoColor=white">
   <img alt="Status: beta" src="https://img.shields.io/badge/status-beta-d69e2e?style=flat-square">
 </p>
 
@@ -186,7 +186,7 @@ this, from the canonical audio format to the one-worker job queue.
 
 ## Build from source
 
-Requires [uv](https://docs.astral.sh/uv/) and Python 3.13.
+Requires [uv](https://docs.astral.sh/uv/) and Python 3.14.
 
 ```sh
 git clone https://github.com/alexmarincu/stemforge

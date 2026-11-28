@@ -49,5 +49,5 @@ class FolderOpener:
             return
         try:
             self._open_path.open_path(path)
-        except (OSError, StemForgeError):
+        except OSError, StemForgeError:
             self._error.show(code=failed_code)

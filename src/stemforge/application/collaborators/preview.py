@@ -153,6 +153,6 @@ class PreviewService:
             if not resolved.is_relative_to(root) or not resolved.is_file():
                 return None
             relative = resolved.relative_to(root).as_posix()
-        except (OSError, ValueError):
+        except OSError, ValueError:
             return None
         return "/media/" + quote(relative, safe="/")

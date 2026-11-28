@@ -16,10 +16,12 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tarfile
+import tomllib
 import urllib.parse
 import zipfile
 from pathlib import Path
@@ -900,6 +902,19 @@ def test_release_notes_name_the_shipped_yt_dlp_and_unsigned_caveat() -> None:
     assert "SHA256SUMS" in text
     assert "SOURCE_OFFER.md" in text
     assert "Windows figures are unmeasured" in text
+
+
+def test_release_notes_name_the_frozen_cpython_minor() -> None:
+    with (REPO_ROOT / "pyproject.toml").open("rb") as handle:
+        requires = str(tomllib.load(handle)["project"]["requires-python"])
+    match = re.fullmatch(r">=3\.(\d+),<3\.(\d+)", requires)
+    assert match is not None, requires
+    minor = f"3.{match.group(1)}"
+
+    text = release_notes.render(REPO_ROOT)
+
+    assert f"CPython {minor}" in text
+    assert "frozen pipeline" in text
 
 
 # ---------------------------------------------------------------------------

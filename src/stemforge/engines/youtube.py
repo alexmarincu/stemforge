@@ -506,7 +506,7 @@ class YtDlpImporter:
                 timeout=10,
                 check=False,
             )
-        except (OSError, subprocess.SubprocessError, StemForgeError):
+        except OSError, subprocess.SubprocessError, StemForgeError:
             return DENO_PINNED_VERSION
         first = completed.stdout.splitlines()[0].split() if completed.stdout.splitlines() else []
         if len(first) >= 2 and first[0] == "deno":

@@ -737,7 +737,7 @@ def _glibc_version() -> tuple[int, int] | None:
     raw: str | None
     try:
         raw = os.confstr("CS_GNU_LIBC_VERSION")
-    except (AttributeError, OSError, ValueError):
+    except AttributeError, OSError, ValueError:
         raw = None
     if not raw:
         libc, version = platform.libc_ver()
@@ -800,7 +800,7 @@ def _import_typelib(gi: object, namespace: str, version: str) -> Any:
     try:
         gi.require_version(namespace, version)  # type: ignore[attr-defined]
         return importlib.import_module(f"gi.repository.{namespace}")
-    except (AttributeError, ImportError, OSError, ValueError):
+    except AttributeError, ImportError, OSError, ValueError:
         return None
 
 
@@ -845,7 +845,7 @@ def _probe_windows_window() -> WindowProbe:
                     value, _kind = winreg.QueryValueEx(key, "Release")
                     dotnet = int(value)
                     break
-            except (OSError, ValueError, TypeError):
+            except OSError, ValueError, TypeError:
                 continue
         if dotnet is not None:
             break
@@ -869,7 +869,7 @@ def _probe_preview() -> PreviewProbe:
             present=tuple(e for e in PREVIEW_ELEMENTS if e not in missing_elements),
             missing=missing_elements,
         )
-    except (AttributeError, ImportError, OSError, RuntimeError, ValueError):
+    except AttributeError, ImportError, OSError, RuntimeError, ValueError:
         pass
 
     inspector = shutil.which("gst-inspect-1.0")
@@ -885,7 +885,7 @@ def _probe_preview() -> PreviewProbe:
                 check=False,
                 timeout=10,
             )
-        except (OSError, subprocess.TimeoutExpired):
+        except OSError, subprocess.TimeoutExpired:
             return PreviewProbe(method="unknown")
         (present if completed.returncode == 0 else missing).append(element)
     return PreviewProbe(method="gst-inspect", present=tuple(present), missing=tuple(missing))
@@ -952,7 +952,7 @@ def read_vendor_lock_versions(path: Path) -> dict[str, str] | None:
 def _read_lock_payload(path: Path) -> object | None:
     try:
         payload: object = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+    except OSError, json.JSONDecodeError, UnicodeDecodeError:
         return None
     return payload
 
@@ -1007,7 +1007,7 @@ def _readable(path: Path | None) -> bool:
         return False
     try:
         path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
+    except OSError, UnicodeDecodeError:
         return False
     return True
 
@@ -1037,7 +1037,7 @@ def _tool_version(path: Path, tool: str) -> str | None:
             timeout=10,
             env=binaries.tool_environment(path),
         )
-    except (OSError, subprocess.TimeoutExpired):
+    except OSError, subprocess.TimeoutExpired:
         return None
     if completed.returncode != 0:
         return None
@@ -1094,7 +1094,7 @@ def _total_ram_bytes() -> int | None:
     try:
         page_size = os.sysconf("SC_PAGE_SIZE")
         pages = os.sysconf("SC_PHYS_PAGES")
-    except (AttributeError, OSError, ValueError):
+    except AttributeError, OSError, ValueError:
         return None
     if not isinstance(page_size, int) or not isinstance(pages, int):
         return None
@@ -1172,7 +1172,7 @@ def _gtk_message_dialog(
         gi.require_version("Gtk", "3.0")
         gtk = importlib.import_module("gi.repository.Gtk")
         gdk = importlib.import_module("gi.repository.Gdk")
-    except (AttributeError, ImportError, OSError, RuntimeError, ValueError):
+    except AttributeError, ImportError, OSError, RuntimeError, ValueError:
         return False
     try:
         initialized, _argv = gtk.init_check()

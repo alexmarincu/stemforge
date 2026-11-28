@@ -367,7 +367,7 @@ class ModelStore:
     def _read_marker(self) -> Mapping[str, object] | None:
         try:
             payload: object = json.loads(self.marker_path().read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except OSError, ValueError:
             return None
         if not isinstance(payload, dict):
             return None
