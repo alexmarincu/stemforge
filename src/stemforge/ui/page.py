@@ -82,8 +82,8 @@ from stemforge.ui.toast import toast
 
 POLL_INTERVAL_S: Final = 0.4
 # The elapsed label resolves to whole seconds; a slower clock keeps the transport
-# readable without sending a server round trip four times per second.
-PLAYBACK_CLOCK_THROTTLE_S: Final = 0.5
+# readable without sending a server round trip for every timeupdate.
+PLAYBACK_CLOCK_THROTTLE_S: Final = 1.0
 RECENT_VISIBLE: Final = 3
 OUTPUT_ROLES: Final = SEPARATION_OUTPUT_ROLES
 PRIMARY_ROLES: Final = OUTPUT_ROLES[:2]
@@ -1688,7 +1688,11 @@ class WorkspacePage:
         self._refresh_playback()
 
     def _reconcile_playback(self) -> None:
-        """Stop when a Job removed or replaced the file that is currently playing."""
+        """Stop when a Job removed or replaced the file that is currently playing.
+
+        Ask only about the loaded key: rebuilding every Output row here would
+        re-read every render manifest on each poll.
+        """
         if self._loaded_track_id is None:
             return
         track = next(

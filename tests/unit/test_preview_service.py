@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import hashlib
-from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from tests.unit.artifact_fixtures import commit_source as _commit_source
+from tests.unit.artifact_fixtures import file_entry as _entry
 
 from stemforge.application.collaborators.preview import PreviewService
 from stemforge.application.identity import separation_key
@@ -23,46 +23,12 @@ TRACK_ID = "track-preview-availability"
 RENDER_KEY = "render-original-p3"
 
 
-def _entry(name: str, role: str, data: bytes) -> Mapping[str, object]:
-    return {
-        "path": name,
-        "role": role,
-        "size": len(data),
-        "sha256": hashlib.sha256(data).hexdigest(),
-    }
-
-
-def _commit_source(store: ArtifactStore) -> tuple[Path, Path]:
-    staging = store.stage("job-source")
-    canonical = b"canonical-audio"
-    preview = b"original-preview"
-    (staging / "canonical.wav").write_bytes(canonical)
-    (staging / "original_preview.mp3").write_bytes(preview)
-    artifact = store.commit_source(
-        staging,
-        SOURCE_ID,
-        {
-            "schema_version": 1,
-            "kind": "source",
-            "source_id": SOURCE_ID,
-            "metadata": {"title": "Song"},
-            "files": [
-                _entry("canonical.wav", "canonical", canonical),
-                _entry("original_preview.mp3", "preview", preview),
-            ],
-        },
-    )
-    canonical_path = artifact.path_for("canonical")
-    preview_path = artifact.path_for("preview")
-    assert canonical_path is not None
-    assert preview_path is not None
-    return canonical_path, preview_path
-
-
 def _service(tmp_path: Path) -> tuple[PreviewService, Track, ArtifactStore]:
     paths = AppPaths.for_home(tmp_path / "home").ensure()
     store = ArtifactStore(paths)
-    _canonical, preview = _commit_source(store)
+    artifact = _commit_source(store, SOURCE_ID)
+    preview = artifact.path_for("preview")
+    assert preview is not None
     workspace = WorkspaceState()
     track = Track(
         track_id=TRACK_ID,
@@ -152,6 +118,34 @@ def test_a_stems_render_answers_only_its_recorded_members(tmp_path: Path) -> Non
     assert service.preview_available(track.track_id, "render:render-stems-p3:vocals") is True
     assert service.preview_available(track.track_id, "render:render-stems-p3:original") is False
     assert service.preview_available(track.track_id, "render:render-stems-p3:drums") is False
+
+
+def test_a_render_without_a_valid_semitone_is_not_offered(tmp_path: Path) -> None:
+    """Availability agrees with render_views, which drops an invalid semitone."""
+    service, track, store = _service(tmp_path)
+    staging = store.stage("job-invalid-render")
+    preview = b"render-preview"
+    (staging / "original_preview.mp3").write_bytes(preview)
+    store.commit_render(
+        staging,
+        "render-original-invalid",
+        {
+            "schema_version": 1,
+            "kind": "render",
+            "render_key": "render-original-invalid",
+            "source_id": SOURCE_ID,
+            "scope": "original",
+            "semitones": 0,
+            "created_at": datetime.now(UTC).isoformat(),
+            "files": [_entry("original_preview.mp3", "original_preview", preview)],
+        },
+    )
+
+    assert service.preview_available(track.track_id, "render-original-invalid") is False
+    assert (
+        service.preview_available(track.track_id, "render:render-original-invalid:original")
+        is False
+    )
 
 
 def test_a_separation_member_answers_only_its_current_set(tmp_path: Path) -> None:

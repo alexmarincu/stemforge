@@ -18,13 +18,13 @@ from unittest.mock import Mock
 
 import pytest
 from media_fake import FakeMedia
-from nicegui import events
 from nicegui.testing.user_simulation import user_simulation
 
 from stemforge import i18n
 from stemforge.application import ServiceEngines, WorkspaceService
 from stemforge.artifacts import ArtifactStore
 from stemforge.domain.display import RENDER_LABEL_KEY
+from stemforge.domain.models import Track
 from stemforge.integration.dialogs import normalize_selected_paths
 from stemforge.jobs.runner import JobRunner
 from stemforge.platform import preflight
@@ -113,6 +113,54 @@ class Harness:
         }
         self.artifacts.commit_render(staging, key, manifest)
         return key
+
+    def add_stems_render(self, source_id: str, *, semitones: int = 3) -> str:
+        """Commit a real stems Render so a version tab offers member previews."""
+        key = f"render-{source_id[:8]}-stems-{semitones}"
+        staging = self.artifacts.stage("preview-ui-stems-render")
+        manifest = {
+            "schema_version": 1,
+            "kind": "render",
+            "render_key": key,
+            "source_id": source_id,
+            "created_at": datetime.now(UTC).isoformat(),
+            "semitones": semitones,
+            "scope": "stems",
+            "gain_db": 0.0,
+            "files": self._preview_entries(staging, "render"),
+        }
+        self.artifacts.commit_render(staging, key, manifest)
+        return key
+
+    def add_separation(self, track: Track) -> str:
+        """Commit a real Separation set so the Outputs card offers stem previews."""
+        staging = self.artifacts.stage("preview-ui-stems")
+        manifest = {
+            "schema_version": 1,
+            "kind": "separation",
+            "source_id": track.source_id,
+            "created_at": datetime.now(UTC).isoformat(),
+            "files": self._preview_entries(staging, "separation"),
+        }
+        self.artifacts.commit_separation(staging, track.source_id, manifest)
+        return self.service.separation_sets(track)[-1].set_key
+
+    @staticmethod
+    def _preview_entries(staging: Path, source: str) -> list[dict[str, object]]:
+        files: list[dict[str, object]] = []
+        for role in page.OUTPUT_ROLES:
+            payload = f"{role} {source} preview".encode()
+            name = f"{role}_preview.mp3"
+            (staging / name).write_bytes(payload)
+            files.append(
+                {
+                    "path": name,
+                    "role": f"{role}_preview",
+                    "size": len(payload),
+                    "sha256": hashlib.sha256(payload).hexdigest(),
+                }
+            )
+        return files
 
 
 @pytest.fixture
@@ -269,38 +317,34 @@ async def test_the_playback_clock_updates_the_seek_bar_without_seeking(
         assert seeks == []
 
         # The clock's own slider write must not swallow a real user seek.
-        workspace_page._seek(
-            events.ValueChangeEventArguments(
-                sender=_only(user, "seek"),
-                client=workspace_page._client,
-                value=61.5,
-                previous_value=42.0,
-            )
-        )
+        _only(user, "seek").set_value(61.5)
         assert seeks == [61.5]
 
 
 async def test_the_playback_poll_resolves_only_the_loaded_preview(
     harness: Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Reconciliation must not rebuild every Output row on each poll."""
+    """Reconciliation asks about the loaded key, not every Output row."""
     async for user, workspace_page in _open_page(harness):
-        await _import(harness, user, workspace_page, "Song.wav")
+        (track_id,) = await _import(harness, user, workspace_page, "Song.wav")
         user.find(marker="transport-play").click()
 
         pitch_sets = Mock(return_value=())
         export_targets = Mock(return_value=())
+        preview_available = Mock(return_value=True)
         monkeypatch.setattr(harness.service, "pitch_sets", pitch_sets)
         monkeypatch.setattr(harness.service, "export_targets", export_targets)
+        monkeypatch.setattr(harness.service, "preview_available", preview_available)
         with user:
             workspace_page.poll()
 
+        preview_available.assert_called_once_with(track_id, "original")
         assert pitch_sets.call_count == 0
         assert export_targets.call_count == 0
 
 
 async def test_the_playback_clock_is_throttled(harness: Harness) -> None:
-    """The whole-second label does not need four server round trips per second."""
+    """The whole-second label needs one round trip per second, not four."""
     async for user, workspace_page in _open_page(harness):
         await _import(harness, user, workspace_page, "Song.wav")
         player = _player(user)
@@ -686,6 +730,63 @@ async def test_deleting_the_playing_render_preview_falls_back_to_the_original(
         artifact = harness.artifacts.find_render(render_key)
         assert artifact is not None
         path = artifact.path_for("original_preview")
+        assert path is not None
+        path.unlink()
+        with user:
+            workspace_page.poll()
+
+        await user.should_see(marker="now-playing", content="Original")
+        assert _player(user).props["src"] == harness.service.preview_targets(track_id)[0].url
+
+
+async def test_deleting_a_playing_stems_render_member_falls_back_to_the_original(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        (track_id,) = await _import(harness, user, workspace_page, "Stems.wav")
+        source_id = harness.service.snapshot().tracks[0].source_id
+        render_key = harness.add_stems_render(source_id, semitones=3)
+        with user:
+            workspace_page.poll()
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker=f"output-tab-{render_key}")
+
+        user.find(marker=f"output-tab-{render_key}").click()
+        await user.should_see(marker="output-play-vocals")
+        user.find(marker="output-play-vocals").click()
+        assert _player(user).props["src"] == f"/media/renders/{render_key}/vocals_preview.mp3"
+
+        artifact = harness.artifacts.find_render(render_key)
+        assert artifact is not None
+        path = artifact.path_for("vocals_preview")
+        assert path is not None
+        path.unlink()
+        with user:
+            workspace_page.poll()
+
+        await user.should_see(marker="now-playing", content="Original")
+        assert _player(user).props["src"] == harness.service.preview_targets(track_id)[0].url
+
+
+async def test_deleting_a_playing_separation_preview_falls_back_to_the_original(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        (track_id,) = await _import(harness, user, workspace_page, "Stems.wav")
+        track = harness.service.snapshot().tracks[0]
+        harness.add_separation(track)
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker="output-play-vocals")
+
+        user.find(marker="output-play-vocals").click()
+        assert (
+            _player(user).props["src"]
+            == f"/media/sources/{track.source_id}/stems/vocals_preview.mp3"
+        )
+
+        artifact = harness.artifacts.find_separation(track.source_id)
+        assert artifact is not None
+        path = artifact.path_for("vocals_preview")
         assert path is not None
         path.unlink()
         with user:

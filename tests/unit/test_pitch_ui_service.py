@@ -13,6 +13,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from tests.unit.artifact_fixtures import commit_source as _shared_commit_source
+from tests.unit.artifact_fixtures import file_entry as _file_entry
 
 from stemforge.application import ServiceEngines, WorkspaceService
 from stemforge.artifacts import ArtifactStore
@@ -40,31 +42,8 @@ TRACK_ID = "track-pitch-ui"
 # ---------------------------------------------------------------------------
 
 
-def _file_entry(name: str, role: str, data: bytes) -> Mapping[str, object]:
-    return {
-        "path": name,
-        "role": role,
-        "size": len(data),
-        "sha256": hashlib.sha256(data).hexdigest(),
-    }
-
-
 def _commit_source(store: ArtifactStore, source_id: str = SOURCE_ID) -> None:
-    staging = store.stage(f"job-source-{source_id}")
-    data = b"canonical-audio"
-    (staging / "canonical.wav").write_bytes(data)
-    (staging / "original_preview.mp3").write_bytes(b"original-preview")
-    manifest = {
-        "schema_version": 1,
-        "kind": "source",
-        "source_id": source_id,
-        "metadata": {"title": "Song", "artist": "Artist"},
-        "files": [
-            _file_entry("canonical.wav", "canonical", data),
-            _file_entry("original_preview.mp3", "preview", b"original-preview"),
-        ],
-    }
-    store.commit_source(staging, source_id, manifest)
+    _shared_commit_source(store, source_id)
 
 
 def _commit_separation(
