@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pytest
 from media_fake import FakeMedia
+from nicegui import events
 from nicegui.testing.user_simulation import user_simulation
 
 from stemforge import i18n
@@ -247,6 +248,35 @@ async def test_transport_and_output_rows_drive_the_same_single_player(harness: H
         user.find(marker="player").trigger("timeupdate", 42.0)
         assert _only(user, "elapsed").text == "0:42"
         assert float(_only(user, "seek").value) == 42.0
+
+
+async def test_the_playback_clock_updates_the_seek_bar_without_seeking(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A timeupdate moves the bar; only a user change moves the player."""
+    async for user, workspace_page in _open_page(harness):
+        await _import(harness, user, workspace_page, "Song.wav")
+        user.find(marker="transport-play").click()
+
+        player = _player(user)
+        seeks: list[float] = []
+        monkeypatch.setattr(player, "seek", seeks.append)
+
+        user.find(marker="player").trigger("timeupdate", 42.0)
+        assert _only(user, "elapsed").text == "0:42"
+        assert float(_only(user, "seek").value) == 42.0
+        assert seeks == []
+
+        # The clock's own slider write must not swallow a real user seek.
+        workspace_page._seek(
+            events.ValueChangeEventArguments(
+                sender=_only(user, "seek"),
+                client=workspace_page._client,
+                value=61.5,
+                previous_value=42.0,
+            )
+        )
+        assert seeks == [61.5]
 
 
 async def test_output_row_controls_share_the_compact_icon_box(harness: Harness) -> None:

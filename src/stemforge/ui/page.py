@@ -553,6 +553,7 @@ class WorkspacePage:
         self._elapsed_label: ui.label | None = None
         self._seek_slider: ui.slider | None = None
         self._seek_max = 0.1
+        self._syncing_seek = False
         self._active_key: dict[str, str] = {}
         self._show_all_stems: set[str] = set()
         self._export_jobs: dict[str, ExportSpec] = {}
@@ -1667,7 +1668,15 @@ class WorkspacePage:
         if self._elapsed_label is not None:
             self._elapsed_label.set_text(formatting.format_duration(self._position_s))
         if self._seek_slider is not None:
-            self._seek_slider.set_value(min(self._position_s, self._seek_max))
+            # A value change on a NiceGUI slider runs its change handler, so the
+            # clock's own write would seek the player to the position it just
+            # reported. The round trip lands a few milliseconds late, which turns
+            # every timeupdate into a small rewind and makes playback stutter.
+            self._syncing_seek = True
+            try:
+                self._seek_slider.set_value(min(self._position_s, self._seek_max))
+            finally:
+                self._syncing_seek = False
 
     def _on_ended(self) -> None:
         self._is_playing = False
@@ -1755,6 +1764,8 @@ class WorkspacePage:
         return None
 
     def _seek(self, event: events.ValueChangeEventArguments[float | None]) -> None:
+        if self._syncing_seek:
+            return
         if event.value is None:
             return
         self._position_s = float(event.value)
