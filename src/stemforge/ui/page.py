@@ -81,6 +81,9 @@ from stemforge.ui.failure import JobFailure
 from stemforge.ui.toast import toast
 
 POLL_INTERVAL_S: Final = 0.4
+# The elapsed label resolves to whole seconds; a slower clock keeps the transport
+# readable without sending a server round trip four times per second.
+PLAYBACK_CLOCK_THROTTLE_S: Final = 0.5
 RECENT_VISIBLE: Final = 3
 OUTPUT_ROLES: Final = SEPARATION_OUTPUT_ROLES
 PRIMARY_ROLES: Final = OUTPUT_ROLES[:2]
@@ -632,6 +635,7 @@ class WorkspacePage:
                     self._player.on(
                         "timeupdate",
                         self._on_time_update,
+                        throttle=PLAYBACK_CLOCK_THROTTLE_S,
                         js_handler="(event) => emit(event.target.currentTime)",
                     )
                     self._player.on(
@@ -1700,10 +1704,7 @@ class WorkspacePage:
             return
         if self._loaded_preview is None:
             return
-        rows, _ = self._version_rows(track)
-        if not any(
-            row.preview is not None and row.preview.key == self._loaded_preview.key for row in rows
-        ):
+        if not self.service.preview_available(track.track_id, self._loaded_preview.key):
             self._mark_preview_unavailable(track.track_id)
 
     def _on_player_error(self) -> None:

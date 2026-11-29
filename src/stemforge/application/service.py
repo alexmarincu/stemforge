@@ -294,6 +294,10 @@ class WorkspaceService:
         """The playable previews for one Track, original first."""
         return self._preview.preview_targets(track_id)
 
+    def preview_available(self, track_id: str, key: str) -> bool:
+        """Whether one loaded preview target still resolves."""
+        return self._preview.preview_available(track_id, key)
+
     def pitch_render_preview_target(
         self,
         track: Track,

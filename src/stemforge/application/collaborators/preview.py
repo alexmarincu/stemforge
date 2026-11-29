@@ -6,7 +6,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from stemforge.application.identity import separation_key
-from stemforge.application.renders import RenderView, render_views
+from stemforge.application.renders import RenderView, render_scope, render_views
 from stemforge.application.state import WorkspaceState
 from stemforge.application.views import SEPARATION_OUTPUT_ROLES, PreviewTarget
 from stemforge.artifacts import ArtifactStore
@@ -25,6 +25,20 @@ class PreviewService:
     def has_preview(self, track_id: str) -> bool:
         track = self._workspace.find(track_id)
         return track is not None and self._preview_url(track.source.preview_path) is not None
+
+    def preview_available(self, track_id: str, key: str) -> bool:
+        """Whether one previously offered preview target still resolves.
+
+        The playback poll asks about the single loaded target. Rebuilding every
+        Output row for that check would re-read every render manifest on each
+        tick, so resolve only the file the key names. Every accepted form is
+        produced by this class: ``original``, a bare render key,
+        ``render:<key>:<role>``, or ``<set_key>:<stem>``.
+        """
+        track = self._workspace.find(track_id)
+        if track is None:
+            return False
+        return self._preview_url(self._preview_path(track, key)) is not None
 
     def preview_targets(self, track_id: str) -> tuple[PreviewTarget, ...]:
         """The playable previews for one Track, original first.
@@ -143,6 +157,52 @@ class PreviewService:
     def _render_preview_url(self, view: RenderView) -> str | None:
         role = "original_preview" if view.scope is RenderScope.ORIGINAL else "instrumental_preview"
         return self._preview_url(view.artifact.path_for(role))
+
+    def _preview_path(self, track: Track, key: str) -> Path | None:
+        if key == "original":
+            return track.source.preview_path
+        if key.startswith("render:"):
+            return self._render_member_path(track, key)
+        if ":" in key:
+            return self._separation_member_path(track, key)
+        return self._render_primary_path(track, key)
+
+    def _render_primary_path(self, track: Track, render_key: str) -> Path | None:
+        artifact = self._artifacts.find_render(render_key)
+        if artifact is None or artifact.source_id != track.source_id:
+            return None
+        scope = render_scope(artifact)
+        if scope is RenderScope.ORIGINAL:
+            return artifact.path_for("original_preview")
+        if scope is RenderScope.STEMS:
+            return artifact.path_for("instrumental_preview")
+        return None
+
+    def _render_member_path(self, track: Track, key: str) -> Path | None:
+        _, _, rest = key.partition(":")
+        render_key, _, role = rest.rpartition(":")
+        if not render_key or not role:
+            return None
+        artifact = self._artifacts.find_render(render_key)
+        if artifact is None or artifact.source_id != track.source_id:
+            return None
+        scope = render_scope(artifact)
+        if scope is RenderScope.ORIGINAL:
+            if role != "original":
+                return None
+            return artifact.path_for("original_preview")
+        if scope is not RenderScope.STEMS or role not in (*STEM_ROLES, INSTRUMENTAL_ROLE):
+            return None
+        return artifact.path_for(f"{role}_preview")
+
+    def _separation_member_path(self, track: Track, key: str) -> Path | None:
+        set_key, _, stem = key.rpartition(":")
+        if not set_key or stem not in SEPARATION_OUTPUT_ROLES:
+            return None
+        artifact = self._artifacts.find_separation(track.source_id)
+        if artifact is None or separation_key(artifact) != set_key:
+            return None
+        return artifact.path_for(f"{stem}_preview")
 
     def _preview_url(self, path: Path | None) -> str | None:
         if path is None:

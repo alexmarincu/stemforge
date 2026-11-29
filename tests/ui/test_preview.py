@@ -14,6 +14,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from media_fake import FakeMedia
@@ -277,6 +278,36 @@ async def test_the_playback_clock_updates_the_seek_bar_without_seeking(
             )
         )
         assert seeks == [61.5]
+
+
+async def test_the_playback_poll_resolves_only_the_loaded_preview(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reconciliation must not rebuild every Output row on each poll."""
+    async for user, workspace_page in _open_page(harness):
+        await _import(harness, user, workspace_page, "Song.wav")
+        user.find(marker="transport-play").click()
+
+        pitch_sets = Mock(return_value=())
+        export_targets = Mock(return_value=())
+        monkeypatch.setattr(harness.service, "pitch_sets", pitch_sets)
+        monkeypatch.setattr(harness.service, "export_targets", export_targets)
+        with user:
+            workspace_page.poll()
+
+        assert pitch_sets.call_count == 0
+        assert export_targets.call_count == 0
+
+
+async def test_the_playback_clock_is_throttled(harness: Harness) -> None:
+    """The whole-second label does not need four server round trips per second."""
+    async for user, workspace_page in _open_page(harness):
+        await _import(harness, user, workspace_page, "Song.wav")
+        player = _player(user)
+        listener = next(
+            item for item in player._event_listeners.values() if item.type == "timeupdate"
+        )
+        assert listener.throttle == page.PLAYBACK_CLOCK_THROTTLE_S
 
 
 async def test_output_row_controls_share_the_compact_icon_box(harness: Harness) -> None:
@@ -633,6 +664,35 @@ async def test_deleting_the_playing_preview_stops_and_reports_unavailable(
         assert _enabled(user, f"track-play-{track_id}") is False
         await user.should_see(marker="preview-unavailable")
         assert len(user.find(marker="player").elements) == 1
+
+
+async def test_deleting_the_playing_render_preview_falls_back_to_the_original(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        (track_id,) = await _import(harness, user, workspace_page, "Gone.wav")
+        source_id = harness.service.snapshot().tracks[0].source_id
+        render_key = harness.add_render(source_id, semitones=3)
+        with user:
+            workspace_page.poll()
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker=f"output-tab-{render_key}")
+
+        user.find(marker=f"output-tab-{render_key}").click()
+        await user.should_see(marker="output-play-master")
+        user.find(marker="output-play-master").click()
+        assert _player(user).props["src"] == f"/media/renders/{render_key}/original_preview.mp3"
+
+        artifact = harness.artifacts.find_render(render_key)
+        assert artifact is not None
+        path = artifact.path_for("original_preview")
+        assert path is not None
+        path.unlink()
+        with user:
+            workspace_page.poll()
+
+        await user.should_see(marker="now-playing", content="Original")
+        assert _player(user).props["src"] == harness.service.preview_targets(track_id)[0].url
 
 
 async def test_the_gain_badge_is_shown_only_when_the_set_was_attenuated(
