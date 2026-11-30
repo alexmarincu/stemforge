@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Final
 from urllib.parse import quote
@@ -9,11 +10,11 @@ from urllib.parse import quote
 from stemforge.application.identity import separation_key
 from stemforge.application.renders import RenderView, render_scope, render_semitones, render_views
 from stemforge.application.state import WorkspaceState
-from stemforge.application.views import SEPARATION_OUTPUT_ROLES, PreviewTarget
+from stemforge.application.views import PreviewTarget
 from stemforge.artifacts import ArtifactStore, RenderArtifact
 from stemforge.domain.display import ORIGINAL_LABEL_KEY, LabelRef, role_label_key
 from stemforge.domain.models import RenderScope, Track
-from stemforge.domain.roles import INSTRUMENTAL_ROLE, STEM_ROLES
+from stemforge.domain.roles import INSTRUMENTAL_ROLE, PRESENTATION_OUTPUT_ROLES, STEM_ROLES
 
 ORIGINAL_PREVIEW_KEY: Final = "original"
 RENDER_MEMBER_PREFIX: Final = "render:"
@@ -113,18 +114,33 @@ class PreviewService:
         )
         if view is None:
             return None
-        file_role = _render_member_role(view.scope, role)
-        if file_role is None:
-            return None
-        url = self._preview_url(view.artifact.path_for(file_role))
-        if url is None:
-            return None
-        return PreviewTarget(
-            key=_render_member_key(view.artifact.render_key, role),
-            url=url,
-            gain_db=view.artifact.gain_db,
-            label=LabelRef(key=ORIGINAL_LABEL_KEY if role == "original" else role_label_key(role)),
-        )
+        return self.render_member_targets(view).get(role)
+
+    def render_member_targets(self, view: RenderView) -> Mapping[str, PreviewTarget]:
+        """Every playable member of one Render set, keyed by role.
+
+        A master set carries only its shifted master; a stems set carries the
+        five Separation outputs. A missing preview is simply absent, so the row
+        can be marked unavailable rather than pointed at a URL that can only 404.
+        """
+        roles = ("original",) if view.scope is RenderScope.ORIGINAL else PRESENTATION_OUTPUT_ROLES
+        targets: dict[str, PreviewTarget] = {}
+        for role in roles:
+            file_role = _render_member_role(view.scope, role)
+            if file_role is None:
+                continue
+            url = self._preview_url(view.artifact.path_for(file_role))
+            if url is None:
+                continue
+            targets[role] = PreviewTarget(
+                key=_render_member_key(view.artifact.render_key, role),
+                url=url,
+                gain_db=view.artifact.gain_db,
+                label=LabelRef(
+                    key=ORIGINAL_LABEL_KEY if role == "original" else role_label_key(role)
+                ),
+            )
+        return targets
 
     def pitch_preview_target(self, track: Track, render_key: str) -> PreviewTarget | None:
         return next(
@@ -147,7 +163,7 @@ class PreviewService:
         artifact = self._artifacts.find_separation(track.source_id)
         if artifact is None or separation_key(artifact) != set_key:
             return None
-        if stem not in SEPARATION_OUTPUT_ROLES:
+        if stem not in PRESENTATION_OUTPUT_ROLES:
             return None
         path = artifact.path_for(f"{stem}_preview")
         url = self._preview_url(path)
@@ -230,7 +246,7 @@ class PreviewService:
 
     def _separation_member_path(self, track: Track, key: str) -> Path | None:
         set_key, _, stem = key.rpartition(":")
-        if not set_key or stem not in SEPARATION_OUTPUT_ROLES:
+        if not set_key or stem not in PRESENTATION_OUTPUT_ROLES:
             return None
         artifact = self._artifacts.find_separation(track.source_id)
         if artifact is None or separation_key(artifact) != set_key:

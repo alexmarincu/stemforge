@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
+import shutil
 import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -201,6 +202,7 @@ class Harness:
         scope: str = "original",
         inputs: Mapping[str, str] | None = None,
         tag: str | None = None,
+        with_preview: bool = True,
     ) -> str:
         key = f"ui-render-{scope}-{semitones:+d}".replace("+", "p").replace("-", "m")
         if tag is not None:
@@ -211,17 +213,19 @@ class Harness:
             data = f"render-master-{semitones}-{tag}".encode()
             (staging / "original.wav").write_bytes(data)
             files.append(_file_entry("original.wav", "original", data))
-            preview = f"render-master-preview-{semitones}-{tag}".encode()
-            (staging / "original_preview.mp3").write_bytes(preview)
-            files.append(_file_entry("original_preview.mp3", "original_preview", preview))
+            if with_preview:
+                preview = f"render-master-preview-{semitones}-{tag}".encode()
+                (staging / "original_preview.mp3").write_bytes(preview)
+                files.append(_file_entry("original_preview.mp3", "original_preview", preview))
         else:
             for role in ("vocals", "drums", "bass", "other", "instrumental"):
                 data = f"render-stems-{semitones}-{role}-{tag}".encode()
                 (staging / f"{role}.wav").write_bytes(data)
                 files.append(_file_entry(f"{role}.wav", role, data))
-                preview = f"render-stems-preview-{semitones}-{role}-{tag}".encode()
-                (staging / f"{role}_preview.mp3").write_bytes(preview)
-                files.append(_file_entry(f"{role}_preview.mp3", f"{role}_preview", preview))
+                if with_preview:
+                    preview = f"render-stems-preview-{semitones}-{role}-{tag}".encode()
+                    (staging / f"{role}_preview.mp3").write_bytes(preview)
+                    files.append(_file_entry(f"{role}_preview.mp3", f"{role}_preview", preview))
         manifest: dict[str, object] = {
             "schema_version": 1,
             "kind": "render",
@@ -675,22 +679,47 @@ async def test_old_stems_sets_stay_selectable_and_labelled_after_a_reseparation(
         assert len(user.find(marker="player").elements) == 1
 
 
+async def test_a_removed_active_render_heals_the_selection_to_original(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        await _import(harness, user, workspace_page)
+        track = harness.service.snapshot().tracks[0]
+        render_key = harness.add_render(track.source_id, semitones=3)
+        await _refresh(harness, user, expect=f"output-tab-{render_key}")
+
+        render_target = harness.service.pitch_render_preview_target(track, render_key, "original")
+        assert render_target is not None
+        user.find(marker=f"output-tab-{render_key}").click()
+        await _refresh(harness, user, expect="output-play-master")
+        user.find(marker="output-play-master").click()
+        assert _only(user, "player").props["src"] == render_target.url
+        assert workspace_page._active_key[track.track_id] == render_key
+
+        shutil.rmtree(harness.artifacts.renders_dir / render_key)
+        await _refresh(harness, user, expect="output-row-original")
+
+        assert _count(user, "output-tab") == 0
+        assert workspace_page._active_key[track.track_id] == "original"
+
+        with user:
+            workspace_page.poll()
+        await user.should_see(marker="now-playing", content="Original")
+        original_target = harness.service.preview_targets(track.track_id)[0]
+        assert original_target.key == "original"
+        assert _only(user, "player").props["src"] == original_target.url
+
+
 async def test_an_unavailable_render_row_offers_render_again(
     harness: Harness,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async for user, workspace_page in _open_page(harness):
         await _import(harness, user, workspace_page)
         source_id = harness.service.snapshot().tracks[0].source_id
-        render_key = harness.add_render(source_id, semitones=3)
+        render_key = harness.add_render(source_id, semitones=3, with_preview=False)
         await _refresh(harness, user, expect=f"output-tab-{render_key}")
 
         user.find(marker=f"output-tab-{render_key}").click()
-        monkeypatch.setattr(
-            harness.service,
-            "pitch_render_preview_target",
-            lambda *_args, **_kwargs: None,
-        )
         await _refresh(harness, user, expect="output-repair-render")
 
         assert _enabled(user, "output-play-master") is False

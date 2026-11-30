@@ -17,13 +17,13 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Final
 
 from stemforge import errors
 from stemforge.artifacts import ArtifactStore, require_free_space
 from stemforge.domain.display import LabelRef
 from stemforge.domain.models import ExportBatchItemState
 from stemforge.domain.progress import STAGE_EXPORT_BATCH_ITEM, Progress
+from stemforge.domain.roles import PRESENTATION_OUTPUT_ROLES
 from stemforge.engines.media import ExportFormat, MediaTool
 from stemforge.errors import JobCancelled, StemForgeError
 from stemforge.jobs.job import JobContext
@@ -36,15 +36,10 @@ from stemforge.pipeline.export_job import (
 from stemforge.pipeline.export_names import required_export_space
 
 __all__ = [
-    "BATCH_ROLE_ORDER",
     "ExportBatchItemOutcome",
     "batch_targets",
     "run_export_batch_job",
 ]
-
-# The card's order: the two primary outputs first, then the three remaining
-# Stems. The order is visible on cancel and in the results list.
-BATCH_ROLE_ORDER: Final = ("vocals", "instrumental", "drums", "bass", "other")
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,7 +80,7 @@ def batch_targets(
         selected = [target for target in targets if target.scope == "separation"]
     else:
         selected = [target for target in targets if target.render_key == version_key]
-    order = {role: index for index, role in enumerate(BATCH_ROLE_ORDER)}
+    order = {role: index for index, role in enumerate(PRESENTATION_OUTPUT_ROLES)}
     return tuple(sorted(selected, key=lambda target: order.get(target.role, len(order))))
 
 
