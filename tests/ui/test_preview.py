@@ -25,7 +25,7 @@ from stemforge.application import ServiceEngines, WorkspaceService
 from stemforge.artifacts import ArtifactStore
 from stemforge.domain.display import RENDER_LABEL_KEY
 from stemforge.domain.models import Track
-from stemforge.domain.roles import PRESENTATION_OUTPUT_ROLES
+from stemforge.domain.roles import STEM_ROLES, presentation_roles
 from stemforge.integration.dialogs import normalize_selected_paths
 from stemforge.jobs.runner import JobRunner
 from stemforge.platform import preflight
@@ -149,7 +149,7 @@ class Harness:
     @staticmethod
     def _preview_entries(staging: Path, source: str) -> list[dict[str, object]]:
         files: list[dict[str, object]] = []
-        for role in PRESENTATION_OUTPUT_ROLES:
+        for role in presentation_roles(STEM_ROLES):
             payload = f"{role} {source} preview".encode()
             name = f"{role}_preview.mp3"
             (staging / name).write_bytes(payload)

@@ -339,14 +339,17 @@ class SeparationArtifact:
 
     @property
     def stems(self) -> Mapping[str, Path]:
-        """Every file whose role names a stem, keyed by role."""
-        return MappingProxyType(
-            {
-                entry.role: self.directory / entry.path
-                for entry in self.files
-                if entry.role is not None and entry.role.endswith("_preview") is False
-            }
-        )
+        """The committed Stems only, keyed by role in the model's set order.
+
+        Instrumental is an output, not a Stem, and a preview is not a master;
+        callers that need either ask :meth:`path_for` with the recorded role.
+        """
+        paths: dict[str, Path] = {}
+        for role in self.stem_roles:
+            path = self.path_for(role)
+            if path is not None:
+                paths[role] = path
+        return MappingProxyType(paths)
 
 
 @dataclass(frozen=True, slots=True)

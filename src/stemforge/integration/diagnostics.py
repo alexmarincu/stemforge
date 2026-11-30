@@ -317,12 +317,7 @@ def _model_fact(models: ModelStore) -> ModelFact:
             size_bytes=0,
             sha256_verified=False,
         )
-    recorded = {item.filename: item.sha256 for item in status.files}
-    verified = bool(
-        status.installed
-        and len(status.files) == len(spec.files)
-        and all(recorded.get(item.filename) == item.sha256 for item in spec.files)
-    )
+    verified = status.matches(spec)
     return ModelFact(
         name=spec.name,
         installed=status.installed,

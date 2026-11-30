@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from stemforge.models.catalog import (
-    SELECTABLE_MODEL_NAMES,
     SLOW_MODEL_NAMES,
     ModelCatalog,
 )
@@ -20,7 +19,6 @@ from stemforge.models.store import ModelConsent, ModelStatus, ModelStore
 
 __all__ = [
     "MODEL_NAME",
-    "SELECTABLE_MODEL_NAMES",
     "SLOW_MODEL_NAMES",
     "ModelCatalog",
     "ModelConsent",

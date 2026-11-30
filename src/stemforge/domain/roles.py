@@ -2,9 +2,9 @@
 
 Instrumental is a derived Artifact, not a Stem, so it is not in
 :data:`STEM_ROLES`. Consumers that need "everything a Separation emits" use
-:data:`OUTPUT_ROLES`. This module stays stdlib-only; the worker
-process has its own copy in :mod:`stemforge.worker_protocol`, and the contract
-test keeps the two tuples identical.
+:data:`ALL_OUTPUT_ROLES`. This module stays stdlib-only; the worker process has
+its own copy in :mod:`stemforge.worker_protocol`, and the contract test keeps the
+two tuples identical.
 """
 
 from __future__ import annotations
@@ -15,13 +15,9 @@ from typing import Final
 __all__ = [
     "ALL_OUTPUT_ROLES",
     "ALL_STEM_ROLES",
-    "EXTENDED_NON_VOCAL_ROLES",
-    "EXTENDED_OUTPUT_ROLES",
-    "EXTENDED_STEM_ROLES",
     "INSTRUMENTAL_ROLE",
     "NON_VOCAL_ROLES",
     "OUTPUT_ROLES",
-    "PRESENTATION_OUTPUT_ROLES",
     "PRIMARY_OUTPUT_ROLES",
     "STEM_ROLES",
     "non_vocal_roles",
@@ -29,28 +25,20 @@ __all__ = [
 ]
 
 STEM_ROLES: Final[tuple[str, ...]] = ("vocals", "drums", "bass", "other")
-EXTENDED_STEM_ROLES: Final[tuple[str, ...]] = (*STEM_ROLES, "guitar", "piano")
-ALL_STEM_ROLES: Final[tuple[str, ...]] = EXTENDED_STEM_ROLES
+ALL_STEM_ROLES: Final[tuple[str, ...]] = (*STEM_ROLES, "guitar", "piano")
 NON_VOCAL_ROLES: Final[tuple[str, ...]] = ("drums", "bass", "other")
-EXTENDED_NON_VOCAL_ROLES: Final[tuple[str, ...]] = (
-    *NON_VOCAL_ROLES,
-    "guitar",
-    "piano",
-)
 INSTRUMENTAL_ROLE: Final = "instrumental"
 OUTPUT_ROLES: Final[tuple[str, ...]] = (*STEM_ROLES, INSTRUMENTAL_ROLE)
-EXTENDED_OUTPUT_ROLES: Final[tuple[str, ...]] = (
-    *EXTENDED_STEM_ROLES,
-    INSTRUMENTAL_ROLE,
-)
-ALL_OUTPUT_ROLES: Final[tuple[str, ...]] = EXTENDED_OUTPUT_ROLES
+ALL_OUTPUT_ROLES: Final[tuple[str, ...]] = (*ALL_STEM_ROLES, INSTRUMENTAL_ROLE)
 # The Outputs card's order: the two primary outputs first, then the remaining
 # Stems. Batch Export reads the same order so the two surfaces cannot drift.
-PRESENTATION_OUTPUT_ROLES: Final[tuple[str, ...]] = (
+_PRESENTATION_ORDER: Final[tuple[str, ...]] = (
     "vocals",
     INSTRUMENTAL_ROLE,
     "drums",
     "bass",
+    "guitar",
+    "piano",
     "other",
 )
 # The two outputs the card badges as primary and shows first when collapsed.
@@ -66,13 +54,9 @@ def presentation_roles(stems: Iterable[str]) -> tuple[str, ...]:
     only when the committed set carries them.
     """
     present = set(stems)
-    roles = ["vocals", INSTRUMENTAL_ROLE, "drums", "bass"]
-    if "guitar" in present:
-        roles.append("guitar")
-    if "piano" in present:
-        roles.append("piano")
-    roles.append("other")
-    return tuple(roles)
+    return tuple(
+        role for role in _PRESENTATION_ORDER if role == INSTRUMENTAL_ROLE or role in present
+    )
 
 
 def non_vocal_roles(stems: Iterable[str]) -> tuple[str, ...]:

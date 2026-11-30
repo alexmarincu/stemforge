@@ -147,7 +147,7 @@ class ModelInstallJob:
         ctx.progress(DOWNLOAD_START, stage=STAGE_DOWNLOAD, stage_code=STAGE_MODEL_DOWNLOAD)
         for file in spec.files:
             ctx.cancel.check()
-            if _final_size(self.store.path(file), limit=file.size_bytes) == file.size_bytes:
+            if _retained_size(self.store.path(file), limit=file.size_bytes) == file.size_bytes:
                 # A previous attempt promoted this file before it stopped; the
                 # final verification below re-hashes it with the rest.
                 completed += file.size_bytes
@@ -203,7 +203,7 @@ class ModelInstallJob:
         total: int,
     ) -> tuple[int, str]:
         partial = self.store.partial_path(file)
-        existing = _partial_size(partial, limit=file.size_bytes)
+        existing = _retained_size(partial, limit=file.size_bytes)
         if existing == file.size_bytes:
             # A previous attempt completed the stream but stopped before the
             # marker was written; verify the retained bytes without a network.
@@ -342,17 +342,8 @@ def require_model_consent(consent: ModelConsent | None, *, required_version: int
     )
 
 
-def _partial_size(partial: Path, *, limit: int) -> int:
-    """The bytes a retry can keep; an oversized or unreadable partial restarts."""
-    try:
-        size = partial.stat().st_size
-    except OSError:
-        return 0
-    return size if 0 <= size <= limit else 0
-
-
-def _final_size(path: Path, *, limit: int) -> int:
-    """The size of a promoted file a retry may skip, or zero when it must stream."""
+def _retained_size(path: Path, *, limit: int) -> int:
+    """The bytes a retry can keep; an oversized or unreadable file restarts."""
     try:
         size = path.stat().st_size
     except OSError:

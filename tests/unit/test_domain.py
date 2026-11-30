@@ -174,9 +174,8 @@ def test_track_exposes_duration_and_gain_without_reaching_into_source() -> None:
 @pytest.mark.unit
 def test_roles_have_one_canonical_definition() -> None:
     from stemforge.domain.roles import (
+        ALL_OUTPUT_ROLES,
         ALL_STEM_ROLES,
-        EXTENDED_NON_VOCAL_ROLES,
-        EXTENDED_STEM_ROLES,
         INSTRUMENTAL_ROLE,
         NON_VOCAL_ROLES,
         OUTPUT_ROLES,
@@ -185,19 +184,22 @@ def test_roles_have_one_canonical_definition() -> None:
     from stemforge.worker_protocol import ALL_STEM_NAMES, STEM_NAMES
 
     assert STEM_ROLES == STEM_NAMES == ("vocals", "drums", "bass", "other")
-    assert EXTENDED_STEM_ROLES == (
-        "vocals",
-        "drums",
-        "bass",
-        "other",
-        "guitar",
-        "piano",
+    assert (
+        ALL_STEM_ROLES
+        == ALL_STEM_NAMES
+        == (
+            "vocals",
+            "drums",
+            "bass",
+            "other",
+            "guitar",
+            "piano",
+        )
     )
-    assert ALL_STEM_ROLES == ALL_STEM_NAMES == EXTENDED_STEM_ROLES
     assert INSTRUMENTAL_ROLE == "instrumental"
     assert NON_VOCAL_ROLES == ("drums", "bass", "other")
-    assert EXTENDED_NON_VOCAL_ROLES == ("drums", "bass", "other", "guitar", "piano")
     assert OUTPUT_ROLES == ("vocals", "drums", "bass", "other", "instrumental")
+    assert (*ALL_STEM_ROLES, INSTRUMENTAL_ROLE) == ALL_OUTPUT_ROLES
 
 
 @pytest.mark.unit
@@ -217,6 +219,20 @@ def test_presentation_roles_keep_the_four_stem_order_and_add_guitar_and_piano() 
         "drums",
         "bass",
         "guitar",
+        "piano",
+        "other",
+    )
+
+
+@pytest.mark.unit
+def test_presentation_roles_filter_their_input_set_and_keep_the_instrumental() -> None:
+    from stemforge.domain.roles import presentation_roles
+
+    assert presentation_roles(("vocals", "drums")) == ("vocals", "instrumental", "drums")
+    assert presentation_roles(("vocals", "bass", "other", "piano")) == (
+        "vocals",
+        "instrumental",
+        "bass",
         "piano",
         "other",
     )

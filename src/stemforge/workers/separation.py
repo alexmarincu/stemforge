@@ -10,8 +10,8 @@ The 30-minute source is processed in 8-minute blocks with a 1-second linear
 crossfade (ADR 0008), so peak memory stays bounded independent of
 track length. Blocks use ``shifts=0``: the random equivariant shift is disabled
 in block mode so it cannot change timbre at a block boundary. Instrumental is the
-float32 sum of drums + bass + other, written in the same pass while the stems are
-in memory. Each output is written to ``<role>.partial.wav`` inside
+float32 sum of the model's non-vocal Stems, written in the same pass while the
+Stems are in memory. Each output is written to ``<role>.partial.wav`` inside
 ``--out`` and renamed into place only after every block succeeded; a cancel, an
 error, or a closed stdin removes the partials and leaves no output behind.
 """

@@ -1019,7 +1019,7 @@ class WorkspacePage:
             # Separation card where the action is invoked.
             models = self.service.separation_models()
             preferred = self.service.preferred_separation_model()
-            model = next((item for item in models if item.name == preferred), models[0])
+            model = next(item for item in models if item.name == preferred)
             if not model.installed:
                 ui.label(
                     i18n.t(
@@ -2855,7 +2855,7 @@ class WorkspacePage:
     def _signal_path(self, track: Track, view: TrackOutputView) -> None:
         has_stems = view.has_separation
         latest = view.latest
-        stem_count = max(0, len(view.versions[0].outputs) - 2)
+        stem_count = sum(1 for row in view.versions[0].outputs if row.role in ALL_STEM_ROLES)
         with ui.element("div").classes("sf-sigpath").mark("signal-path"):
             with ui.element("span").classes("sf-chip is-done"):
                 ui.icon("check", size="xs")

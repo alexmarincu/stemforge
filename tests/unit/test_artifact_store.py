@@ -393,6 +393,36 @@ def test_commit_separation_promotes_into_the_source_subtree(store: ArtifactStore
 
 
 @pytest.mark.unit
+def test_separation_stems_are_the_models_stem_set_and_never_the_instrumental(
+    store: ArtifactStore,
+) -> None:
+    _commit_source(store, "six")
+    roles = ("vocals", "drums", "bass", "other", "guitar", "piano")
+    staging = store.stage("job-sep-six")
+    files: list[dict[str, object]] = []
+    for role in (*roles, "instrumental"):
+        data = f"{role}-audio".encode()
+        (staging / f"{role}.wav").write_bytes(data)
+        files.append(_file_entry(f"{role}.wav", data, role))
+        preview = f"{role}-preview".encode()
+        (staging / f"{role}_preview.mp3").write_bytes(preview)
+        files.append(_file_entry(f"{role}_preview.mp3", preview, f"{role}_preview"))
+    manifest: dict[str, object] = {
+        "schema_version": 1,
+        "kind": "separation",
+        "source_id": "six",
+        "stems": list(roles),
+        "files": files,
+    }
+
+    artifact = store.commit_separation(staging, "six", manifest)
+
+    assert tuple(artifact.stems) == roles
+    assert "instrumental" not in artifact.stems
+    assert artifact.stems["piano"] == artifact.directory / "piano.wav"
+
+
+@pytest.mark.unit
 def test_commit_separation_requires_a_committed_source(store: ArtifactStore) -> None:
     staging = store.stage("job-sep")
     (staging / "vocals.wav").write_bytes(b"vocals")

@@ -70,7 +70,7 @@ class ModelStatus:
     for every UI render. ``verified`` means "every file was hashed during this
     call"; only :meth:`ModelStore.verify` (and the before-use seam) set it.
     ``path``, ``expected_size_bytes``, ``expected_sha256``, ``size_bytes``, and
-    ``sha256`` describe the first file so a one-file model keeps its old shape.
+    ``sha256`` describe the first file for callers that read one file at a time.
     """
 
     name: str
@@ -104,6 +104,17 @@ class ModelStatus:
             if item.filename == filename:
                 return item.path
         raise KeyError(filename)
+
+    def matches(self, spec: ModelSpec) -> bool:
+        """Whether the marker records every pinned file's SHA-256.
+
+        A cheap status carries the recorded hashes for installed files and no
+        hashes otherwise, so this is a marker check, never a re-read.
+        """
+        if not self.installed or len(self.files) != len(spec.files):
+            return False
+        recorded = {item.filename: item.sha256 for item in self.files}
+        return all(recorded.get(item.filename) == item.sha256 for item in spec.files)
 
 
 class ModelStore:

@@ -22,7 +22,7 @@ import pytest
 from media_fake import FakeMedia
 from nicegui.testing.user_simulation import user_simulation
 
-from stemforge import errors
+from stemforge import errors, i18n
 from stemforge.application import ServiceEngines, WorkspaceService
 from stemforge.artifacts import ArtifactStore
 from stemforge.domain.cancellation import CancelToken
@@ -572,6 +572,7 @@ async def test_the_gate_shows_size_revision_licence_and_consent(tmp_path: Path) 
             await user.should_see("Separation model not installed")
             await user.should_see("84 MB")
             assert "cbc8a9b1" in _only(user, "model-identity").text
+            assert "955717e8.safetensors" in _only(user, "model-files").text
             assert (
                 "not covered by StemForge's GPL-3.0 licence"
                 in _only(user, "model-licence-notice").text
@@ -1175,6 +1176,7 @@ async def test_the_selector_offers_all_three_models(tmp_path: Path) -> None:
             assert _only(user, "separation-model-htdemucs_ft").text == "Fine-tuned"
             assert _only(user, "separation-model-htdemucs_6s").text == "Six stems"
             assert _only(user, "separation-model-caption").text == ("htdemucs · 4 stems · 0 MB")
+            await user.should_not_see(marker="separation-piano-note")
     finally:
         harness.runner.stop(timeout=10)
 
@@ -1203,7 +1205,10 @@ async def test_selecting_fine_tuned_persists_and_redraws_the_gate_and_caption(
             assert harness.service.preferred_separation_model() == "htdemucs_ft"
             assert SettingsStore(harness.paths).separation_model == "htdemucs_ft"
             assert "htdemucs_ft · 4 stems" in _only(user, "separation-model-caption").text
+            assert "cleanest" in _only(user, "separation-model-caption").text
             assert "about four times slower" in _only(user, "separation-model-caption").text
+            assert "ft-weights.safetensors" in _only(user, "model-files").text
+            await user.should_not_see(marker="separation-piano-note")
             summary = _only(user, "model-summary").text
             assert "Fine-tuned" in summary
             assert "1 file" in summary
@@ -1251,6 +1256,10 @@ async def test_selecting_six_stems_persists_and_installs_through_the_same_gate(
             assert "htdemucs_6s · 6 stems" in _only(user, "separation-model-caption").text
             assert "Six stems" in _only(user, "model-summary").text
             assert "htdemucs_6s" in _only(user, "model-identity").text
+            assert "six-weights.safetensors" in _only(user, "model-files").text
+            assert _only(user, "separation-piano-note").text == i18n.t(
+                "separation.model.piano_note"
+            )
             await user.should_not_see(marker="separation-action")
 
             harness.transport.outcomes = [MemoryResponse(SIX_STEMS_PAYLOAD)]

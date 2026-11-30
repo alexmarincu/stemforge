@@ -216,10 +216,15 @@ def test_the_catalog_lists_three_models_with_labels_sizes_and_status(tmp_path: P
         "separation.model.fine_tuned",
         "separation.model.six_stems",
     ]
-    assert [view.technical_name for view in views] == [
+    assert [view.name for view in views] == [
         "htdemucs",
         "htdemucs_ft",
         "htdemucs_6s",
+    ]
+    assert [view.stems for view in views] == [
+        ("vocals", "drums", "bass", "other"),
+        ("vocals", "drums", "bass", "other"),
+        ("vocals", "drums", "bass", "other", "guitar", "piano"),
     ]
     assert [view.stem_count for view in views] == [4, 4, 6]
     assert [view.file_count for view in views] == [1, 4, 1]
@@ -228,7 +233,6 @@ def test_the_catalog_lists_three_models_with_labels_sizes_and_status(tmp_path: P
         4 * len(FINE_TUNED_PAYLOAD),
         len(SIX_STEMS_PAYLOAD),
     ]
-    assert [view.selectable for view in views] == [True, True, True]
     assert [view.slow for view in views] == [False, True, False]
     assert all(view.installed is False for view in views)
     assert catalog.names == ("htdemucs", "htdemucs_ft", "htdemucs_6s")

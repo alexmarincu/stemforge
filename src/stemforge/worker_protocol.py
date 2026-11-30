@@ -58,12 +58,11 @@ KNOWN_EVENTS: Final[frozenset[str]] = frozenset(
 )
 
 STEM_NAMES: Final[tuple[str, ...]] = ("vocals", "drums", "bass", "other")
-EXTENDED_STEM_NAMES: Final[tuple[str, ...]] = (*STEM_NAMES, "guitar", "piano")
-ALL_STEM_NAMES: Final[tuple[str, ...]] = EXTENDED_STEM_NAMES
+ALL_STEM_NAMES: Final[tuple[str, ...]] = (*STEM_NAMES, "guitar", "piano")
 KNOWN_STEM_NAMES: Final[frozenset[str]] = frozenset(ALL_STEM_NAMES)
 INSTRUMENTAL_NAME: Final = "instrumental"
 WORKER_OUTPUT_NAMES: Final[tuple[str, ...]] = (*STEM_NAMES, INSTRUMENTAL_NAME)
-ALL_WORKER_OUTPUT_NAMES: Final[tuple[str, ...]] = (*EXTENDED_STEM_NAMES, INSTRUMENTAL_NAME)
+ALL_WORKER_OUTPUT_NAMES: Final[tuple[str, ...]] = (*ALL_STEM_NAMES, INSTRUMENTAL_NAME)
 # The parent accepts either model vocabulary; the Job checks the exact set
 # against the pin's declared Stems.
 WORKER_OUTPUTS: Final[frozenset[str]] = frozenset(ALL_WORKER_OUTPUT_NAMES)

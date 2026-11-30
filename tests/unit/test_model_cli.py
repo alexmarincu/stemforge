@@ -50,6 +50,7 @@ def test_install_model_without_consent_fails_non_interactively(
     output = capsys.readouterr().out
     assert code == 1
     assert "Separation model not installed" in output
+    assert "955717e8.safetensors" in output
     assert "not covered by StemForge's GPL-3.0 licence" in output
     assert f"error {errors.SEPARATION_MODEL_MISSING}: consent required" in output
     assert SettingsStore(home).model_consent() is None

@@ -58,6 +58,7 @@ class ModelLicenceCopy:
     title: str
     summary: str
     identity: str
+    files: str
     notice: str
     accept_label: str
     details_label: str
@@ -114,6 +115,11 @@ def model_licence_copy(spec: ModelSpec, label: str = "") -> ModelLicenceCopy:
             count=len(spec.files),
             size=f"{spec.total_size_bytes:,}",
         ),
+        files=i18n.t(
+            "separation.model.files",
+            count=len(spec.files),
+            files=", ".join(file.filename for file in spec.files),
+        ),
         notice=i18n.t("separation.model.notice"),
         accept_label=i18n.t("separation.model.accept"),
         details_label=i18n.t("separation.model.details"),
@@ -122,8 +128,8 @@ def model_licence_copy(spec: ModelSpec, label: str = "") -> ModelLicenceCopy:
 
 
 def separation_model_label(model: SeparationModelView) -> str:
-    """The model's user label, falling back to its technical name."""
-    return label_text(model.label, fallback=model.technical_name)
+    """The model's user label, falling back to its pin name."""
+    return label_text(model.label, fallback=model.name)
 
 
 def stems_render_label(semitones: int) -> str:
@@ -132,14 +138,21 @@ def stems_render_label(semitones: int) -> str:
 
 
 def separation_model_caption(model: SeparationModelView) -> str:
-    """The selector's secondary line: technical name, Stem count, and size."""
+    """The selector's secondary line: pin name, Stem count, and size."""
     key = "separation.model.caption_slow" if model.slow else "separation.model.caption"
     return i18n.t(
         key,
-        model=model.technical_name,
+        model=model.name,
         count=model.stem_count,
         size=model_size(model.total_size_bytes),
     )
+
+
+def separation_model_note(model: SeparationModelView) -> str | None:
+    """The model's Stem-set caveat, or ``None`` when its set has none."""
+    if "piano" in model.stems:
+        return i18n.t("separation.model.piano_note")
+    return None
 
 
 def copy_for(

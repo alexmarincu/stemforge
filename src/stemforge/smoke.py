@@ -39,6 +39,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from stemforge import __version__
+from stemforge.models.spec import MODEL_NAME
 from stemforge.platform import binaries, resources
 from stemforge.platform.environment import configure
 from stemforge.platform.paths import AppPaths
@@ -477,7 +478,7 @@ def smoke_test(*, report: Path | None = None) -> int:
     return 0 if result["ok"] and written else 1
 
 
-def smoke_separation(*, report: Path | None = None, model: str = "htdemucs") -> int:
+def smoke_separation(*, report: Path | None = None, model: str = MODEL_NAME) -> int:
     """``--smoke-separation``: a real one-second separation with a named model.
 
     The weights are never downloaded here: a missing or tampered cache fails with
@@ -507,7 +508,7 @@ def smoke_pipeline(*, report: Path | None = None) -> int:
     return 0 if result["ok"] and written else 1
 
 
-def _run_smoke_separation(model: str = "htdemucs") -> Report:
+def _run_smoke_separation(model: str = MODEL_NAME) -> Report:
     from stemforge.domain.cancellation import CancelToken
     from stemforge.engines.separation import WeightFile, WorkerSeparationEngine
     from stemforge.models import ModelStore, load_spec
@@ -536,7 +537,7 @@ def _run_smoke_separation(model: str = "htdemucs") -> Report:
         reason = status.reason or "absent"
         remedy = (
             "stemforge --install-model --accept-model-licence"
-            if spec.name == "htdemucs"
+            if spec.name == MODEL_NAME
             else f"stemforge --install-model {spec.name} --accept-model-licence"
         )
         detail = f"the {spec.name} weights are not installed (reason={reason}); run {remedy}"
@@ -583,7 +584,7 @@ def _run_smoke_separation(model: str = "htdemucs") -> Report:
                 source,
                 out_dir,
                 model_files=tuple(
-                    WeightFile(path=status.file_path(file.filename), stem=file.stem or "")
+                    WeightFile(path=status.file_path(file.filename), stem=file.stem)
                     for file in spec.files
                 ),
                 expected_stems=spec.stems,

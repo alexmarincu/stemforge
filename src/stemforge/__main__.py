@@ -31,6 +31,8 @@ if TYPE_CHECKING:
 
 
 def _build_parser() -> argparse.ArgumentParser:
+    from stemforge.models.spec import MODEL_NAME
+
     parser = argparse.ArgumentParser(
         prog="stemforge",
         description="StemForge: local stem separation, pitch shifting, and export.",
@@ -52,9 +54,9 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--model",
-        default="htdemucs",
+        default=MODEL_NAME,
         metavar="NAME",
-        help="Separation model for --smoke-separation (default: htdemucs)",
+        help=f"Separation model for --smoke-separation (default: {MODEL_NAME})",
     )
     parser.add_argument(
         "--smoke-pipeline",
@@ -511,6 +513,7 @@ def _print_model_notice(service: WorkspaceService, name: str | None = None) -> N
     print(copy.title)
     print(copy.summary)
     print(copy.identity)
+    print(copy.files)
     print(copy.notice)
 
 

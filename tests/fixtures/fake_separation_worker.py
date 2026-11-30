@@ -36,14 +36,19 @@ def emit(payload: dict[str, object]) -> None:
     print(json.dumps({"v": 1, **payload}, sort_keys=True), flush=True)
 
 
-def hello(stems: tuple[str, ...] = STEMS) -> None:
+def hello(
+    stems: tuple[str, ...] = STEMS,
+    *,
+    model: str = "htdemucs",
+    model_revision: str = "",
+) -> None:
     emit(
         {
             "event": "hello",
             "engine": "fake",
             "engine_version": "1.0",
-            "model": "htdemucs",
-            "model_revision": "fake-revision",
+            "model": model,
+            "model_revision": model_revision,
             "device": "cpu",
             "sample_rate": SAMPLE_RATE,
             "threads": 2,
@@ -117,6 +122,8 @@ def main() -> int:
     parser.add_argument("--marker", type=Path, default=None)
     parser.add_argument("--input", type=Path, default=Path("input.wav"))
     parser.add_argument("--model-path", type=Path, default=Path("weights"))
+    parser.add_argument("--model", default="htdemucs")
+    parser.add_argument("--model-revision", default="")
     args, _unknown = parser.parse_known_args()
     if args.marker is not None:
         args.marker.write_text("spawned\n", encoding="utf-8")
@@ -125,7 +132,7 @@ def main() -> int:
     stems = SIX if args.mode == "six" else STEMS
     outputs = (*stems, "instrumental")
     non_vocal = tuple(role for role in stems if role != "vocals")
-    hello(stems)
+    hello(stems, model=args.model, model_revision=args.model_revision)
     emit({"event": "stage", "stage": "model_load", "state": "start"})
     emit({"event": "stage", "stage": "model_load", "state": "end", "seconds": 0.01})
     emit({"event": "stage", "stage": "separate", "state": "start"})

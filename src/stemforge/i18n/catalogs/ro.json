@@ -7,9 +7,9 @@
   "about.licence_document": "Licența StemForge",
   "about.licence_files": "Fișiere de licență",
   "about.model_row": {
-    "few": "{technical} · {count} stemuri · {size}",
-    "one": "{technical} · {count} stem · {size}",
-    "other": "{technical} · {count} de stemuri · {size}"
+    "few": "{name} · {count} stemuri · {size}",
+    "one": "{name} · {count} stem · {size}",
+    "other": "{name} · {count} de stemuri · {size}"
   },
   "about.notices": "Licențe terțe",
   "about.open_licences": "Deschide folderul de licențe",
@@ -21,7 +21,7 @@
   "about.version_label": "Versiune",
   "about.version_value": "{app} {version}",
   "about.view": "Vezi",
-  "about.weights_note": "Toate cele trei seturi de ponderi pentru modelele de separare au același statut de licențiere: nu este acordată nicio licență și niciunul nu este acoperit de licența StemForge.",
+  "about.weights_note": "Seturile de ponderi ale modelelor de separare au același statut de licențiere: nu este acordată nicio licență și niciunul nu este acoperit de licența StemForge.",
   "about.ytdlp": "yt-dlp",
   "about.ytdlp_ejs": "yt-dlp-ejs",
   "app.brand_subtitle": "local · offline",
@@ -456,15 +456,20 @@
     "other": "{model} · {count} de stemuri · {size}"
   },
   "separation.model.caption_slow": {
-    "few": "{model} · {count} stemuri · {size} · de aproximativ patru ori mai lent",
-    "one": "{model} · {count} stem · {size} · de aproximativ patru ori mai lent",
-    "other": "{model} · {count} de stemuri · {size} · de aproximativ patru ori mai lent"
+    "few": "{model} · {count} stemuri · {size} · cel mai curat · de aproximativ patru ori mai lent",
+    "one": "{model} · {count} stem · {size} · cel mai curat · de aproximativ patru ori mai lent",
+    "other": "{model} · {count} de stemuri · {size} · cel mai curat · de aproximativ patru ori mai lent"
   },
   "separation.model.choose": "Model de separare",
   "separation.model.consent": "Apasă Descarcă modelul pentru a accepta această notificare.",
   "separation.model.details": "Detalii licență",
   "separation.model.downloading_detail": "Se descarcă modelul… · {detail} · {percent}%",
   "separation.model.downloading_progress": "Se descarcă modelul… · {percent}%",
+  "separation.model.files": {
+    "few": "{count} fișiere · {files}",
+    "one": "{count} fișier · {files}",
+    "other": "{count} de fișiere · {files}"
+  },
   "separation.model.fine_tuned": "Fine-tuned",
   "separation.model.identity": {
     "few": "{model} · {repo} · revizia {revision}… · {count} fișiere · {size} octeți",
@@ -472,6 +477,7 @@
     "other": "{model} · {repo} · revizia {revision}… · {count} de fișiere · {size} octeți"
   },
   "separation.model.notice": "Aceste ponderi **nu fac parte din StemForge** și **nu sunt acoperite de licența GPL-3.0 a StemForge**. Autorul Demucs afirmă că licența lor este neclară: datele de antrenare au inclus material MusDB destinat doar cercetării, iar modelele FAIR sunt probabil necomerciale. Descarcă doar dacă acest lucru este acceptabil pentru tine.",
+  "separation.model.piano_note": "Pianul este cel mai slab stem din acest model.",
   "separation.model.retry": "Reîncearcă descărcarea",
   "separation.model.six_stems": "Șase stemuri",
   "separation.model.standard": "Standard",

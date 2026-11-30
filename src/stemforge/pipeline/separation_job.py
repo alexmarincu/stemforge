@@ -73,7 +73,7 @@ from stemforge.engines.separation import (
 )
 from stemforge.errors import StemForgeError
 from stemforge.jobs.job import JobContext
-from stemforge.models import ModelSpec, ModelStore, ModelWeightFile
+from stemforge.models import MODEL_NAME, ModelSpec, ModelStore, ModelWeightFile
 from stemforge.models.store import sha256_file
 from stemforge.pipeline.gain import max_peak_dbfs, presentation_gain
 from stemforge.worker_protocol import block_count
@@ -93,8 +93,8 @@ __all__ = [
     "run_separation_job",
 ]
 
-# The standard four Stems are re-exported here for callers that predate
-# domain.roles; a committed Separation's full output set comes from its model.
+# This module re-exports the standard four Stems for its callers; a committed
+# Separation's full output set comes from its model.
 STAGE_VERIFY: Final = "Verify"
 STAGE_SEPARATE: Final = "Separate"
 STAGE_VALIDATE: Final = "Validate"
@@ -229,7 +229,7 @@ def run_separation_job(
             canonical,
             staging,
             model_files=tuple(
-                WeightFile(path=status.file_path(file.filename), stem=file.stem or "")
+                WeightFile(path=status.file_path(file.filename), stem=file.stem)
                 for file in spec.files
             ),
             expected_stems=spec.stems,
@@ -387,7 +387,7 @@ def block_plan(
     crossfade_seconds: float = DEFAULT_CROSSFADE_SECONDS,
     overlap: float = DEFAULT_OVERLAP,
     shifts: int = DEFAULT_SHIFTS,
-    model: str = "htdemucs",
+    model: str = MODEL_NAME,
     model_revision: str = "",
     weights_sha256: str = "",
     source_sha256: str = "",
@@ -492,11 +492,10 @@ def _manifest(
 
 
 def weights_fingerprint(spec: ModelSpec) -> str:
-    """One digest over every weight file, so any change alters the block plan.
+    """The block plan's weight identity: one digest over the model's files.
 
-    A one-file model keeps its file's bare SHA-256 as the value, which is what
-    older manifests recorded; a multi-file model hashes the ordered
-    ``filename:sha256`` lines.
+    A one-file model's value is that file's SHA-256; a bag hashes the ordered
+    ``filename:sha256`` lines, so a change to any member alters the fingerprint.
     """
     if len(spec.files) == 1:
         return spec.files[0].sha256

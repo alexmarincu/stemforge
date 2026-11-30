@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -102,6 +103,23 @@ def test_install_bytes_writes_every_file_and_one_marker_with_every_hash(
         "other.safetensors": hashlib.sha256(OTHER).hexdigest(),
         "vocals.safetensors": hashlib.sha256(VOCALS).hexdigest(),
     }
+
+
+def test_a_status_matches_only_the_pin_whose_hashes_its_marker_records(
+    home: AppPaths,
+) -> None:
+    store = ModelStore(home, spec=_bag_spec())
+    status = store.install_bytes(_bag_payload())
+    changed = replace(
+        store.spec,
+        files=(
+            replace(store.spec.files[0], sha256="0" * 64),
+            *store.spec.files[1:],
+        ),
+    )
+
+    assert status.matches(store.spec) is True
+    assert status.matches(changed) is False
 
 
 def test_one_corrupt_bag_member_deletes_that_file_and_the_bag_marker_only(

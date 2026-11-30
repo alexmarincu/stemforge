@@ -143,7 +143,7 @@ class AboutDialog:
                 formatting.separation_model_label(model),
                 i18n.t(
                     "about.model_row",
-                    technical=model.technical_name,
+                    name=model.name,
                     count=model.stem_count,
                     size=formatting.model_size(model.total_size_bytes),
                 ),

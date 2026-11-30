@@ -86,7 +86,7 @@ class SeparationCard:
         has_stems = self._service.has_separation(track)
         models = self._service.separation_models()
         by_name = {model.name: model for model in models}
-        selected = by_name.get(self._service.preferred_separation_model()) or models[0]
+        selected = by_name[self._service.preferred_separation_model()]
         failure = self._failures.get(track.track_id)
         failure_model = _failure_model(failure)
         model_missing = (
@@ -180,8 +180,6 @@ class SeparationCard:
             ui.label(i18n.t("separation.model.choose")).classes("sf-fineprint")
             with ui.element("div").classes("sf-model-choices"):
                 for model in models:
-                    if not model.selectable:
-                        continue
                     button = (
                         ui.button(
                             formatting.separation_model_label(model),
@@ -199,6 +197,9 @@ class SeparationCard:
         ui.label(formatting.separation_model_caption(selected)).classes("sf-fineprint").mark(
             "separation-model-caption"
         )
+        note = formatting.separation_model_note(selected)
+        if note is not None:
+            ui.label(note).classes("sf-fineprint").mark("separation-piano-note")
 
     def _choose_model(self, name: str) -> None:
         try:
@@ -231,6 +232,7 @@ class SeparationCard:
                 ui.label(copy.title).classes("sf-gate-title")
                 ui.label(copy.summary).classes("sf-gate-summary").mark("model-summary")
             ui.label(copy.identity).classes("sf-gate-meta").mark("model-identity")
+            ui.label(copy.files).classes("sf-fineprint").mark("model-files")
             ui.label(copy.details_label).classes("sf-card-title")
             ui.label(copy.notice).classes("sf-gate-notice").mark("model-licence-notice")
             ui.label(i18n.t("separation.model.consent")).classes("sf-fineprint")

@@ -286,6 +286,8 @@ def run_engine(
     cancel: CancelToken | None = None,
     timeout_s: float | None = None,
     progress: list[tuple[float, str, str]] | None = None,
+    model_name: str = "htdemucs",
+    model_revision: str = "",
 ) -> SeparationOutputs:
     sink = progress if progress is not None else []
     return engine.separate(
@@ -298,6 +300,8 @@ def run_engine(
         cancel=cancel if cancel is not None else CancelToken(),
         log=LOG,
         timeout_s=timeout_s,
+        model_name=model_name,
+        model_revision=model_revision,
     )
 
 
@@ -345,6 +349,47 @@ def test_six_stem_hello_and_done_are_accepted(
     outputs = run_engine(engine, canonical, out, weights, expected_stems=roles)
 
     assert sorted(outputs.outputs) == sorted((*roles, "instrumental"))
+
+
+def test_a_hello_model_and_revision_matching_the_pin_are_accepted(
+    harness: tuple[WorkerSeparationEngine, Path, Path, Path],
+) -> None:
+    engine, canonical, out, weights = harness
+
+    outputs = run_engine(
+        engine,
+        canonical,
+        out,
+        weights,
+        model_name="htdemucs",
+        model_revision="test-revision",
+    )
+
+    assert len(outputs.outputs) == 5
+
+
+def test_a_hello_model_that_differs_from_the_pin_is_an_engine_error(
+    harness: tuple[WorkerSeparationEngine, Path, Path, Path],
+) -> None:
+    engine, canonical, out, weights = harness
+
+    with pytest.raises(StemForgeError) as raised:
+        run_engine(engine, canonical, out, weights, model_name="htdemucs_ft")
+
+    assert raised.value.code == errors.SEPARATION_ENGINE_ERROR
+    assert "reason=hello_model" in (raised.value.detail or "")
+
+
+def test_a_hello_revision_that_differs_from_the_pin_is_an_engine_error(
+    harness: tuple[WorkerSeparationEngine, Path, Path, Path],
+) -> None:
+    engine, canonical, out, weights = harness
+
+    with pytest.raises(StemForgeError) as raised:
+        run_engine(engine, canonical, out, weights, model_revision="other-revision")
+
+    assert raised.value.code == errors.SEPARATION_ENGINE_ERROR
+    assert "reason=hello_model_revision" in (raised.value.detail or "")
 
 
 def test_a_hello_role_set_that_differs_from_the_pin_is_an_engine_error(

@@ -248,7 +248,7 @@ outside the layer contract:
 | `JobRunner` | `jobs/runner.py` | Owns the FIFO queue, the single active Job, dedupe by `Job.identity`, cancellation, and immutable `JobSnapshot` publication. |
 | `Job`, `JobContext` | `jobs/job.py` | A `Job` is a kind, a non-empty identity tuple, a title, and a callable. `JobContext` is the pipeline-facing seam: progress, cancel token, and a Job-scoped logger. |
 | `ArtifactStore` | `artifacts.py` | The only writer of artifact files. It owns `sources/`, `renders/`, `staging/`, manifests, promotion, lookup, and LRU eviction. |
-| `ModelCatalog` | `models/catalog.py` | Every pinned model in pin order, each with its spec, its own store, and a cheap status. The preferred model resolves against it; the card's selector offers the models marked selectable. |
+| `ModelCatalog` | `models/catalog.py` | Every pinned model in pin order, each with its spec, its own store, and a cheap status. The preferred model resolves against it; the card's selector offers every pinned model. |
 | `Workspace` | `domain/workspace.py` | The ordered, session-scoped set of Tracks; one Track per Source; snapshots are immutable. It is pure: the service owns locking. |
 | `Track`, `Source` | `domain/models.py` | Immutable identity and on-disk locations. `Track` is the session handle; `Source` is the imported audio record. |
 | `SettingsStore` | `settings.py` | Reads and writes one JSON document atomically; recent files, cache cap, export directory, Interface language, preferred Separation model, model consent, and YouTube consent. |

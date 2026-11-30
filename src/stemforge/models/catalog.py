@@ -16,14 +16,10 @@ from stemforge.models.store import ModelStatus, ModelStore
 from stemforge.platform.paths import AppPaths
 
 __all__ = [
-    "SELECTABLE_MODEL_NAMES",
     "SLOW_MODEL_NAMES",
     "ModelCatalog",
 ]
 
-# The selector lists every pinned model. Consumers read each artifact's own
-# Stem set, so adding a model is a pin and a loader, not a new role branch.
-SELECTABLE_MODEL_NAMES: Final = ("htdemucs", "htdemucs_ft", "htdemucs_6s")
 SLOW_MODEL_NAMES: Final = frozenset({"htdemucs_ft"})
 
 

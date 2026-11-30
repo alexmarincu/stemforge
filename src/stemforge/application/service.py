@@ -175,9 +175,7 @@ class WorkspaceService:
     @property
     def models(self) -> ModelStore:
         """The preferred model's store; the single-store seam used by the CLI."""
-        preferred = self._settings.separation_model
-        name = preferred if self._catalog.has(preferred) else self._catalog.default_name
-        return self._catalog.store(name)
+        return self._catalog.store(self._settings.separation_model)
 
     @property
     def bundle_root(self) -> Path:

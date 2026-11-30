@@ -74,8 +74,8 @@ class SeparationService:
     def separation_model(self, track: Track) -> str | None:
         """The model named by the committed manifest, or ``None`` without a set.
 
-        A manifest written before the model was recorded ran Standard, the only
-        model that build had; the field is source of truth otherwise.
+        A manifest that records no model is a Standard separation; the field is
+        the only provenance when it is present.
         """
         artifact = self._artifacts.find_separation(track.source_id)
         if artifact is None:
@@ -200,8 +200,7 @@ class SeparationService:
 
     def _resolve(self, model: str | None) -> str:
         if model is None:
-            preferred = self._settings.separation_model
-            return preferred if self._catalog.has(preferred) else self._catalog.default_name
+            return self._settings.separation_model
         if not self._catalog.has(model):
             raise ValueError(f"unknown separation model: {model}")
         return model

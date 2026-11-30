@@ -7,8 +7,8 @@
   "about.licence_document": "StemForge licence",
   "about.licence_files": "Licence files",
   "about.model_row": {
-    "one": "{technical} · {count} stem · {size}",
-    "other": "{technical} · {count} stems · {size}"
+    "one": "{name} · {count} stem · {size}",
+    "other": "{name} · {count} stems · {size}"
   },
   "about.notices": "Third-party notices",
   "about.open_licences": "Open licences folder",
@@ -20,7 +20,7 @@
   "about.version_label": "Version",
   "about.version_value": "{app} {version}",
   "about.view": "View",
-  "about.weights_note": "All three Separation model weight sets share the same licence status: no licence is granted, and none is covered by StemForge's licence.",
+  "about.weights_note": "The Separation model weight sets share the same licence status: no licence is granted, and none is covered by StemForge's licence.",
   "about.ytdlp": "yt-dlp",
   "about.ytdlp_ejs": "yt-dlp-ejs",
   "app.brand_subtitle": "local · offline",
@@ -444,20 +444,25 @@
     "other": "{model} · {count} stems · {size}"
   },
   "separation.model.caption_slow": {
-    "one": "{model} · {count} stem · {size} · about four times slower",
-    "other": "{model} · {count} stems · {size} · about four times slower"
+    "one": "{model} · {count} stem · {size} · cleanest · about four times slower",
+    "other": "{model} · {count} stems · {size} · cleanest · about four times slower"
   },
   "separation.model.choose": "Separation model",
   "separation.model.consent": "Press Download model to accept this notice.",
   "separation.model.details": "Licence details",
   "separation.model.downloading_detail": "Downloading the model… · {detail} · {percent}%",
   "separation.model.downloading_progress": "Downloading the model… · {percent}%",
+  "separation.model.files": {
+    "one": "{count} file · {files}",
+    "other": "{count} files · {files}"
+  },
   "separation.model.fine_tuned": "Fine-tuned",
   "separation.model.identity": {
     "one": "{model} · {repo} · revision {revision}… · {count} file · {size} bytes",
     "other": "{model} · {repo} · revision {revision}… · {count} files · {size} bytes"
   },
   "separation.model.notice": "These weights are **not part of StemForge** and are **not covered by StemForge's GPL-3.0 licence**. The Demucs author states their licence is unclear: the training data included research-only MusDB material, and FAIR's models are likely non-commercial. Download only if that is acceptable to you.",
+  "separation.model.piano_note": "Piano is the weakest Stem in this model.",
   "separation.model.retry": "Retry download",
   "separation.model.six_stems": "Six stems",
   "separation.model.standard": "Standard",

@@ -238,6 +238,7 @@ def test_model_licence_copy_states_the_unclear_licence() -> None:
     assert copy.title == "Separation model not installed"
     assert "84 MB" in copy.summary
     assert "verified by SHA-256" in copy.summary
+    assert copy.files == "1 file · 955717e8.safetensors"
     assert "not part of StemForge" in copy.notice
     assert "not covered by StemForge's GPL-3.0 licence" in copy.notice
     assert "likely non-commercial" in copy.notice
@@ -251,8 +252,11 @@ def test_model_licence_copy_names_each_non_default_model() -> None:
 
     assert fine_tuned.summary.startswith("htdemucs_ft runs locally")
     assert "336 MB" in fine_tuned.summary
+    assert "f7e0c4bc.safetensors" in fine_tuned.files
+    assert "d12395a8.safetensors" in fine_tuned.files
     assert six_stems.summary.startswith("htdemucs_6s runs locally")
     assert "55 MB" in six_stems.summary
+    assert six_stems.files == "1 file · 5c90dfd2.safetensors"
 
 
 # --- Model store -----------------------------------------------------------

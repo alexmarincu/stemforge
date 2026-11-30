@@ -6,8 +6,8 @@
 
 <p align="center">
   <b>Local stem separation, pitch shifting, and export.</b><br>
-  Take a song apart on your own machine: four stems, an Instrumental, and pitch-shifted
-  versions, with no account and no upload.
+  Take a song apart on your own machine: four or six stems, an Instrumental, and
+  pitch-shifted versions, with no account and no upload.
 </p>
 
 <p align="center">
@@ -30,13 +30,14 @@
 ## What it does
 
 StemForge is a desktop app for taking a song apart. Import an audio file — or a YouTube
-link — and StemForge separates the Track into four Stems: vocals, drums, bass, and
-other. Vocals and Instrumental are the two primary outputs. From there you can shift
-pitch by up to twelve semitones without changing tempo, preview every version against
-the original, and export WAV, FLAC, or MP3.
+link — and StemForge separates the Track into four or six Stems, depending on the
+Separation model: vocals, drums, bass, and other, plus guitar and piano with Six stems.
+Vocals and Instrumental are the two primary outputs. From there you can shift pitch by
+up to twelve semitones without changing tempo, preview every version against the
+original, and export WAV, FLAC, or MP3.
 
 Everything runs on your machine. There is no account and no telemetry, and your audio
-is never uploaded. StemForge uses the network only to download the separation model
+is never uploaded. StemForge uses the network only to download a separation model
 once, after you accept the model notice, and — if you use YouTube import — to fetch the
 single video you ask for. YouTube import is consent-gated and can be turned off in
 Settings.
@@ -54,7 +55,7 @@ Settings.
   <img src="docs/screenshots/pitch.png" width="900" alt="The Pitch card set to plus 3 semitones, with the +3 version selected and every output listed as shifted.">
 </p>
 <p align="center">
-  <sub>A +3 semitone Render of all four Stems and the Instrumental, with A/B against the Original in the transport.</sub><br>
+  <sub>A +3 semitone Render of every Stem and the Instrumental, with A/B against the Original in the transport.</sub><br>
   <sub>Screenshots use a synthesised demo track.</sub>
 </p>
 
@@ -63,9 +64,10 @@ Settings.
 <table>
   <tr>
     <td width="33%" valign="top">
-      <h3>Four stems, two headline outputs</h3>
-      Separation produces vocals, drums, bass, and other. Vocals and Instrumental are
-      presented first; the remaining stems are one click away.
+      <h3>Four or six stems, two headline outputs</h3>
+      Standard and Fine-tuned produce vocals, drums, bass, and other; Six stems adds
+      guitar and piano. Vocals and Instrumental are presented first; the remaining
+      stems are one click away.
     </td>
     <td width="33%" valign="top">
       <h3>Pitch without tempo drift</h3>
@@ -87,7 +89,7 @@ Settings.
     </td>
     <td width="33%" valign="top">
       <h3>Offline by design</h3>
-      No account, no telemetry, no upload. The only network use is the one-time model
+      No account, no telemetry, no upload. The only network use is a model
       download and an import you explicitly ask for.
     </td>
     <td width="33%" valign="top">
@@ -100,11 +102,12 @@ Settings.
 
 ## Good to know
 
-- **The separation model is a separate download with no granted licence.** StemForge
-  bundles the app, not the weights. The first Separation downloads the pinned
-  `htdemucs` weights (84 MB) after a separate notice. The Demucs author says the
-  weights' licence is not clear and likely non-commercial, because the training data
-  included research-only MusDB material.
+- **The separation models are separate downloads with no granted licence.** StemForge
+  bundles the app, not the weights. A Separation downloads the pinned weights for its
+  chosen model — about 84 MB for Standard, 336 MB for Fine-tuned, and 55 MB for Six
+  stems — after a separate notice. The Demucs author says the weights' licence is not
+  clear and likely non-commercial, because the training data included research-only
+  MusDB material.
 - **YouTube import is deliberately narrow.** One public, non-age-gated video per
   import, with no playlists, channels, accounts, or cookies. You confirm you have the
   right to use the content before anything is fetched.
@@ -157,8 +160,8 @@ and a GCC 11+ C++ runtime; StemForge does not bundle them. Without the window st
 [Linux packaging notes](packaging/linux/README.md) list the packages and the WebKitGTK
 workaround for some NVIDIA drivers.
 
-The first Separation downloads the pinned weights after a model notice; they are not
-GPL-licensed (see [Good to know](#good-to-know)). To fetch them in advance, run
+The first Separation downloads that model's pinned weights after a model notice; they
+are not GPL-licensed (see [Good to know](#good-to-know)). To fetch them in advance, run
 `./run.sh --install-model --accept-model-licence` on Linux or
 `StemForge.exe --install-model --accept-model-licence` on Windows.
 
@@ -174,8 +177,9 @@ Job so the window stays responsive.
 
 1. **Import** decodes a Source once into a canonical stereo 44.1 kHz float32 WAV in
    the cache. The original file is kept untouched.
-2. **Separation** sends overlapping 8-minute blocks to `htdemucs` in the worker,
-   crossfades the overlaps, and writes the four Stems plus the Instrumental.
+2. **Separation** sends overlapping 8-minute blocks to the chosen model in the
+   worker, crossfades the overlaps, and writes its four or six Stems plus the
+   Instrumental.
 3. **Render** shifts the original Track or all of its Stems with Rubber Band, keeping
    tempo and formants.
 4. **Export** copies an Artifact to a location you choose through a native save
@@ -252,5 +256,5 @@ Every release ships its Corresponding Source and a third-party source archive;
 [`SOURCE_OFFER.md`](SOURCE_OFFER.md) explains how to get or request them in writing.
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) lists bundled components, versions,
 licences, and sources. The vendored FFmpeg, ffprobe, Rubber Band, and Deno keep their
-own licences. The `htdemucs` weights are not part of the Bundle or its licence; their
-notice is shown before the download.
+own licences. The Separation model weights are not part of the Bundle or its licence;
+their notice is shown before the download.

@@ -118,24 +118,27 @@ class RemoveOutcome:
 class SeparationModelView:
     """One pinned model as the card, About, and diagnostics describe it.
 
-    ``label`` is the catalogue code for the user-facing name; ``technical_name``
-    is the pin's id and stays secondary text. ``selectable`` says whether this
-    build offers the model in the card's selector, not whether it is installed.
-    ``verified`` reflects the install marker's recorded hashes; it never re-hashes
-    the files. Only a Job or the CLI's explicit check does that.
+    ``label`` is the catalogue code for the user-facing name; ``name`` is the
+    pin's id and the secondary text. ``stems`` is the model's exact Stem set, so
+    the card's count and the Piano warning derive from the pin. ``verified``
+    reflects the install marker's recorded hashes; it never re-hashes the files.
+    Only a Job or the CLI's explicit check does that.
     """
 
     name: str
     label: LabelRef
-    technical_name: str
-    stem_count: int
+    stems: tuple[str, ...]
     file_count: int
     total_size_bytes: int
     installed: bool
     verified: bool
-    selectable: bool
     slow: bool
     verified_at: datetime | None = None
+
+    @property
+    def stem_count(self) -> int:
+        """The number of Stems this model produces."""
+        return len(self.stems)
 
 
 @dataclass(frozen=True, slots=True)

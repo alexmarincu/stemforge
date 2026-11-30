@@ -16,7 +16,6 @@ from stemforge.domain.display import LabelRef, separation_model_label_key
 from stemforge.domain.models import JobKind, ModelConsent
 from stemforge.jobs.job import Job, JobContext, JobRun
 from stemforge.models import (
-    SELECTABLE_MODEL_NAMES,
     SLOW_MODEL_NAMES,
     ModelCatalog,
     ModelSpec,
@@ -140,21 +139,11 @@ class ModelService:
         return SeparationModelView(
             name=spec.name,
             label=LabelRef(key=separation_model_label_key(spec.name)),
-            technical_name=spec.name,
-            stem_count=len(spec.stems),
+            stems=spec.stems,
             file_count=len(spec.files),
             total_size_bytes=spec.total_size_bytes,
             installed=status.installed,
-            verified=_marker_verified(spec, status),
-            selectable=spec.name in SELECTABLE_MODEL_NAMES,
+            verified=status.matches(spec),
             slow=spec.name in SLOW_MODEL_NAMES,
             verified_at=status.verified_at,
         )
-
-
-def _marker_verified(spec: ModelSpec, status: ModelStatus) -> bool:
-    """Whether the cheap marker records every pinned file's hash and size."""
-    if not status.installed:
-        return False
-    recorded = {item.filename: item.sha256 for item in status.files}
-    return all(recorded.get(file.filename) == file.sha256 for file in spec.files)

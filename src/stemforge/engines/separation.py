@@ -71,12 +71,12 @@ ProgressSink = Callable[[float, str, str], None]
 class WeightFile:
     """One verified local weight file and the Stem the pin designates for it.
 
-    A one-file model has an empty designation; the worker loads it as a
-    one-member bag and takes every role from the model's own ``sources``.
+    A one-file model has no designation; the worker loads it as a one-member bag
+    and takes every role from the model's own ``sources``.
     """
 
     path: Path
-    stem: str = ""
+    stem: str | None = None
 
 
 DEMUCS_VERSION: Final = "4.1.0"
@@ -91,6 +91,8 @@ STDERR_TAIL_CHARS: Final = 4_000
 # change timbre across a block boundary (ADR 0008). One pass, not an average.
 DEFAULT_SHIFTS: Final = 0
 DEFAULT_DEVICE: Final = "cpu"
+# Engines and models are sibling layers, so the worker's default pin name is
+# restated here rather than imported from the model catalogue.
 DEFAULT_MODEL: Final = "htdemucs"
 
 
@@ -212,7 +214,7 @@ class WorkerSeparationEngine:
             ]
         )
         for weight in model_files:
-            base.extend(["--model-path", str(weight.path), "--model-stem", weight.stem])
+            base.extend(["--model-path", str(weight.path), "--model-stem", weight.stem or ""])
         base.extend(
             [
                 "--device",
@@ -405,6 +407,20 @@ class WorkerSeparationEngine:
                     ProtocolError("worker exited 0 without a hello event"),
                     stderr_text,
                     returncode,
+                )
+            if hello.model != model_name:
+                raise _role_mismatch(
+                    "the separation worker loaded a different model",
+                    reason="hello_model",
+                    expected=(model_name,),
+                    actual=(hello.model or "",),
+                )
+            if model_revision and hello.model_revision != model_revision:
+                raise _role_mismatch(
+                    "the separation worker loaded a different model revision",
+                    reason="hello_model_revision",
+                    expected=(model_revision,),
+                    actual=(hello.model_revision or "",),
                 )
             roles = expected if expected is not None else hello.stems
             if expected is not None and not _same_roles(hello.stems, expected):
