@@ -115,6 +115,30 @@ class RemoveOutcome:
 
 
 @dataclass(frozen=True, slots=True)
+class SeparationModelView:
+    """One pinned model as the card, About, and diagnostics describe it.
+
+    ``label`` is the catalogue code for the user-facing name; ``technical_name``
+    is the pin's id and stays secondary text. ``selectable`` says whether this
+    build offers the model in the card's selector, not whether it is installed.
+    ``verified`` reflects the install marker's recorded hashes; it never re-hashes
+    the files. Only a Job or the CLI's explicit check does that.
+    """
+
+    name: str
+    label: LabelRef
+    technical_name: str
+    stem_count: int
+    file_count: int
+    total_size_bytes: int
+    installed: bool
+    verified: bool
+    selectable: bool
+    slow: bool
+    verified_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class PreviewTarget:
     """One playable preview URL for a Track.
 

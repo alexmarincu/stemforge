@@ -223,7 +223,7 @@ contract.
 | `engines` (package) | Adapters for FFmpeg/ffprobe, Rubber Band, the Separation worker, and yt-dlp. | `media.py`, `pitch.py`, `separation.py`, `youtube.py` | `domain`, `worker_protocol`, `platform`, `errors` |
 | `artifacts.py` (module) | The cache layout, manifest parsing, staging, promotion, lookup, and LRU eviction. | `ArtifactStore` | `platform`, `errors` |
 | `models` (package) | The pinned model record and the durable weights store. | `spec.py`, `store.py`, `models.lock.json` | `domain`, `platform`, `errors` |
-| `settings.py` (module) | The one persisted JSON document: recent files, cache cap, consents, export directory, Interface language. | `SettingsStore` | `domain`, `platform`, `errors`, `i18n` |
+| `settings.py` (module) | The one persisted JSON document: recent files, cache cap, consents, export directory, Interface language, preferred Separation model. | `SettingsStore` | `models`, `domain`, `platform`, `errors`, `i18n` |
 | `domain` (package) | Immutable domain values and pure aggregates: Source, Track, Workspace, roles, cancellation. | `models.py`, `workspace.py`, `roles.py`, `cancellation.py` | `errors` |
 | `workers` (package) | The executable worker entry point; the only place torch and Demucs are imported. | `__init__.py` (`dispatch`), `separation.py` | `worker_protocol`, `platform`, `errors` |
 | `worker_protocol.py` (module) | The JSONL event names, parser, exit codes, and block arithmetic shared across the process boundary. | `parse_event`, `format_event` | Standard library only |
@@ -248,9 +248,10 @@ outside the layer contract:
 | `JobRunner` | `jobs/runner.py` | Owns the FIFO queue, the single active Job, dedupe by `Job.identity`, cancellation, and immutable `JobSnapshot` publication. |
 | `Job`, `JobContext` | `jobs/job.py` | A `Job` is a kind, a non-empty identity tuple, a title, and a callable. `JobContext` is the pipeline-facing seam: progress, cancel token, and a Job-scoped logger. |
 | `ArtifactStore` | `artifacts.py` | The only writer of artifact files. It owns `sources/`, `renders/`, `staging/`, manifests, promotion, lookup, and LRU eviction. |
+| `ModelCatalog` | `models/catalog.py` | Every pinned model in pin order, each with its spec, its own store, and a cheap status. The preferred model resolves against it; the card's selector offers the models marked selectable. |
 | `Workspace` | `domain/workspace.py` | The ordered, session-scoped set of Tracks; one Track per Source; snapshots are immutable. It is pure: the service owns locking. |
 | `Track`, `Source` | `domain/models.py` | Immutable identity and on-disk locations. `Track` is the session handle; `Source` is the imported audio record. |
-| `SettingsStore` | `settings.py` | Reads and writes one JSON document atomically; recent files, cache cap, export directory, Interface language, model consent, and YouTube consent. |
+| `SettingsStore` | `settings.py` | Reads and writes one JSON document atomically; recent files, cache cap, export directory, Interface language, preferred Separation model, model consent, and YouTube consent. |
 | `AppPaths` | `platform/paths.py` | The six writable roots: `data`, `cache`, `logs`, `models`, `config`, `webview`; construction never touches disk. |
 | `PreflightReport` | `platform/preflight.py` | The six startup checks, exit-code mapping, degraded/fatal state, and JSON/human rendering. |
 | `worker_protocol` | `worker_protocol.py` | Event names, `parse_event`/`format_event`, exit codes, output-name validation, and `block_count`. |
@@ -260,7 +261,7 @@ outside the layer contract:
 | `CodedText` | `domain/progress.py` | English text plus a stable stage/detail code and template context. It stays a `str` for logs and the headless CLI; `.text` is the plain form and `.code`/`.context` drive rendering. |
 
 The application facade is also the composition root: it constructs `WorkspaceState`,
-`JobLedger`, `ArtifactStore`, `ModelStore`, and the nine collaborators. A collaborator
+`JobLedger`, `ArtifactStore`, `ModelCatalog`, and the nine collaborators. A collaborator
 receives explicit dependencies and never holds the facade.
 
 ### 5.4 Where changes belong
@@ -330,7 +331,7 @@ Every mode returns a process exit code and never opens the workspace window.
 |---|---|---|
 | `--preflight` | Runs the six checks and prints or writes the report. | `--json`, `--quiet`, and `--report PATH` apply. Exit codes: 0 ok, 3 window, 4 Preview degraded, 5 WebView2, 6 storage, 7 platform, 8 Bundle. |
 | `--import PATH` | Runs one local import Job synchronously on a started runner, waits for idle, then prints a one-line result. | Uses the same `WorkspaceService` and pipeline as the UI; no NiceGUI import. |
-| `--install-model [NAME]` | Runs the model install Job for a pinned model (default `htdemucs`). | Requires `--accept-model-licence` when stdin is not a terminal; an accepted licence or an installed model skips the prompt. |
+| `--install-model [NAME]` | Runs the model install Job for a pinned model (default the preferred model in settings). | Requires `--accept-model-licence` when stdin is not a terminal; an accepted licence or an installed model skips the prompt. One consent record covers every pinned model at the shared notice version. |
 | `--diagnostics` | Prints the copy-only diagnostics report. | `--report PATH` selects the diagnostics writer when no other mode is present. |
 | `--self-test` | Checks the runtime, data roots, Bundle roots, assets, vendor binaries, and CPU torch build. | Emits a JSON report; `stemforge --self-test` is part of `scripts/check.sh`. |
 | `--smoke-test` | Runs the self-test, then boots the local server headlessly and polls `/` for HTTP 200. | Used by the frozen-bundle CI gate. |
@@ -398,11 +399,24 @@ and a surviving native file repairs the canonical and preview locally without th
 
 ### 6.4 Separation
 
-Separation crosses a process boundary. The parent pipeline verifies the model's files,
-plans the blocks, spawns the worker, validates exactly the outputs the pin declares,
+The Separation card selects Standard or Fine-tuned and persists that choice as the
+preferred model for the next Track. Six stems is listed in About and the diagnostics
+report but is not selectable until its six-Stem outputs have every surface. The gate
+describes the selected model alone — its file count, size, Hugging Face repository, the
+shared licence notice, and the one consent record — and its download installs that model.
+A checksum failure leaves the other models verified.
+
+Separation crosses a process boundary. The parent pipeline verifies the selected model's
+files, plans the blocks, spawns the worker, validates exactly the outputs the pin declares,
 measures one gain, encodes previews, writes the manifest, and promotes the set. The
 worker imports torch and Demucs, builds its bag from the verified local files, and writes
-the model's Stems plus the Instrumental.
+the model's Stems plus the Instrumental. The Job identity includes the model name and
+revision, so switching models while a Separation is queued submits a new Job; the Job run
+uses that model's store. The manifest records the model and revision, and the card reads
+the committed set's model back from it after a restart. "Separate again" with a different
+model confirms first, naming both models and the stems Render sets that become stale; the
+old sets stay on disk and are marked stale through the existing manifest comparison (ADR
+[0021](docs/adr/0021-one-source-keeps-one-separation-tagged-with-its-model.md)).
 
 ```mermaid
 sequenceDiagram
@@ -821,8 +835,9 @@ the newest 20 and seven days on runner start. Uvicorn loggers stay at warning.
 The diagnostics report is copy-only: version, Bundle kind, OS, Python, CPU, cores,
 threads, RAM, free disk, the preflight summary, every writable path, cache usage and cap,
 source and render counts, seven-day evictions, settings, the resolved Interface language
-and its `system`/`override` source, model state, the ten newest Jobs, the last 200 app-log
-lines, and the last 100 lines of one Job log. The report body stays English. It never zips,
+and its `system`/`override` source, each pinned model's name, size, and verification
+state, the ten newest Jobs, the last 200 app-log lines, and the last 100 lines of one Job
+log. The report body stays English. It never zips,
 uploads, or writes itself; `--report PATH` is the only writer.
 
 ### 8.4 Settings and state
@@ -833,10 +848,11 @@ aside as `settings.corrupt-<stamp>.json` and defaults are recreated. The schema 
 versioned.
 
 The document holds the ten-entry MRU recent list, the last export directory, the
-first-run flag, the Interface language preference, the cache cap, the model consent (with
-its notice version), the YouTube toggle, and the YouTube notice acknowledgement. A consent
-older than the bundled notice version is treated as absent. An unknown or wrong-typed
-language value falls back to `system` without moving the document aside.
+first-run flag, the Interface language preference, the cache cap, the preferred
+Separation model, the model consent (with its notice version), the YouTube toggle, and the
+YouTube notice acknowledgement. A consent older than the bundled notice version is treated
+as absent. An unknown or wrong-typed language value falls back to `system` without moving
+the document aside; an unknown preferred model falls back to Standard the same way.
 
 Settings are separate from the Workspace: the Workspace holds Tracks for this session
 only, while settings, cache, and model store survive restarts.

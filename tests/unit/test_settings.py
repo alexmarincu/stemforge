@@ -225,7 +225,7 @@ def test_save_writes_valid_json(paths: AppPaths) -> None:
         "first_run": True,
         "language": "system",
         "cache_cap_bytes": 8 * 1024**3,
-        "models": {"consent": None},
+        "models": {"consent": None, "separation_model": "htdemucs"},
         "youtube_enabled": True,
         "youtube_notice_acknowledged": False,
         "youtube_notice_version": 0,
@@ -256,7 +256,8 @@ def test_accept_model_licence_persists_the_acknowledgment(paths: AppPaths) -> No
             "version": 1,
             "acknowledged": True,
             "accepted_at": accepted_at.isoformat(),
-        }
+        },
+        "separation_model": "htdemucs",
     }
     reloaded = SettingsStore(paths)
     assert reloaded.model_consent() == consent

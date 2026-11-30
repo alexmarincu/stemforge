@@ -6,8 +6,14 @@
   "about.licence_authoritative": "Versiunile în engleză ale fișierelor de licență sunt autoritative.",
   "about.licence_document": "Licența StemForge",
   "about.licence_files": "Fișiere de licență",
+  "about.model_row": {
+    "few": "{technical} · {count} stemuri · {size}",
+    "one": "{technical} · {count} stem · {size}",
+    "other": "{technical} · {count} de stemuri · {size}"
+  },
   "about.notices": "Licențe terțe",
   "about.open_licences": "Deschide folderul de licențe",
+  "about.separation_models": "Modele de separare",
   "about.source": "Sursa corespunzătoare",
   "about.title": "Despre",
   "about.translation_credit": "Traducere în română: StemForge contributors.",
@@ -15,7 +21,7 @@
   "about.version_label": "Versiune",
   "about.version_value": "{app} {version}",
   "about.view": "Vezi",
-  "about.weights_note": "Ponderile htdemucs sunt descărcate de pe Hugging Face la rulare și nu sunt acoperite de licența StemForge.",
+  "about.weights_note": "Toate cele trei seturi de ponderi pentru modelele de separare au același statut de licențiere: nu este acordată nicio licență și niciunul nu este acoperit de licența StemForge.",
   "about.ytdlp": "yt-dlp",
   "about.ytdlp_ejs": "yt-dlp-ejs",
   "app.brand_subtitle": "local · offline",
@@ -143,9 +149,9 @@
   "error.separation.model_download_failed.reason.offline.action": "Nu există conexiune. Verifică rețeaua și încearcă din nou.",
   "error.separation.model_download_failed.reason.offline.headline": "Descărcarea modelului a eșuat.",
   "error.separation.model_missing.action": "Descarcă modelul.",
-  "error.separation.model_missing.headline": "Separarea necesită mai întâi modelul htdemucs.",
+  "error.separation.model_missing.headline": "Separarea necesită mai întâi modelul.",
   "error.separation.model_missing.reason.absent.action": "Descarcă modelul.",
-  "error.separation.model_missing.reason.absent.headline": "Separarea necesită mai întâi modelul htdemucs.",
+  "error.separation.model_missing.reason.absent.headline": "Separarea necesită mai întâi modelul.",
   "error.separation.model_missing.reason.checksum.action": "Copia din cache nu corespunde sumei de control. Descarcă modelul.",
   "error.separation.model_missing.reason.checksum.headline": "Modelul de separare trebuie descărcat din nou.",
   "error.separation.output_invalid.action": "Încearcă din nou; dacă eșuează în continuare, deschide jurnalul sarcinii.",
@@ -166,8 +172,8 @@
   "error.storage.permission_denied.headline": "StemForge nu poate scrie în folderul de date.",
   "error.storage.permission_denied.path.headline": "StemForge nu poate scrie în {path}.",
   "export.batch.confirm": {
-    "one": "Exportă 1 fișier",
     "few": "Exportă {count} fișiere",
+    "one": "Exportă 1 fișier",
     "other": "Exportă {count} de fișiere"
   },
   "export.batch.folder_required": "Alege un folder pentru export.",
@@ -292,8 +298,8 @@
   "page.export_batch.partial_failed": "{written} din {total} fișiere exportate; eșuate: {count}",
   "page.export_batch.partial_stopped": "{written} din {total} fișiere exportate; rămase: {count}",
   "page.export_batch.success": {
-    "one": "S-a exportat {count} fișier în {path}",
     "few": "S-au exportat {count} fișiere în {path}",
+    "one": "S-a exportat {count} fișier în {path}",
     "other": "S-au exportat {count} de fișiere în {path}"
   },
   "page.export_cancelled": "Export anulat.",
@@ -312,7 +318,7 @@
   "page.job.starting": "Se pornește",
   "page.job.working": "Se lucrează",
   "page.level_adjusted": "nivel ajustat −{gain:.1f} dB",
-  "page.model_card": "Modelul de separare nu este încă instalat · 84 MB — poți importa și previzualiza acum; separarea cere descărcarea la prima utilizare.",
+  "page.model_card": "{model} · {size} — poți importa și previzualiza acum; separarea cere descărcarea la prima utilizare.",
   "page.model_download_cancelled": "Descărcarea modelului a fost anulată.",
   "page.now_playing_version": "{name} · {version}",
   "page.or": "sau",
@@ -337,20 +343,20 @@
   "page.pitch_earlier_separation": "pe baza unei separări anterioare",
   "page.playback_unavailable_tooltip": "Redare indisponibilă",
   "page.recent_days_ago": {
-    "one": "{count} zi în urmă",
     "few": "{count} zile în urmă",
+    "one": "{count} zi în urmă",
     "other": "{count} de zile în urmă"
   },
   "page.recent_heading": "Recente",
   "page.recent_hours_ago": {
-    "one": "{count} oră în urmă",
     "few": "{count} ore în urmă",
+    "one": "{count} oră în urmă",
     "other": "{count} de ore în urmă"
   },
   "page.recent_just_now": "chiar acum",
   "page.recent_minutes_ago": {
-    "one": "{count} minut în urmă",
     "few": "{count} minute în urmă",
+    "one": "{count} minut în urmă",
     "other": "{count} de minute în urmă"
   },
   "page.recent_missing": "lipsă",
@@ -382,8 +388,8 @@
   "page.track_status_stems_rendered": "{stems} · {label} randat",
   "page.tracks_empty": "Nicio piesă încă",
   "page.tracks_heading": {
-    "one": "Piesă {count}",
     "few": "Piese {count}",
+    "one": "Piesă {count}",
     "other": "Piese {count}"
   },
   "page.transport_aria_label": "Transport",
@@ -422,22 +428,53 @@
   "role.vocals": "Voci",
   "separation.action": "Separă vocile",
   "separation.again": "Separă din nou",
-  "separation.done": "4 stemuri gata · htdemucs · CPU",
+  "separation.done": {
+    "few": "{count} stemuri gata · {model} · CPU",
+    "one": "{count} stem gata · {model} · CPU",
+    "other": "{count} de stemuri gata · {model} · CPU"
+  },
   "separation.keep_waiting": "Continuă așteptarea",
   "separation.last_success": "Stemurile din ultima separare reușită sunt încă disponibile.",
   "separation.model.accept": "Descarcă modelul",
+  "separation.model.caption": {
+    "few": "{model} · {count} stemuri · {size}",
+    "one": "{model} · {count} stem · {size}",
+    "other": "{model} · {count} de stemuri · {size}"
+  },
+  "separation.model.caption_slow": {
+    "few": "{model} · {count} stemuri · {size} · de aproximativ patru ori mai lent",
+    "one": "{model} · {count} stem · {size} · de aproximativ patru ori mai lent",
+    "other": "{model} · {count} de stemuri · {size} · de aproximativ patru ori mai lent"
+  },
+  "separation.model.choose": "Model de separare",
   "separation.model.consent": "Apasă Descarcă modelul pentru a accepta această notificare.",
   "separation.model.details": "Detalii licență",
   "separation.model.downloading_detail": "Se descarcă modelul… · {detail} · {percent}%",
   "separation.model.downloading_progress": "Se descarcă modelul… · {percent}%",
-  "separation.model.identity": "{repo} · revizia {revision}… · {size} octeți",
+  "separation.model.fine_tuned": "Fine-tuned",
+  "separation.model.identity": {
+    "few": "{model} · {repo} · revizia {revision}… · {count} fișiere · {size} octeți",
+    "one": "{model} · {repo} · revizia {revision}… · {count} fișier · {size} octeți",
+    "other": "{model} · {repo} · revizia {revision}… · {count} de fișiere · {size} octeți"
+  },
   "separation.model.notice": "Aceste ponderi **nu fac parte din StemForge** și **nu sunt acoperite de licența GPL-3.0 a StemForge**. Autorul Demucs afirmă că licența lor este neclară: datele de antrenare au inclus material MusDB destinat doar cercetării, iar modelele FAIR sunt probabil necomerciale. Descarcă doar dacă acest lucru este acceptabil pentru tine.",
   "separation.model.retry": "Reîncearcă descărcarea",
-  "separation.model.summary": "{model} rulează local. Ponderile se descarcă o singură dată de pe Hugging Face și sunt verificate prin SHA-256 ({size}).",
+  "separation.model.six_stems": "Șase stemuri",
+  "separation.model.standard": "Standard",
+  "separation.model.summary": {
+    "few": "{model} rulează local. Cele {count} fișiere se descarcă o singură dată de pe Hugging Face și sunt verificate prin SHA-256 ({size}).",
+    "one": "{model} rulează local. {count} fișier se descarcă o singură dată de pe Hugging Face și este verificat prin SHA-256 ({size}).",
+    "other": "{model} rulează local. Cele {count} de fișiere se descarcă o singură dată de pe Hugging Face și sunt verificate prin SHA-256 ({size})."
+  },
   "separation.model.title": "Modelul de separare nu este instalat",
-  "separation.not_separated": "Neseparat · htdemucs · CPU",
+  "separation.not_separated": "Neseparat · {model} · CPU",
   "separation.not_separated_hint": "Separă această piesă în patru stemuri și un Instrumental.",
   "separation.primary_note": "Voci și Instrumental sunt principale. Tobe, bas și altele rămân în spatele opțiunii Arată încă 3 stemuri.",
+  "separation.replace.body": "{next} va înlocui stemurile produse de {current}.",
+  "separation.replace.confirm": "Înlocuiește stemurile",
+  "separation.replace.no_stale": "Niciun set de randare nu folosește stemurile curente.",
+  "separation.replace.stale": "Seturile de randare create pe stemurile curente vor deveni învechite și rămân pe disc: {sets}.",
+  "separation.replace.title": "Înlocuiești separarea curentă?",
   "separation.running": "Se separă · {percent}%",
   "separation.stall": "Niciun progres de {seconds} secunde. Separarea poate continua în fundal.",
   "separation.title": "Separare",
@@ -447,8 +484,8 @@
   "settings.cache_label": "Audio în cache",
   "settings.close_note": "Închiderea ferestrei oprește sarcina activă și golește lista de piese din sesiune. Cache-ul audio și fișierele recente rămân, astfel încât reimportul este instant. Nu există nicio confirmare la închidere.",
   "settings.file_count": {
-    "one": "{count} fișier",
     "few": "{count} fișiere",
+    "one": "{count} fișier",
     "other": "{count} de fișiere"
   },
   "settings.language_hint": "Modificările se aplică imediat.",

@@ -19,6 +19,7 @@ from typing import Final, cast
 
 from stemforge import i18n
 from stemforge.domain.models import ModelConsent, OriginKind
+from stemforge.models.spec import MODEL_NAME, pinned_model_names
 from stemforge.platform.paths import AppPaths
 from stemforge.platform.storage import DEFAULT_CACHE_CAP_BYTES
 
@@ -57,6 +58,8 @@ class Settings:
     cache_cap_bytes: int = DEFAULT_CACHE_CAP_BYTES
     # Explicit consent for the Separation model download.
     model_consent: ModelConsent | None = None
+    # The Separation model the card selects for the next Separation.
+    separation_model: str = MODEL_NAME
     # The YouTube row toggle and the one-time ToS acknowledgment.
     youtube_enabled: bool = True
     youtube_notice_acknowledged: bool = False
@@ -137,6 +140,21 @@ class SettingsStore:
             if self._settings.model_consent is None:
                 return
             self._write_locked(replace(self._settings, model_consent=None))
+
+    @property
+    def separation_model(self) -> str:
+        """The preferred Separation model, always one the pin names."""
+        with self._lock:
+            return self._settings.separation_model
+
+    def set_separation_model(self, name: str) -> None:
+        """Persist the preferred model; only a pinned name is accepted."""
+        if name not in pinned_model_names():
+            raise ValueError(f"unknown separation model: {name}")
+        with self._lock:
+            if name == self._settings.separation_model:
+                return
+            self._write_locked(replace(self._settings, separation_model=name))
 
     # -- YouTube -----------------------------------------------------------
 
@@ -305,6 +323,7 @@ class SettingsStore:
             language=i18n.normalize_preference(payload.get("language", i18n.SYSTEM_PREFERENCE)),
             cache_cap_bytes=cache_cap_bytes,
             model_consent=_parse_model_consent(payload),
+            separation_model=_parse_separation_model(payload),
             youtube_enabled=youtube_enabled,
             youtube_notice_acknowledged=_parse_youtube_acknowledged(payload),
             youtube_notice_version=_parse_youtube_notice_version(payload),
@@ -404,7 +423,8 @@ def _to_payload(settings: Settings) -> dict[str, object]:
                 }
                 if settings.model_consent is not None
                 else None
-            )
+            ),
+            "separation_model": settings.separation_model,
         },
         "youtube_enabled": settings.youtube_enabled,
         "youtube_notice_acknowledged": settings.youtube_notice_acknowledged,
@@ -463,6 +483,17 @@ def _parse_model_consent(payload: Mapping[str, object]) -> ModelConsent | None:
     except ValueError:
         return None
     return ModelConsent(version=version, acknowledged=acknowledged, accepted_at=parsed_at)
+
+
+def _parse_separation_model(payload: Mapping[str, object]) -> str:
+    """Read ``models.separation_model`` leniently: an unknown name is Standard."""
+    models = payload.get("models")
+    if not isinstance(models, Mapping):
+        return MODEL_NAME
+    record = models.get("separation_model")
+    if isinstance(record, str) and record in pinned_model_names():
+        return record
+    return MODEL_NAME
 
 
 def _parse_recent(item: object) -> RecentFile | None:

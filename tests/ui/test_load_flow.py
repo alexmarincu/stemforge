@@ -158,20 +158,21 @@ async def test_empty_state_explains_the_way_in(harness: Harness) -> None:
         brand = _only(user, "brand-mark")
         assert brand.content.startswith('<img src="data:image/svg+xml;base64,')
         await user.should_see(marker="empty-model-card")
-        await user.should_see(i18n.t("page.model_card"))
+        assert "Standard · 84 MB" in _only(user, "empty-model-card").text
         await user.should_not_see(marker="track-detail")
 
 
 async def test_the_empty_state_omits_the_model_card_once_installed(
     harness: Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    installed = replace(harness.service.model_status(), installed=True)
-    monkeypatch.setattr(harness.service, "model_status", lambda: installed)
+    installed = tuple(
+        replace(model, installed=True) for model in harness.service.separation_models()
+    )
+    monkeypatch.setattr(harness.service, "separation_models", lambda: installed)
 
     async for user, _workspace_page in _open_page(harness):
         await user.should_see("Import a track")
         await user.should_not_see(marker="empty-model-card")
-        await user.should_not_see(i18n.t("page.model_card"))
 
 
 async def test_a_multichannel_import_shows_the_downmix_note(

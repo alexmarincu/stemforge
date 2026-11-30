@@ -3,13 +3,23 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
 from stemforge import errors
 from stemforge.errors import StemForgeError
-from stemforge.models import ModelSpec, ModelWeightFile, default_spec, load_spec
+from stemforge.models import (
+    ModelCatalog,
+    ModelSpec,
+    ModelWeightFile,
+    default_spec,
+    load_spec,
+    load_specs,
+    pinned_model_names,
+)
 from stemforge.platform import resources
+from stemforge.platform.paths import AppPaths
 
 pytestmark = pytest.mark.unit
 
@@ -92,6 +102,16 @@ def test_each_pinned_model_declares_its_stems_and_weight_files() -> None:
         ("5c90dfd2.safetensors", None)
     ]
     assert six_stems.total_size_bytes == 54_885_744
+
+
+def test_the_catalog_reads_every_pinned_model_in_pin_order(tmp_path: Path) -> None:
+    specs = load_specs()
+
+    assert [spec.name for spec in specs] == ["htdemucs", "htdemucs_ft", "htdemucs_6s"]
+    assert pinned_model_names() == {"htdemucs", "htdemucs_ft", "htdemucs_6s"}
+    catalog = ModelCatalog(AppPaths.for_home(tmp_path / "home").ensure())
+    assert catalog.names == ("htdemucs", "htdemucs_ft", "htdemucs_6s")
+    assert catalog.default_name == "htdemucs"
 
 
 def test_standard_is_still_the_default_and_keeps_its_pinned_identity() -> None:
