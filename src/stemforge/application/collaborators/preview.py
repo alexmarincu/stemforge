@@ -3,16 +3,58 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Final
 from urllib.parse import quote
 
 from stemforge.application.identity import separation_key
-from stemforge.application.renders import RenderView, render_views
+from stemforge.application.renders import RenderView, render_scope, render_semitones, render_views
 from stemforge.application.state import WorkspaceState
 from stemforge.application.views import SEPARATION_OUTPUT_ROLES, PreviewTarget
-from stemforge.artifacts import ArtifactStore
+from stemforge.artifacts import ArtifactStore, RenderArtifact
 from stemforge.domain.display import ORIGINAL_LABEL_KEY, LabelRef, role_label_key
 from stemforge.domain.models import RenderScope, Track
 from stemforge.domain.roles import INSTRUMENTAL_ROLE, STEM_ROLES
+
+ORIGINAL_PREVIEW_KEY: Final = "original"
+RENDER_MEMBER_PREFIX: Final = "render:"
+
+
+def _render_primary_role(scope: RenderScope) -> str | None:
+    """The preview role a version tab plays for a render set."""
+    if scope is RenderScope.ORIGINAL:
+        return "original_preview"
+    if scope is RenderScope.STEMS:
+        return "instrumental_preview"
+    return None
+
+
+def _render_member_role(scope: RenderScope, role: str) -> str | None:
+    """The preview role for one named member of a render set."""
+    if scope is RenderScope.ORIGINAL:
+        return "original_preview" if role == "original" else None
+    if role not in (*STEM_ROLES, INSTRUMENTAL_ROLE):
+        return None
+    return f"{role}_preview"
+
+
+def _render_member_key(render_key: str, role: str) -> str:
+    return f"{RENDER_MEMBER_PREFIX}{render_key}:{role}"
+
+
+def _separation_member_key(set_key: str, stem: str) -> str:
+    return f"{set_key}:{stem}"
+
+
+def _offered_render_scope(artifact: RenderArtifact) -> RenderScope | None:
+    """The scope when the render is valid enough for the UI to offer it.
+
+    ``render_views`` drops a set whose scope or semitone record is invalid, so a
+    resolver that skips the semitone check can answer for a target the UI never
+    showed. Both checks live here so the offer and the availability answer agree.
+    """
+    if render_semitones(artifact) is None:
+        return None
+    return render_scope(artifact)
 
 
 class PreviewService:
@@ -22,9 +64,18 @@ class PreviewService:
         self._artifacts = artifacts
         self._workspace = workspace
 
-    def has_preview(self, track_id: str) -> bool:
+    def preview_available(self, track_id: str, key: str) -> bool:
+        """Resolve one previously issued target key against the cache.
+
+        Every accepted key form is produced by this class: ``original``, a bare
+        render key, ``render:<key>:<role>``, or ``<set_key>:<stem>``. Resolving
+        one key keeps the cost proportional to one manifest rather than every
+        render set for the Track.
+        """
         track = self._workspace.find(track_id)
-        return track is not None and self._preview_url(track.source.preview_path) is not None
+        if track is None:
+            return False
+        return self._servable_relative(self._preview_path(track, key)) is not None
 
     def preview_targets(self, track_id: str) -> tuple[PreviewTarget, ...]:
         """The playable previews for one Track, original first.
@@ -62,19 +113,14 @@ class PreviewService:
         )
         if view is None:
             return None
-        if view.scope is RenderScope.ORIGINAL:
-            if role != "original":
-                return None
-            file_role = "original_preview"
-        else:
-            if role not in (*STEM_ROLES, INSTRUMENTAL_ROLE):
-                return None
-            file_role = f"{role}_preview"
+        file_role = _render_member_role(view.scope, role)
+        if file_role is None:
+            return None
         url = self._preview_url(view.artifact.path_for(file_role))
         if url is None:
             return None
         return PreviewTarget(
-            key=f"render:{view.artifact.render_key}:{role}",
+            key=_render_member_key(view.artifact.render_key, role),
             url=url,
             gain_db=view.artifact.gain_db,
             label=LabelRef(key=ORIGINAL_LABEL_KEY if role == "original" else role_label_key(role)),
@@ -108,7 +154,7 @@ class PreviewService:
         if url is None:
             return None
         return PreviewTarget(
-            key=f"{set_key}:{stem}",
+            key=_separation_member_key(set_key, stem),
             url=url,
             gain_db=artifact.gain_db,
             label=LabelRef(key=role_label_key(stem)),
@@ -120,7 +166,7 @@ class PreviewService:
         if source_url is not None:
             targets.append(
                 PreviewTarget(
-                    key="original",
+                    key=ORIGINAL_PREVIEW_KEY,
                     url=source_url,
                     gain_db=track.gain_db,
                     label=LabelRef(key=ORIGINAL_LABEL_KEY),
@@ -141,10 +187,58 @@ class PreviewService:
         return tuple(targets)
 
     def _render_preview_url(self, view: RenderView) -> str | None:
-        role = "original_preview" if view.scope is RenderScope.ORIGINAL else "instrumental_preview"
+        role = _render_primary_role(view.scope)
+        if role is None:
+            return None
         return self._preview_url(view.artifact.path_for(role))
 
-    def _preview_url(self, path: Path | None) -> str | None:
+    def _preview_path(self, track: Track, key: str) -> Path | None:
+        if key == ORIGINAL_PREVIEW_KEY:
+            return track.source.preview_path
+        if key.startswith(RENDER_MEMBER_PREFIX):
+            return self._render_member_path(track, key)
+        if ":" in key:
+            return self._separation_member_path(track, key)
+        return self._render_primary_path(track, key)
+
+    def _render_primary_path(self, track: Track, render_key: str) -> Path | None:
+        artifact = self._artifacts.find_render(render_key)
+        if artifact is None or artifact.source_id != track.source_id:
+            return None
+        scope = _offered_render_scope(artifact)
+        if scope is None:
+            return None
+        role = _render_primary_role(scope)
+        if role is None:
+            return None
+        return artifact.path_for(role)
+
+    def _render_member_path(self, track: Track, key: str) -> Path | None:
+        render_key, _, role = key.removeprefix(RENDER_MEMBER_PREFIX).rpartition(":")
+        if not render_key or not role:
+            return None
+        artifact = self._artifacts.find_render(render_key)
+        if artifact is None or artifact.source_id != track.source_id:
+            return None
+        scope = _offered_render_scope(artifact)
+        if scope is None:
+            return None
+        file_role = _render_member_role(scope, role)
+        if file_role is None:
+            return None
+        return artifact.path_for(file_role)
+
+    def _separation_member_path(self, track: Track, key: str) -> Path | None:
+        set_key, _, stem = key.rpartition(":")
+        if not set_key or stem not in SEPARATION_OUTPUT_ROLES:
+            return None
+        artifact = self._artifacts.find_separation(track.source_id)
+        if artifact is None or separation_key(artifact) != set_key:
+            return None
+        return artifact.path_for(f"{stem}_preview")
+
+    def _servable_relative(self, path: Path | None) -> Path | None:
+        """The cache-relative path the media route may serve, or ``None``."""
         if path is None:
             return None
         try:
@@ -152,7 +246,12 @@ class PreviewService:
             resolved = path.resolve(strict=True)
             if not resolved.is_relative_to(root) or not resolved.is_file():
                 return None
-            relative = resolved.relative_to(root).as_posix()
+            return resolved.relative_to(root)
         except OSError, ValueError:
             return None
-        return "/media/" + quote(relative, safe="/")
+
+    def _preview_url(self, path: Path | None) -> str | None:
+        relative = self._servable_relative(path)
+        if relative is None:
+            return None
+        return "/media/" + quote(relative.as_posix(), safe="/")

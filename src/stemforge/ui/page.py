@@ -81,6 +81,9 @@ from stemforge.ui.failure import JobFailure
 from stemforge.ui.toast import toast
 
 POLL_INTERVAL_S: Final = 0.4
+# The elapsed label resolves to whole seconds; a slower clock keeps the transport
+# readable without sending a server round trip for every timeupdate.
+PLAYBACK_CLOCK_THROTTLE_S: Final = 1.0
 RECENT_VISIBLE: Final = 3
 OUTPUT_ROLES: Final = SEPARATION_OUTPUT_ROLES
 PRIMARY_ROLES: Final = OUTPUT_ROLES[:2]
@@ -553,6 +556,7 @@ class WorkspacePage:
         self._elapsed_label: ui.label | None = None
         self._seek_slider: ui.slider | None = None
         self._seek_max = 0.1
+        self._syncing_seek = False
         self._active_key: dict[str, str] = {}
         self._show_all_stems: set[str] = set()
         self._export_jobs: dict[str, ExportSpec] = {}
@@ -631,6 +635,7 @@ class WorkspacePage:
                     self._player.on(
                         "timeupdate",
                         self._on_time_update,
+                        throttle=PLAYBACK_CLOCK_THROTTLE_S,
                         js_handler="(event) => emit(event.target.currentTime)",
                     )
                     self._player.on(
@@ -1667,7 +1672,15 @@ class WorkspacePage:
         if self._elapsed_label is not None:
             self._elapsed_label.set_text(formatting.format_duration(self._position_s))
         if self._seek_slider is not None:
-            self._seek_slider.set_value(min(self._position_s, self._seek_max))
+            # A value change on a NiceGUI slider runs its change handler, so the
+            # clock's own write would seek the player to the position it just
+            # reported. The round trip lands a few milliseconds late, which turns
+            # every timeupdate into a small rewind and makes playback stutter.
+            self._syncing_seek = True
+            try:
+                self._seek_slider.set_value(min(self._position_s, self._seek_max))
+            finally:
+                self._syncing_seek = False
 
     def _on_ended(self) -> None:
         self._is_playing = False
@@ -1675,7 +1688,11 @@ class WorkspacePage:
         self._refresh_playback()
 
     def _reconcile_playback(self) -> None:
-        """Stop when a Job removed or replaced the file that is currently playing."""
+        """Stop when a Job removed or replaced the file that is currently playing.
+
+        Ask only about the loaded key: rebuilding every Output row here would
+        re-read every render manifest on each poll.
+        """
         if self._loaded_track_id is None:
             return
         track = next(
@@ -1691,10 +1708,7 @@ class WorkspacePage:
             return
         if self._loaded_preview is None:
             return
-        rows, _ = self._version_rows(track)
-        if not any(
-            row.preview is not None and row.preview.key == self._loaded_preview.key for row in rows
-        ):
+        if not self.service.preview_available(track.track_id, self._loaded_preview.key):
             self._mark_preview_unavailable(track.track_id)
 
     def _on_player_error(self) -> None:
@@ -1755,6 +1769,8 @@ class WorkspacePage:
         return None
 
     def _seek(self, event: events.ValueChangeEventArguments[float | None]) -> None:
+        if self._syncing_seek:
+            return
         if event.value is None:
             return
         self._position_s = float(event.value)
