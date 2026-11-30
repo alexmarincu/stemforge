@@ -205,7 +205,9 @@ def _locked_archives(lock: Mapping[str, object]) -> dict[str, tuple[str, int | N
             size = source.get("size")
             try:
                 recorded[sha] = (filename, int(size) if size is not None else None)
-            except TypeError, ValueError:
+            # The sources job runs Ubuntu 24.04's python3 (3.12), so the
+            # parentheses are required even though ruff targets 3.14.
+            except (TypeError, ValueError):  # fmt: skip
                 recorded[sha] = (filename, None)
     return recorded
 
