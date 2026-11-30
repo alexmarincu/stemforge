@@ -12,7 +12,6 @@ from stemforge.pipeline.export_job import ExportTarget as ExportTarget
 
 from .service import ServiceEngines, WorkspaceService
 from .views import (
-    SEPARATION_OUTPUT_ROLES,
     ExportBatchItem,
     ExportBatchItemState,
     ExportBatchResult,
@@ -21,6 +20,8 @@ from .views import (
     JobKindValue,
     JobView,
     LicenceFiles,
+    OutputRowView,
+    OutputVersion,
     PitchSet,
     PreflightCheckView,
     PreflightView,
@@ -28,10 +29,10 @@ from .views import (
     RemoveOutcome,
     SavedOriginal,
     SeparationSet,
+    TrackOutputView,
 )
 
 __all__ = [
-    "SEPARATION_OUTPUT_ROLES",
     "ExportBatchItem",
     "ExportBatchItemState",
     "ExportBatchResult",
@@ -42,6 +43,8 @@ __all__ = [
     "JobKindValue",
     "JobView",
     "LicenceFiles",
+    "OutputRowView",
+    "OutputVersion",
     "PitchSet",
     "PreflightCheckView",
     "PreflightView",
@@ -50,5 +53,6 @@ __all__ = [
     "SavedOriginal",
     "SeparationSet",
     "ServiceEngines",
+    "TrackOutputView",
     "WorkspaceService",
 ]

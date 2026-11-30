@@ -43,6 +43,7 @@ from .collaborators.preview import PreviewService
 from .collaborators.recent import RecentService
 from .collaborators.separation import SeparationService
 from .collaborators.youtube import YouTubeService
+from .outputs import track_output_view
 from .state import JobLedger, WorkspaceState
 from .views import (
     ExportBatchResult,
@@ -54,6 +55,7 @@ from .views import (
     RemoveOutcome,
     SavedOriginal,
     SeparationSet,
+    TrackOutputView,
 )
 
 
@@ -283,6 +285,22 @@ class WorkspaceService:
     def clear_recent(self) -> None:
         """Clear the recent-files list; cached audio is untouched."""
         self._recent.clear_recent()
+
+    # -- Outputs -----------------------------------------------------------
+
+    def track_outputs(self, track: Track, requested_version: str) -> TrackOutputView:
+        """Every Output version for one Track, with the effective one selected.
+
+        The page keeps the user's selection and passes it as
+        ``requested_version``; a selection that no longer resolves falls back to
+        Original with ``fell_back`` set so the page can heal its map.
+        """
+        return track_output_view(
+            artifacts=self._artifacts,
+            preview=self._preview,
+            track=track,
+            requested_version=requested_version,
+        )
 
     # -- Preview -----------------------------------------------------------
 
