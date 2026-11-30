@@ -357,18 +357,22 @@ jobs:
         with:
           ref: refs/tags/${{ needs.prepare.outputs.tag }}
           fetch-depth: 0
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          python-version: "3.14"
+          enable-cache: true
       - name: Install zstd
         run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends zstd
       - name: Build the third-party corresponding-source bundle
         run: |
-          python3 scripts/fetch_sources.py \
+          uv run --no-project --python 3.14 python scripts/fetch_sources.py \
             --lock packaging/vendor.lock.json \
             --sources-md packaging/vendor/SOURCES.md \
             --root . \
             --version "$VERSION" \
             --cache build/sources-cache \
             --output "dist/StemForge-${VERSION}-third-party-sources.tar.zst"
-          python3 scripts/fetch_sources.py \
+          uv run --no-project --python 3.14 python scripts/fetch_sources.py \
             --lock packaging/vendor.lock.json \
             --sources-md packaging/vendor/SOURCES.md \
             --root . \

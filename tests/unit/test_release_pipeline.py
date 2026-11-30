@@ -10,7 +10,6 @@ read from the implementation.
 
 from __future__ import annotations
 
-import ast
 import base64
 import gzip
 import hashlib
@@ -894,11 +893,16 @@ def test_vendor_unpack_rejects_a_path_escape(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_sources_script_parses_with_the_sources_job_interpreter() -> None:
-    """The sources job runs Ubuntu 24.04's ``python3``, which is Python 3.12."""
-    source = (REPO_ROOT / "scripts" / "fetch_sources.py").read_text(encoding="utf-8")
-
-    ast.parse(source, filename="scripts/fetch_sources.py", feature_version=(3, 12))
+def test_sources_job_runs_the_project_python(workflow: dict[str, Any]) -> None:
+    sources = workflow["jobs"]["sources"]
+    assert any(
+        str(step.get("uses", "")).startswith("astral-sh/setup-uv")
+        and step.get("with", {}).get("python-version") == "3.14"
+        for step in sources["steps"]
+    )
+    commands = "\n".join(str(step.get("run", "")) for step in sources["steps"])
+    assert "uv run --no-project --python 3.14 python scripts/fetch_sources.py" in commands
+    assert "python3 scripts/fetch_sources.py" not in commands
 
 
 def test_release_notes_name_the_shipped_yt_dlp_and_unsigned_caveat() -> None:

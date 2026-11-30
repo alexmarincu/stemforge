@@ -119,7 +119,8 @@ jobs:
         run: |
           du -sh "$BUNDLE" || true
           ls -lh "$BUNDLE".tar.gz "$BUNDLE".tar.zst "$APPIMAGE" || true
-          python3 packaging/linux/verify_bundle.py --bundle "$BUNDLE" --json || true
+          uv run --no-project --python 3.14 python packaging/linux/verify_bundle.py \
+            --bundle "$BUNDLE" --json || true
       - name: Upload reports and build logs
         if: always()
         uses: actions/upload-artifact@v7
