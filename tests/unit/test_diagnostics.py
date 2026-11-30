@@ -20,7 +20,7 @@ from stemforge.artifacts import ArtifactStore
 from stemforge.domain.models import JobKind, JobState
 from stemforge.integration import diagnostics
 from stemforge.jobs.models import JobSnapshot
-from stemforge.models import ModelStore
+from stemforge.models import ModelCatalog, ModelStore
 from stemforge.platform.paths import AppPaths
 from stemforge.platform.preflight import CheckResult, PreflightReport
 from stemforge.settings import SettingsStore
@@ -61,11 +61,31 @@ def _facts(**overrides: object) -> diagnostics.DiagnosticsFacts:
         first_run=False,
         interface_language="en",
         language_source="system",
-        model=diagnostics.ModelFact(
-            installed=True,
-            revision="cbc8a9b1a870",
-            sha256_verified=True,
-            verified_at="2026-11-17T10:00:00+00:00",
+        models=(
+            diagnostics.ModelFact(
+                name="htdemucs",
+                installed=True,
+                revision="cbc8a9b1a870",
+                size_bytes=84_025_440,
+                sha256_verified=True,
+                verified_at="2026-11-17T10:00:00+00:00",
+            ),
+            diagnostics.ModelFact(
+                name="htdemucs_ft",
+                installed=True,
+                revision="d74ac89c3a1e",
+                size_bytes=336_101_760,
+                sha256_verified=True,
+                verified_at="2026-11-17T10:05:00+00:00",
+            ),
+            diagnostics.ModelFact(
+                name="htdemucs_6s",
+                installed=False,
+                revision="3c5ee475be62",
+                size_bytes=54_885_744,
+                sha256_verified=False,
+                verified_at=None,
+            ),
         ),
         jobs=(
             diagnostics.JobFact("job-new", "export", "succeeded", None),
@@ -97,9 +117,18 @@ def test_report_has_the_full_structure() -> None:
         "export_dir=/home/alex/Music · first_run=False"
     )
     assert lines[7] == "Language: en (system)"
-    assert lines[8] == (
-        "Model: installed · revision cbc8a9b1a870 · sha256 verified · "
-        "verified_at 2026-11-17T10:00:00+00:00"
+    assert lines[8] == "Models: 3 pinned"
+    assert lines[9] == (
+        "Model htdemucs: installed · revision cbc8a9b1a870 · size 80.1 MB · "
+        "sha256 verified · verified_at 2026-11-17T10:00:00+00:00"
+    )
+    assert lines[10] == (
+        "Model htdemucs_ft: installed · revision d74ac89c3a1e · size 320.5 MB · "
+        "sha256 verified · verified_at 2026-11-17T10:05:00+00:00"
+    )
+    assert lines[11] == (
+        "Model htdemucs_6s: absent · revision 3c5ee475be62 · size 52.3 MB · "
+        "sha256 not verified · verified_at —"
     )
     assert "Jobs: job-new export succeeded -" in text
     assert "Jobs: job-old separate failed separation.engine_error" in text
@@ -113,11 +142,15 @@ def test_report_has_the_full_structure() -> None:
 def test_an_absent_model_and_no_jobs_still_render_every_section() -> None:
     text = diagnostics.render_diagnostics(
         _facts(
-            model=diagnostics.ModelFact(
-                installed=False,
-                revision="cbc8a9b1a870",
-                sha256_verified=False,
-                verified_at=None,
+            models=(
+                diagnostics.ModelFact(
+                    name="htdemucs",
+                    installed=False,
+                    revision="cbc8a9b1a870",
+                    size_bytes=84_025_440,
+                    sha256_verified=False,
+                    verified_at=None,
+                ),
             ),
             jobs=(),
             job_log_id=None,
@@ -125,9 +158,25 @@ def test_an_absent_model_and_no_jobs_still_render_every_section() -> None:
         )
     )
 
-    assert "Model: absent · revision cbc8a9b1a870 · sha256 not verified · verified_at —" in text
+    assert (
+        "Model htdemucs: absent · revision cbc8a9b1a870 · size 80.1 MB · "
+        "sha256 not verified · verified_at —"
+    ) in text
     assert "Jobs: none" in text
     assert "--- job log" not in text
+
+
+def test_collect_lists_every_pinned_model_with_size_and_verification(
+    app_paths: AppPaths,
+) -> None:
+    text = diagnostics.collect_diagnostics(app_paths, models=ModelCatalog(app_paths))
+
+    assert "Models: 3 pinned" in text
+    for name in ("htdemucs", "htdemucs_ft", "htdemucs_6s"):
+        assert f"Model {name}: absent" in text
+        assert f"Model {name}: absent · revision " in text
+        assert "size " in text
+        assert "sha256 not verified" in text
 
 
 def test_home_unset_and_absent_export_dir_are_explicit() -> None:
@@ -220,7 +269,7 @@ def test_collect_reads_cache_counts_settings_model_and_the_open_job_log(
     assert "Cache: 0.0 MB / 8.0 GB · 1 sources · 0 renders · 0 evictions last 7 days" in text
     assert "Settings: youtube_enabled=False" in text
     assert "Language: ro (override)" in text
-    assert "Model: absent · revision cbc8a9b1a870" in text
+    assert "Model htdemucs: absent · revision cbc8a9b1a870" in text
     assert "Jobs: job-open export running -" in text
     assert "app line 249" in text
     assert "app line 49" not in text

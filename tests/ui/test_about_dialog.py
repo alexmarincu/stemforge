@@ -63,7 +63,19 @@ async def test_about_shows_version_licence_notices_and_source_offer(harness: Har
         await user.should_see(i18n.t("about.source"))
         await user.should_see(marker="about-open-licences")
         await user.should_see(i18n.t("about.open_licences"))
+        await user.should_see(marker="about-separation-models")
+        await user.should_see("Standard")
+        await user.should_see("Fine-tuned")
+        await user.should_see("Six stems")
+        assert only_element(user, "about-model-htdemucs").text == ("htdemucs · 4 stems · 84 MB")
+        assert only_element(user, "about-model-htdemucs_ft").text == (
+            "htdemucs_ft · 4 stems · 336 MB"
+        )
+        assert only_element(user, "about-model-htdemucs_6s").text == (
+            "htdemucs_6s · 6 stems · 55 MB"
+        )
         assert only_element(user, "about-weights-note").text == i18n.t("about.weights_note")
+        assert "no licence is granted" in only_element(user, "about-weights-note").text
         assert only_element(user, "about-licence-authoritative").text == i18n.t(
             "about.licence_authoritative"
         )

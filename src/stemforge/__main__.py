@@ -96,10 +96,13 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--install-model",
         nargs="?",
-        const="htdemucs",
+        const="",
         default=None,
         metavar="NAME",
-        help="download and verify a pinned model, then exit (default: htdemucs)",
+        help=(
+            "download and verify a pinned model, then exit (default: the "
+            "preferred Separation model)"
+        ),
     )
     parser.add_argument(
         "--accept-model-licence",
@@ -365,7 +368,7 @@ def _run_ui(
             report=report,
             settings=settings,
             artifacts=service.artifacts,
-            models=service.models,
+            models=service.model_catalog,
             jobs=service.runner.jobs(),
             job_id=job_id,
         )
@@ -501,10 +504,10 @@ def _run_import(path: str, paths: AppPaths) -> int:
     return 1
 
 
-def _print_model_notice(service: WorkspaceService) -> None:
+def _print_model_notice(service: WorkspaceService, name: str | None = None) -> None:
     from stemforge.ui import formatting
 
-    copy = formatting.model_licence_copy(service.model_spec())
+    copy = formatting.model_licence_copy(service.model_spec(name))
     print(copy.title)
     print(copy.summary)
     print(copy.identity)
@@ -518,22 +521,23 @@ def _run_install_model(args: argparse.Namespace, paths: AppPaths) -> int:
     from stemforge.errors import StemForgeError
     from stemforge.jobs import JobState
     from stemforge.logging_setup import configure_logging
-    from stemforge.models import ModelStore, load_spec
+    from stemforge.models import load_spec
     from stemforge.settings import SettingsStore
 
     settings = SettingsStore(paths)
     configure_logging(paths)
+    service = WorkspaceService(settings, paths=paths)
+    name = args.install_model or service.preferred_separation_model()
     try:
-        spec = load_spec(args.install_model)
+        spec = load_spec(name)
     except StemForgeError as error:
         print(f"error {error.code}: {_one_line(error.detail)}")
         return 1
-    service = WorkspaceService(settings, paths=paths, models=ModelStore(paths, spec=spec))
 
     accepted = bool(args.accept_model_licence)
-    status = service.models.verify()
-    if not status.verified and not service.model_consent_is_current() and not accepted:
-        _print_model_notice(service)
+    status = service.verify_model(name)
+    if not status.verified and not service.model_consent_is_current(name) and not accepted:
+        _print_model_notice(service, name)
         if not sys.stdin.isatty():
             print(
                 f"error {errors.SEPARATION_MODEL_MISSING}: consent required; "
@@ -552,7 +556,7 @@ def _run_install_model(args: argparse.Namespace, paths: AppPaths) -> int:
     runner = service.runner
     runner.start()
     try:
-        job_id = service.install_model(accept_licence=accepted)
+        job_id = service.install_model(name, accept_licence=accepted)
         runner.wait_idle()
         snapshot = runner.snapshot(job_id)
     except StemForgeError as error:

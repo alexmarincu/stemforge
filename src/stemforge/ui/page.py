@@ -322,6 +322,12 @@ SHELL_CSS: Final = (
   border-color: var(--accent-line); color: var(--accent); }
 .sf-version-tab.is-stale { border-style: dashed; color: var(--warn); }
 .sf-version-tab.is-stale.is-active { background: var(--accent-soft); color: var(--accent); }
+.sf-model-choice-row { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 12px; }
+.sf-model-choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.sf-model-choice { border: 1px solid var(--line2); border-radius: 999px;
+  color: var(--muted); }
+.sf-model-choice.is-active { background: var(--accent-soft);
+  border-color: var(--accent-line); color: var(--accent); }
 .sf-output-row { display: flex; align-items: center; gap: 9px; min-height: 40px;
   padding: 4px 0; border-top: 1px solid var(--line); }
 .sf-output-row:first-of-type { border-top: 0; }
@@ -1011,10 +1017,17 @@ class WorkspacePage:
                 self._youtube_row = None
             # Informational only; the download gate stays in the
             # Separation card where the action is invoked.
-            if not self.service.model_status().installed:
-                ui.label(i18n.t("page.model_card")).classes("sf-model-card").mark(
-                    "empty-model-card"
-                )
+            models = self.service.separation_models()
+            preferred = self.service.preferred_separation_model()
+            model = next((item for item in models if item.name == preferred), models[0])
+            if not model.installed:
+                ui.label(
+                    i18n.t(
+                        "page.model_card",
+                        model=formatting.separation_model_label(model),
+                        size=formatting.model_size(model.total_size_bytes),
+                    )
+                ).classes("sf-model-card").mark("empty-model-card")
 
     # -- Output versions and rows ------------------------------------------
 
@@ -2425,12 +2438,16 @@ class WorkspacePage:
             self._refresh_all()
             return
         if snapshot.state.value == "cancelled":
-            self._separation.model_installed()
+            self._separation.model_installed(snapshot.result_keys.get("model"))
             self._refresh_all()
             return
-        self._separation.model_installed()
+        installed_model = snapshot.result_keys.get("model")
+        self._separation.model_installed(installed_model)
         pending = self.service.pending_separation_track_id()
-        if pending is not None:
+        pending_model = self.service.pending_separation_model()
+        # A different model's install leaves the latch for the model the
+        # Separation actually asked for; only that model's success resubmits.
+        if pending is not None and (installed_model is None or pending_model == installed_model):
             track = next(
                 (item for item in self.service.snapshot().tracks if item.track_id == pending),
                 None,

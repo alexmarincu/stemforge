@@ -28,6 +28,7 @@ from .views import (
     PreviewTarget,
     RemoveOutcome,
     SavedOriginal,
+    SeparationModelView,
     SeparationSet,
     TrackOutputView,
 )
@@ -51,6 +52,7 @@ __all__ = [
     "PreviewTarget",
     "RemoveOutcome",
     "SavedOriginal",
+    "SeparationModelView",
     "SeparationSet",
     "ServiceEngines",
     "TrackOutputView",

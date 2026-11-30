@@ -37,6 +37,7 @@ definition, the definition wins and this table changes.
 | Save original | **Salvează fișierul importat…** | Translated by its object, never **Salvează originalul**, which collides with Original. |
 | Semitone | **semiton** | Plural **seminotonuri**. |
 | Separation | **separare** | Verb **Separă**. |
+| Separation model | **model de separare** | Chosen per Separation and recorded with it. The user labels are **Standard**, **Fine-tuned**, and **Șase stemuri**; the technical name (`htdemucs`, `htdemucs_ft`, `htdemucs_6s`) is secondary text. Never **motor**, **algoritm**, or **separator**. |
 | Shifted master | **master transpus** | Audio jargon kept. |
 | Source | **sursă** | A Track's origin or the signal-path input. |
 | Stem | **stem** | Kept. Plural **stemuri**. Never **pistă**. |
@@ -75,6 +76,7 @@ definition, the definition wins and this table changes.
 | Export | **Exportă** |
 | Export all outputs | **Exportă toate rezultatele** |
 | File name | **Nume fișier** |
+| Fine-tuned | **Fine-tuned** | The model label; kept as the product names it. |
 | Format | **Format** |
 | Import a track | **Importă o piesă** |
 | Import audio | **Importă audio** |
@@ -92,11 +94,14 @@ definition, the definition wins and this table changes.
 | Remove | **Elimină** |
 | Render | **Randează** |
 | Retry | **Reîncearcă** |
+| Separation model | **Model de separare** |
 | Settings | **Setări** |
 | Show all | **Arată tot** |
 | Show less | **Arată mai puțin** |
 | Storage | **Stocare** |
 | Sum | **sumă** |
+| Six stems | **Șase stemuri** |
+| Standard | **Standard** |
 | Support | **Asistență** |
 | System | **Sistem** |
 | Third-party notices | **Licențe terțe** |
@@ -164,3 +169,4 @@ The copy policy may test for these forms in the Romanian catalogue:
 - **Salvează originalul** for Save original.
 - **job** in the interface for a Job.
 - **fișier brut** or **fișier sursă** for a Native file.
+- **motor**, **algoritm**, or **separator** for a Separation model.

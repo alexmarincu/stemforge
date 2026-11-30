@@ -121,6 +121,43 @@ class ModelSpec:
 def load_spec(name: str = MODEL_NAME, *, path: Path | None = None) -> ModelSpec:
     """Read one model record from a lock file (the bundled one by default)."""
     lock_path = resources.models_lock_path() if path is None else Path(path)
+    models = _load_models(lock_path)
+    record = models.get(name)
+    if not isinstance(record, Mapping):
+        raise StemForgeError(
+            errors.SEPARATION_ENGINE_ERROR,
+            "the bundled model pin has no record for this model",
+            detail=f"{lock_path}: missing models.{name}",
+            context={"path": str(lock_path), "model": name},
+        )
+    return _spec_from_record(lock_path, name, record)
+
+
+def load_specs(*, path: Path | None = None) -> tuple[ModelSpec, ...]:
+    """Read every model record in pin order (the bundled lock by default)."""
+    lock_path = resources.models_lock_path() if path is None else Path(path)
+    models = _load_models(lock_path)
+    specs: list[ModelSpec] = []
+    for name, record in models.items():
+        if not isinstance(name, str) or not name or not isinstance(record, Mapping):
+            raise _invalid(lock_path, str(name), "every model record must be an object")
+        specs.append(_spec_from_record(lock_path, name, record))
+    return tuple(specs)
+
+
+def pinned_model_names(*, path: Path | None = None) -> frozenset[str]:
+    """The model names a lock file pins, without validating every record."""
+    lock_path = resources.models_lock_path() if path is None else Path(path)
+    return frozenset(name for name in _load_models(lock_path) if isinstance(name, str) and name)
+
+
+@lru_cache(maxsize=1)
+def default_spec() -> ModelSpec:
+    """The pinned ``htdemucs`` record, loaded once per process."""
+    return load_spec()
+
+
+def _load_models(lock_path: Path) -> Mapping[str, object]:
     try:
         payload: object = json.loads(lock_path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
@@ -132,21 +169,18 @@ def load_spec(name: str = MODEL_NAME, *, path: Path | None = None) -> ModelSpec:
         ) from exc
 
     if not isinstance(payload, dict):
-        raise _invalid(lock_path, name, "the pin is not a JSON object")
+        raise _invalid(lock_path, "", "the pin is not a JSON object")
     schema = payload.get("schema")
     if schema != PIN_SCHEMA:
-        raise _invalid(lock_path, name, f"unsupported pin schema {schema!r}")
+        raise _invalid(lock_path, "", f"unsupported pin schema {schema!r}")
 
     models = payload.get("models")
-    record = models.get(name) if isinstance(models, Mapping) else None
-    if not isinstance(record, Mapping):
-        raise StemForgeError(
-            errors.SEPARATION_ENGINE_ERROR,
-            "the bundled model pin has no record for this model",
-            detail=f"{lock_path}: missing models.{name}",
-            context={"path": str(lock_path), "model": name},
-        )
+    if not isinstance(models, Mapping):
+        raise _invalid(lock_path, "", "the pin has no models object")
+    return models
 
+
+def _spec_from_record(lock_path: Path, name: str, record: Mapping[str, object]) -> ModelSpec:
     try:
         return ModelSpec(
             name=name,
@@ -160,12 +194,6 @@ def load_spec(name: str = MODEL_NAME, *, path: Path | None = None) -> ModelSpec:
         )
     except ValueError as exc:
         raise _invalid(lock_path, name, str(exc)) from exc
-
-
-@lru_cache(maxsize=1)
-def default_spec() -> ModelSpec:
-    """The pinned ``htdemucs`` record, loaded once per process."""
-    return load_spec()
 
 
 def _files(record: Mapping[str, object]) -> tuple[ModelWeightFile, ...]:

@@ -18,7 +18,7 @@ from nicegui import ui
 from stemforge import __version__, errors, i18n
 from stemforge.application import LicenceFiles, WorkspaceService
 from stemforge.integration.shell import PathOpener
-from stemforge.ui import theme
+from stemforge.ui import formatting, theme
 from stemforge.ui.components.dialog_support import CodedFailureNotice, FolderOpener
 
 
@@ -119,6 +119,7 @@ class AboutDialog:
                 .props("flat no-caps")
                 .mark("about-open-licences")
             )
+        self._models_section()
         ui.label(i18n.t("about.weights_note")).classes("sf-fineprint").mark("about-weights-note")
         ui.label(i18n.t("about.licence_authoritative")).classes("sf-fineprint").mark(
             "about-licence-authoritative"
@@ -132,6 +133,22 @@ class AboutDialog:
         self._opener = FolderOpener(self._open_path, self._error)
         if files.missing:
             self._error.show(code=errors.LICENSING_FILES_MISSING)
+
+    def _models_section(self) -> None:
+        ui.label(i18n.t("about.separation_models")).classes("sf-card-title").mark(
+            "about-separation-models"
+        )
+        for model in self._service.separation_models():
+            self._row(
+                formatting.separation_model_label(model),
+                i18n.t(
+                    "about.model_row",
+                    technical=model.technical_name,
+                    count=model.stem_count,
+                    size=formatting.model_size(model.total_size_bytes),
+                ),
+                marker=f"about-model-{model.name}",
+            )
 
     def _row(self, label: str, value: str, *, marker: str) -> None:
         with (

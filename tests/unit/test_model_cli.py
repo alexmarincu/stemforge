@@ -99,6 +99,26 @@ def test_install_model_accepts_and_reports_a_named_model_set(
         assert f"file {filename} sha256=" in output
 
 
+def test_install_model_without_a_name_uses_the_preferred_model(
+    home: AppPaths,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    SettingsStore(home).set_separation_model("htdemucs_ft")
+    monkeypatch.setattr(ModelStore, "verify", lambda store: _status(store, verified=False))
+
+    def install(job: ModelInstallJob, _ctx: object) -> ModelInstallResult:
+        return ModelInstallResult(status=_status(job.store, verified=True), downloaded=True)
+
+    monkeypatch.setattr(ModelInstallJob, "run", install)
+
+    code = entry.main(["--install-model", "--accept-model-licence"])
+
+    output = capsys.readouterr().out
+    assert code == 0
+    assert output.startswith("installed htdemucs_ft revision=d74ac89c files=4")
+
+
 def test_install_model_rejects_an_unknown_model_name(
     home: AppPaths,
     capsys: pytest.CaptureFixture[str],

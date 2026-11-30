@@ -28,7 +28,7 @@ from stemforge.domain.display import (
 from stemforge.domain.models import OriginKind
 
 if TYPE_CHECKING:
-    from stemforge.application import JobView
+    from stemforge.application import JobView, SeparationModelView
     from stemforge.domain.models import Track
     from stemforge.models.spec import ModelSpec
 
@@ -91,22 +91,54 @@ REASON_VARIANTS: Final[frozenset[tuple[str, str]]] = frozenset(
 )
 
 
-def model_licence_copy(spec: ModelSpec) -> ModelLicenceCopy:
-    """Return the model-gate copy for one pinned model record."""
-    megabytes = f"{spec.total_size_bytes / 1_000_000:.0f} MB"
+def model_size(size_bytes: int) -> str:
+    """Format a model download's pinned footprint in decimal megabytes."""
+    return f"{size_bytes / 1_000_000:.0f} MB"
+
+
+def model_licence_copy(spec: ModelSpec, label: str = "") -> ModelLicenceCopy:
+    """Return the model-gate copy for one pinned model and its user label."""
     return ModelLicenceCopy(
         title=i18n.t("separation.model.title"),
-        summary=i18n.t("separation.model.summary", model=spec.name, size=megabytes),
+        summary=i18n.t(
+            "separation.model.summary",
+            model=label or spec.name,
+            count=len(spec.files),
+            size=model_size(spec.total_size_bytes),
+        ),
         identity=i18n.t(
             "separation.model.identity",
+            model=spec.name,
             repo=spec.repo_id,
             revision=spec.revision[:8],
+            count=len(spec.files),
             size=f"{spec.total_size_bytes:,}",
         ),
         notice=i18n.t("separation.model.notice"),
         accept_label=i18n.t("separation.model.accept"),
         details_label=i18n.t("separation.model.details"),
         decline_label=i18n.t("common.cancel"),
+    )
+
+
+def separation_model_label(model: SeparationModelView) -> str:
+    """The model's user label, falling back to its technical name."""
+    return label_text(model.label, fallback=model.technical_name)
+
+
+def stems_render_label(semitones: int) -> str:
+    """Name a stems Render set unambiguously in the replacement confirmation."""
+    return i18n.t("pitch.render.stems", semitones=format_semitones(semitones))
+
+
+def separation_model_caption(model: SeparationModelView) -> str:
+    """The selector's secondary line: technical name, Stem count, and size."""
+    key = "separation.model.caption_slow" if model.slow else "separation.model.caption"
+    return i18n.t(
+        key,
+        model=model.technical_name,
+        count=model.stem_count,
+        size=model_size(model.total_size_bytes),
     )
 
 

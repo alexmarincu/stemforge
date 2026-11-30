@@ -30,7 +30,7 @@ from stemforge.engines.separation import SeparationOutputs, WeightFile
 from stemforge.errors import StemForgeError
 from stemforge.integration.dialogs import normalize_selected_paths
 from stemforge.jobs.runner import JobRunner
-from stemforge.models import ModelSpec, ModelStore, ModelWeightFile
+from stemforge.models import ModelCatalog, ModelSpec, ModelStore, ModelWeightFile
 from stemforge.platform.paths import AppPaths
 from stemforge.settings import SettingsStore
 from stemforge.ui import page
@@ -40,26 +40,56 @@ pytestmark = pytest.mark.ui
 DURATION_S = 42.0
 PAYLOAD = bytes(range(256)) * 256
 PAYLOAD_SHA256 = hashlib.sha256(PAYLOAD).hexdigest()
+FINE_TUNED_PAYLOAD = PAYLOAD + b"ft"
+SIX_STEMS_PAYLOAD = PAYLOAD + b"six"
+FOUR_STEMS = ("vocals", "drums", "bass", "other")
+SIX_STEMS = (*FOUR_STEMS, "guitar", "piano")
 
 
-def _tiny_spec() -> ModelSpec:
+def _tiny_spec(
+    name: str = "htdemucs",
+    *,
+    revision: str = "test-revision",
+    payload: bytes = PAYLOAD,
+    filename: str = "test-weights.safetensors",
+    stems: tuple[str, ...] = FOUR_STEMS,
+) -> ModelSpec:
     return ModelSpec(
-        name="htdemucs",
-        repo_id="example/HTDemucs",
-        revision="test-revision",
-        stems=("vocals", "drums", "bass", "other"),
+        name=name,
+        repo_id=f"example/{name}",
+        revision=revision,
+        stems=stems,
         files=(
             ModelWeightFile(
-                filename="test-weights.safetensors",
-                size_bytes=len(PAYLOAD),
-                sha256=PAYLOAD_SHA256,
-                download_url="https://example.invalid/models/test-weights.safetensors",
-                source_url="https://example.invalid/models/test-weights.safetensors",
+                filename=filename,
+                size_bytes=len(payload),
+                sha256=hashlib.sha256(payload).hexdigest(),
+                download_url=f"https://example.invalid/models/{filename}",
+                source_url=f"https://example.invalid/models/{filename}",
             ),
         ),
         licence="test licence",
         licence_notice="test notice",
         licence_notice_version=1,
+    )
+
+
+def _tiny_specs() -> tuple[ModelSpec, ...]:
+    return (
+        _tiny_spec(),
+        _tiny_spec(
+            "htdemucs_ft",
+            revision="ft-revision",
+            payload=FINE_TUNED_PAYLOAD,
+            filename="ft-weights.safetensors",
+        ),
+        _tiny_spec(
+            "htdemucs_6s",
+            revision="six-revision",
+            payload=SIX_STEMS_PAYLOAD,
+            filename="six-weights.safetensors",
+            stems=SIX_STEMS,
+        ),
     )
 
 
@@ -292,6 +322,7 @@ class Harness:
     settings: SettingsStore = field(init=False)
     artifacts: ArtifactStore = field(init=False)
     runner: JobRunner = field(init=False)
+    catalog: ModelCatalog = field(init=False)
     models: ModelStore = field(init=False)
     service: WorkspaceService = field(init=False)
     context: page.UiContext = field(init=False)
@@ -301,9 +332,12 @@ class Harness:
         self.settings = SettingsStore(self.paths)
         self.artifacts = ArtifactStore(self.paths)
         self.runner = JobRunner(paths=self.paths)
-        self.models = (
-            ModelStore(self.paths, spec=_tiny_spec()) if self.tiny_model else ModelStore(self.paths)
+        self.catalog = (
+            ModelCatalog(self.paths, specs=_tiny_specs())
+            if self.tiny_model
+            else ModelCatalog(self.paths)
         )
+        self.models = self.catalog.store("htdemucs")
         if self.install_model:
             assert self.tiny_model
             self.models.install_bytes(PAYLOAD)
@@ -313,7 +347,7 @@ class Harness:
             artifacts=self.artifacts,
             runner=self.runner,
             engines=ServiceEngines(media=self.media, separation=self.separation),
-            models=self.models,
+            model_catalog=self.catalog,
             model_transport=self.transport,
         )
         self.context = page.UiContext(
@@ -328,13 +362,32 @@ class Harness:
         path.write_bytes(b"fake source bytes for " + name.encode())
         return path
 
-    def add_separation(self, source_id: str, *, version: str = "v1") -> None:
+    def install(self, name: str = "htdemucs") -> None:
+        payloads = {
+            "htdemucs": PAYLOAD,
+            "htdemucs_ft": FINE_TUNED_PAYLOAD,
+            "htdemucs_6s": SIX_STEMS_PAYLOAD,
+        }
+        store = self.catalog.store(name)
+        store.install_bytes(payloads[name])
+
+    def add_separation(
+        self,
+        source_id: str,
+        *,
+        version: str = "v1",
+        model: str = "htdemucs",
+        stems: tuple[str, ...] = FOUR_STEMS,
+    ) -> dict[str, str]:
         staging = self.artifacts.stage(f"ui-separation-{version}")
         files: list[Mapping[str, object]] = []
-        for role in ("vocals", "drums", "bass", "other", "instrumental"):
+        hashes: dict[str, str] = {}
+        for role in (*stems, "instrumental"):
             data = f"{version}-{role}-audio".encode()
             (staging / f"{role}.wav").write_bytes(data)
             files.append(_file_entry(f"{role}.wav", role, data))
+            if role != "instrumental":
+                hashes[role] = hashlib.sha256(data).hexdigest()
             preview = f"{version}-{role}-preview".encode()
             (staging / f"{role}_preview.mp3").write_bytes(preview)
             files.append(_file_entry(f"{role}_preview.mp3", f"{role}_preview", preview))
@@ -342,9 +395,45 @@ class Harness:
             "schema_version": 1,
             "kind": "separation",
             "source_id": source_id,
+            "model": model,
+            "stems": list(stems),
             "files": files,
         }
         self.artifacts.commit_separation(staging, source_id, manifest)
+        return hashes
+
+    def add_stems_render(
+        self,
+        source_id: str,
+        *,
+        semitones: int = 3,
+        tag: str = "stems",
+        inputs: Mapping[str, str] | None = None,
+    ) -> str:
+        key = f"ui-render-stems-{semitones:+d}-{tag}".replace("+", "p")
+        staging = self.artifacts.stage(f"ui-render-job-{key}")
+        files: list[Mapping[str, object]] = []
+        for role in (*FOUR_STEMS, "instrumental"):
+            data = f"render-{role}-{tag}".encode()
+            (staging / f"{role}.wav").write_bytes(data)
+            files.append(_file_entry(f"{role}.wav", role, data))
+        manifest: dict[str, object] = {
+            "schema_version": 1,
+            "kind": "render",
+            "render_key": key,
+            "source_id": source_id,
+            "scope": "stems",
+            "semitones": semitones,
+            "gain_db": 0.0,
+            "files": files,
+        }
+        if inputs is not None:
+            manifest["inputs"] = [
+                {"role": role, "artifact": f"stems/{role}.wav", "sha256": digest}
+                for role, digest in inputs.items()
+            ]
+        self.artifacts.commit_render(staging, key, manifest)
+        return key
 
 
 @pytest.fixture
@@ -537,6 +626,8 @@ async def test_download_progress_reaches_the_job_bar_and_cancel_returns_the_gate
             assert _only(user, "model-download-progress").text.endswith("%")
             assert "MB" in _only(user, "model-download-progress").text
             assert _enabled(user, "model-download-cancel") is True
+            assert _enabled(user, "separation-model-htdemucs") is False
+            assert _enabled(user, "separation-model-htdemucs_ft") is False
 
             user.find(marker="cancel-job").click()
             gate.set()
@@ -696,7 +787,7 @@ async def test_a_checksum_failure_shows_the_gate_and_latches_one_resubmit(
             assert harness.service.pending_separation_track_id() == track_id
             assert harness.models.is_installed() is False
 
-            user.find(marker="model-download").click()
+            user.find(marker="model-download-retry").click()
             await _finish_jobs(harness, user, workspace_page)
             await _finish_jobs(harness, user, workspace_page)
             await _poll(user, workspace_page)
@@ -795,7 +886,7 @@ async def test_progress_cancel_and_stall_use_the_injected_clock(tmp_path: Path) 
             assert [job.state.value for job in separation_jobs] == ["cancelled"]
             await user.should_not_see(marker="separation-error")
             await user.should_not_see(marker="output-row-vocals")
-            assert _only(user, "separation-status").text == "Not separated · htdemucs · CPU"
+            assert _only(user, "separation-status").text == "Not separated · Standard · CPU"
             # The engine had written partial WAVs inside the staging directory; a
             # cancelled Separation must leave neither the directory nor a partial.
             assert list(harness.artifacts.staging_dir.iterdir()) == []
@@ -845,6 +936,8 @@ async def test_the_primary_action_is_offered_and_replaced_by_cancel_while_runnin
 
         await user.should_not_see(marker="separation-action")
         assert _enabled(user, "separation-cancel") is True
+        assert _enabled(user, "separation-model-htdemucs") is False
+        assert _enabled(user, "separation-model-htdemucs_ft") is False
 
         gate.set()
         await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
@@ -1022,3 +1115,299 @@ async def test_a_protocol_mismatch_is_inline_without_a_retry(harness: Harness) -
         assert errors.SEPARATION_PROTOCOL_MISMATCH in _only(user, "separation-error-code").text
         await user.should_not_see(marker="separation-retry")
         await user.should_see(marker="separation-action")
+
+
+# ---------------------------------------------------------------------------
+# Model choice
+# ---------------------------------------------------------------------------
+
+
+async def test_the_selector_offers_only_standard_and_fine_tuned(tmp_path: Path) -> None:
+    harness = Harness(
+        root=tmp_path,
+        media=FakeMedia(duration_s=DURATION_S),
+        separation=FakeSeparation(),
+        dialog=FakeDialog(),
+        transport=ScriptedTransport([MemoryResponse(PAYLOAD)]),
+        tiny_model=True,
+        install_model=True,
+    )
+    harness.runner.start()
+    try:
+        async for user, workspace_page in _open_page(harness):
+            await _import(harness, user, workspace_page)
+
+            await user.should_see(marker="separation-model-selector")
+            assert _only(user, "separation-model-htdemucs").text == "Standard"
+            assert _only(user, "separation-model-htdemucs_ft").text == "Fine-tuned"
+            await user.should_not_see(marker="separation-model-htdemucs_6s")
+            assert _only(user, "separation-model-caption").text == ("htdemucs · 4 stems · 0 MB")
+    finally:
+        harness.runner.stop(timeout=10)
+
+
+async def test_selecting_fine_tuned_persists_and_redraws_the_gate_and_caption(
+    tmp_path: Path,
+) -> None:
+    harness = Harness(
+        root=tmp_path,
+        media=FakeMedia(duration_s=DURATION_S),
+        separation=FakeSeparation(),
+        dialog=FakeDialog(),
+        transport=ScriptedTransport([MemoryResponse(PAYLOAD)]),
+        tiny_model=True,
+        install_model=True,
+    )
+    harness.runner.start()
+    try:
+        async for user, workspace_page in _open_page(harness):
+            await _import(harness, user, workspace_page)
+            await user.should_not_see(marker="separation-gate")
+
+            user.find(marker="separation-model-htdemucs_ft").click()
+            await user.should_see(marker="separation-gate")
+
+            assert harness.service.preferred_separation_model() == "htdemucs_ft"
+            assert SettingsStore(harness.paths).separation_model == "htdemucs_ft"
+            assert "htdemucs_ft · 4 stems" in _only(user, "separation-model-caption").text
+            assert "about four times slower" in _only(user, "separation-model-caption").text
+            summary = _only(user, "model-summary").text
+            assert "Fine-tuned" in summary
+            assert "1 file" in summary
+            assert "htdemucs_ft" in _only(user, "model-identity").text
+            await user.should_not_see(marker="separation-action")
+
+            harness.transport.outcomes = [MemoryResponse(FINE_TUNED_PAYLOAD)]
+            user.find(marker="model-download").click()
+            await _finish_jobs(harness, user, workspace_page, expected_jobs=1)
+            await _poll(user, workspace_page)
+
+            await user.should_not_see(marker="separation-gate")
+            assert harness.catalog.store("htdemucs_ft").is_installed() is True
+            assert harness.catalog.store("htdemucs").is_installed() is True
+            assert harness.catalog.store("htdemucs_6s").is_installed() is False
+            assert _enabled(user, "separation-action") is True
+            assert harness.service.preferred_separation_model() == "htdemucs_ft"
+    finally:
+        harness.runner.stop(timeout=10)
+
+
+async def test_the_status_names_the_model_recorded_by_the_committed_manifest(
+    tmp_path: Path,
+) -> None:
+    harness = Harness(
+        root=tmp_path,
+        media=FakeMedia(duration_s=DURATION_S),
+        separation=FakeSeparation(),
+        dialog=FakeDialog(),
+        transport=ScriptedTransport([MemoryResponse(PAYLOAD)]),
+        tiny_model=True,
+        install_model=True,
+    )
+    harness.runner.start()
+    try:
+        async for user, workspace_page in _open_page(harness):
+            await _import(harness, user, workspace_page)
+            source_id = harness.service.snapshot().tracks[0].source_id
+            harness.install("htdemucs_ft")
+            harness.add_separation(source_id, model="htdemucs_ft")
+            with user:
+                workspace_page.poll()
+            await asyncio.sleep(0)
+
+            assert _only(user, "separation-status").text == ("4 stems ready · Fine-tuned · CPU")
+
+            user.find(marker="separation-model-htdemucs_ft").click()
+            await asyncio.sleep(0)
+            assert _only(user, "separation-status").text == ("4 stems ready · Fine-tuned · CPU")
+    finally:
+        harness.runner.stop(timeout=10)
+
+
+async def test_not_separated_names_the_selected_model(tmp_path: Path) -> None:
+    harness = Harness(
+        root=tmp_path,
+        media=FakeMedia(duration_s=DURATION_S),
+        separation=FakeSeparation(),
+        dialog=FakeDialog(),
+        transport=ScriptedTransport([MemoryResponse(PAYLOAD)]),
+        tiny_model=True,
+        install_model=True,
+    )
+    harness.service.set_preferred_separation_model("htdemucs_ft")
+    harness.install("htdemucs_ft")
+    harness.runner.start()
+    try:
+        async for user, workspace_page in _open_page(harness):
+            await _import(harness, user, workspace_page)
+
+            assert _only(user, "separation-status").text == ("Not separated · Fine-tuned · CPU")
+    finally:
+        harness.runner.stop(timeout=10)
+
+
+async def test_a_different_model_confirms_and_names_the_stale_render_sets(
+    tmp_path: Path,
+) -> None:
+    harness = Harness(
+        root=tmp_path,
+        media=FakeMedia(duration_s=DURATION_S),
+        separation=FakeSeparation(),
+        dialog=FakeDialog(),
+        transport=ScriptedTransport([MemoryResponse(PAYLOAD)]),
+        tiny_model=True,
+        install_model=True,
+    )
+    harness.install("htdemucs_ft")
+    harness.runner.start()
+    try:
+        async for user, workspace_page in _open_page(harness):
+            await _import(harness, user, workspace_page)
+            track = harness.service.snapshot().tracks[0]
+            inputs = harness.add_separation(track.source_id, model="htdemucs")
+            harness.add_stems_render(track.source_id, inputs=inputs)
+            with user:
+                workspace_page.poll()
+            await asyncio.sleep(0)
+
+            user.find(marker="separation-model-htdemucs_ft").click()
+            await asyncio.sleep(0)
+            user.find(marker="separation-action").click()
+            await user.should_see(marker="separation-replace-dialog")
+            assert "Standard" in _only(user, "separation-replace-body").text
+            assert "Fine-tuned" in _only(user, "separation-replace-body").text
+            assert "+3 stems" in _only(user, "separation-replace-stale").text
+            assert _only(user, "separation-status").text == ("4 stems ready · Standard · CPU")
+
+            user.find(marker="separation-replace-cancel").click()
+            assert harness.service.separation_model(track) == "htdemucs"
+            assert [job for job in harness.runner.jobs() if job.kind.value == "separate"] == []
+            assert harness.service.preferred_separation_model() == "htdemucs_ft"
+    finally:
+        harness.runner.stop(timeout=10)
+
+
+async def test_confirming_a_different_model_submits_the_replacement(tmp_path: Path) -> None:
+    harness = Harness(
+        root=tmp_path,
+        media=FakeMedia(duration_s=DURATION_S),
+        separation=FakeSeparation(),
+        dialog=FakeDialog(),
+        transport=ScriptedTransport([MemoryResponse(PAYLOAD)]),
+        tiny_model=True,
+        install_model=True,
+    )
+    harness.install("htdemucs_ft")
+    harness.runner.start()
+    try:
+        async for user, workspace_page in _open_page(harness):
+            await _import(harness, user, workspace_page)
+            track = harness.service.snapshot().tracks[0]
+            inputs = harness.add_separation(track.source_id, model="htdemucs")
+            harness.add_stems_render(track.source_id, inputs=inputs)
+            with user:
+                workspace_page.poll()
+            await asyncio.sleep(0)
+
+            user.find(marker="separation-model-htdemucs_ft").click()
+            await asyncio.sleep(0)
+            user.find(marker="separation-action").click()
+            await user.should_see(marker="separation-replace-dialog")
+            user.find(marker="separation-replace-confirm").click()
+            await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+            await _poll(user, workspace_page)
+
+            assert harness.service.separation_model(track) == "htdemucs_ft"
+            assert _only(user, "separation-status").text == ("4 stems ready · Fine-tuned · CPU")
+            (rendered,) = harness.service.pitch_sets(track)
+            assert rendered.scope.value == "stems"
+            assert rendered.based_on_earlier_separation is True
+            assert [job.kind.value for job in harness.runner.jobs()].count("separate") == 1
+    finally:
+        harness.runner.stop(timeout=10)
+
+
+async def test_the_same_model_resubmits_without_a_confirmation(harness: Harness) -> None:
+    async for user, workspace_page in _open_page(harness):
+        await _import(harness, user, workspace_page)
+        user.find(marker="separation-action").click()
+        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await _poll(user, workspace_page)
+
+        user.find(marker="separation-action").click()
+        await user.should_not_see(marker="separation-replace-dialog")
+        await _finish_jobs(harness, user, workspace_page, expected_jobs=3)
+        jobs = [job for job in harness.runner.jobs() if job.kind.value == "separate"]
+        assert len(jobs) == 2
+
+
+async def test_a_checksum_failure_retries_only_that_model_and_never_blocks_another(
+    tmp_path: Path,
+) -> None:
+    harness = Harness(
+        root=tmp_path,
+        media=FakeMedia(duration_s=DURATION_S),
+        separation=FakeSeparation(),
+        dialog=FakeDialog(),
+        transport=ScriptedTransport([MemoryResponse(PAYLOAD)]),
+        tiny_model=True,
+        install_model=True,
+    )
+    harness.install("htdemucs_ft")
+    harness.runner.start()
+    try:
+        async for user, workspace_page in _open_page(harness):
+            await _import(harness, user, workspace_page)
+            standard = harness.catalog.store("htdemucs")
+            standard.path().write_bytes(b"x" * len(PAYLOAD))
+
+            user.find(marker="separation-action").click()
+            await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+            await _poll(user, workspace_page)
+
+            await user.should_see(marker="separation-gate")
+            await user.should_see(marker="model-download-retry")
+            assert standard.is_installed() is False
+            assert harness.catalog.store("htdemucs_ft").is_installed() is True
+
+            user.find(marker="separation-model-htdemucs_ft").click()
+            await asyncio.sleep(0)
+            await user.should_not_see(marker="separation-gate")
+            await user.should_see(marker="separation-action")
+            assert _only(user, "separation-status").text == ("Not separated · Fine-tuned · CPU")
+
+            user.find(marker="separation-model-htdemucs").click()
+            await asyncio.sleep(0)
+            await user.should_see(marker="separation-gate")
+            user.find(marker="model-download-retry").click()
+            await _finish_jobs(harness, user, workspace_page)
+            await _finish_jobs(harness, user, workspace_page)
+            await _poll(user, workspace_page)
+
+            assert standard.is_installed() is True
+            assert harness.catalog.store("htdemucs_ft").is_installed() is True
+            kinds = [job.kind.value for job in harness.runner.jobs()]
+            assert kinds.count("model_install") == 1
+            assert kinds.count("separate") == 2
+    finally:
+        harness.runner.stop(timeout=10)
+
+
+async def test_the_empty_state_model_card_names_the_preferred_model(tmp_path: Path) -> None:
+    harness = Harness(
+        root=tmp_path,
+        media=FakeMedia(duration_s=DURATION_S),
+        separation=FakeSeparation(),
+        dialog=FakeDialog(),
+        transport=ScriptedTransport([MemoryResponse(PAYLOAD)]),
+        tiny_model=True,
+        install_model=False,
+    )
+    harness.service.set_preferred_separation_model("htdemucs_ft")
+    harness.runner.start()
+    try:
+        async for user, _workspace_page in _open_page(harness):
+            assert "Fine-tuned" in _only(user, "empty-model-card").text
+            assert "0 MB" in _only(user, "empty-model-card").text
+    finally:
+        harness.runner.stop(timeout=10)
