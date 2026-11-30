@@ -217,7 +217,11 @@
   "job.detail.save_original.writing_file": "se scrie fișierul",
   "job.detail.separation.checking_weights": "se verifică ponderile modelului",
   "job.detail.separation.measuring_peak": "se măsoară vârful setului",
-  "job.detail.separation.outputs_validated": "cinci rezultate validate",
+  "job.detail.separation.outputs_validated": {
+    "one": "{count} rezultat validat",
+    "few": "{count} rezultate validate",
+    "other": "{count} de rezultate validate"
+  },
   "job.detail.separation.seconds": "{done} din {total} s",
   "job.detail.separation.segment": "segmentul {segment} din {segments}",
   "job.detail.separation.starting_worker": "se pornește procesul separat",
@@ -337,7 +341,11 @@
   "page.outputs_repair_separate_action": "Separă din nou",
   "page.outputs_separate": "Separă",
   "page.outputs_show_less": "Arată mai puține stemuri",
-  "page.outputs_show_more": "Arată încă 3 stemuri",
+  "page.outputs_show_more": {
+    "one": "Arată încă {count} stem",
+    "few": "Arată încă {count} stemuri",
+    "other": "Arată încă {count} de stemuri"
+  },
   "page.outputs_title": "Rezultate",
   "page.outputs_unavailable": "Previzualizare indisponibilă.",
   "page.pitch_earlier_separation": "pe baza unei separări anterioare",
@@ -381,7 +389,11 @@
   "page.signal_source": "Sursă",
   "page.signal_source_local": "local",
   "page.signal_source_youtube": "YouTube",
-  "page.stems_count": "4 stemuri",
+  "page.stems_count": {
+    "one": "{count} stem",
+    "few": "{count} stemuri",
+    "other": "{count} de stemuri"
+  },
   "page.track_status_failed": "Separarea a eșuat",
   "page.track_status_no_stems": "Niciun stem încă",
   "page.track_status_separating": "Se separă…",
@@ -423,8 +435,10 @@
   "preflight.ok": "OK",
   "role.bass": "Bas",
   "role.drums": "Tobe",
+  "role.guitar": "Chitară",
   "role.instrumental": "Instrumental",
   "role.other": "Altele",
+  "role.piano": "Pian",
   "role.vocals": "Voci",
   "separation.action": "Separă vocile",
   "separation.again": "Separă din nou",
@@ -468,8 +482,16 @@
   },
   "separation.model.title": "Modelul de separare nu este instalat",
   "separation.not_separated": "Neseparat · {model} · CPU",
-  "separation.not_separated_hint": "Separă această piesă în patru stemuri și un Instrumental.",
-  "separation.primary_note": "Voci și Instrumental sunt principale. Tobe, bas și altele rămân în spatele opțiunii Arată încă 3 stemuri.",
+  "separation.not_separated_hint": {
+    "one": "Separă această piesă în {count} stem și un Instrumental.",
+    "few": "Separă această piesă în {count} stemuri și un Instrumental.",
+    "other": "Separă această piesă în {count} de stemuri și un Instrumental."
+  },
+  "separation.primary_note": {
+    "one": "Voci și Instrumental sunt principale. Restul stemurilor rămâne în spatele opțiunii Arată încă {count} stem.",
+    "few": "Voci și Instrumental sunt principale. Restul stemurilor rămân în spatele opțiunii Arată încă {count} stemuri.",
+    "other": "Voci și Instrumental sunt principale. Restul stemurilor rămân în spatele opțiunii Arată încă {count} de stemuri."
+  },
   "separation.replace.body": "{next} va înlocui stemurile produse de {current}.",
   "separation.replace.confirm": "Înlocuiește stemurile",
   "separation.replace.no_stale": "Niciun set de randare nu folosește stemurile curente.",

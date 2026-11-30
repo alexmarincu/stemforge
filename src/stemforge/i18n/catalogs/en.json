@@ -215,7 +215,10 @@
   "job.detail.save_original.writing_file": "writing the file",
   "job.detail.separation.checking_weights": "checking the model weights",
   "job.detail.separation.measuring_peak": "measuring the set peak",
-  "job.detail.separation.outputs_validated": "five outputs validated",
+  "job.detail.separation.outputs_validated": {
+    "one": "{count} output validated",
+    "other": "{count} outputs validated"
+  },
   "job.detail.separation.seconds": "{done} of {total} s",
   "job.detail.separation.segment": "segment {segment} of {segments}",
   "job.detail.separation.starting_worker": "starting the worker",
@@ -334,7 +337,10 @@
   "page.outputs_repair_separate_action": "Separate again",
   "page.outputs_separate": "Separate",
   "page.outputs_show_less": "Show fewer stems",
-  "page.outputs_show_more": "Show 3 more stems",
+  "page.outputs_show_more": {
+    "one": "Show {count} more stem",
+    "other": "Show {count} more stems"
+  },
   "page.outputs_title": "Outputs",
   "page.outputs_unavailable": "Preview unavailable.",
   "page.pitch_earlier_separation": "based on an earlier separation",
@@ -375,7 +381,10 @@
   "page.signal_source": "Source",
   "page.signal_source_local": "local",
   "page.signal_source_youtube": "YouTube",
-  "page.stems_count": "4 stems",
+  "page.stems_count": {
+    "one": "{count} stem",
+    "other": "{count} stems"
+  },
   "page.track_status_failed": "Separation failed",
   "page.track_status_no_stems": "No stems yet",
   "page.track_status_separating": "Separating…",
@@ -416,8 +425,10 @@
   "preflight.ok": "OK",
   "role.bass": "Bass",
   "role.drums": "Drums",
+  "role.guitar": "Guitar",
   "role.instrumental": "Instrumental",
   "role.other": "Other",
+  "role.piano": "Piano",
   "role.vocals": "Vocals",
   "separation.action": "Separate vocals",
   "separation.again": "Separate again",
@@ -456,8 +467,14 @@
   },
   "separation.model.title": "Separation model not installed",
   "separation.not_separated": "Not separated · {model} · CPU",
-  "separation.not_separated_hint": "Separate this track into four stems and an Instrumental.",
-  "separation.primary_note": "Vocals and Instrumental are primary. Drums, bass, and other stay behind Show 3 more stems.",
+  "separation.not_separated_hint": {
+    "one": "Separate this track into {count} stem and an Instrumental.",
+    "other": "Separate this track into {count} stems and an Instrumental."
+  },
+  "separation.primary_note": {
+    "one": "Vocals and Instrumental are primary. The other stem stays behind Show {count} more stem.",
+    "other": "Vocals and Instrumental are primary. The other stems stay behind Show {count} more stems."
+  },
   "separation.replace.body": "{next} will replace the Stems that {current} produced.",
   "separation.replace.confirm": "Replace stems",
   "separation.replace.no_stale": "No Render sets use the current Stems.",

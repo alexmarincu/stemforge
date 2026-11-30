@@ -1009,6 +1009,39 @@ async def test_primary_rows_are_visible_secondary_hidden_and_every_row_plays(
         assert len(user.find(marker="player").elements) == 1
 
 
+async def test_a_six_stem_separation_shows_seven_rows_in_card_order(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        source_id = harness.service.snapshot().tracks[0].source_id
+        harness.install("htdemucs_6s")
+        harness.add_separation(source_id, model="htdemucs_6s", stems=SIX_STEMS)
+        await _poll(user, workspace_page)
+
+        assert "6 stems" in _only(user, f"track-meta-{track_id}").text
+        await user.should_see(marker="output-row-vocals")
+        await user.should_see(marker="output-row-instrumental")
+        for role in ("drums", "bass", "guitar", "piano", "other"):
+            await user.should_not_see(marker=f"output-row-{role}")
+        await user.should_see("Show 5 more stems")
+        assert "Show 5 more stems" in _only(user, "separation-primary-note").text
+
+        user.find(marker="outputs-show-more").click()
+        for role in ("drums", "bass", "guitar", "piano", "other"):
+            await user.should_see(marker=f"output-row-{role}")
+
+        track = harness.service.snapshot().tracks[0]
+        (item,) = harness.service.separation_sets(track)
+        player = _only(user, "player")
+        for role in ("guitar", "piano"):
+            target = harness.service.separation_preview_target(track, item.set_key, role)
+            assert target is not None
+            assert _enabled(user, f"output-play-{role}") is True
+            user.find(marker=f"output-play-{role}").click()
+            assert player.props["src"] == target.url
+
+
 async def test_rendering_committed_stems_never_rehashes_audio(
     harness: Harness,
     monkeypatch: pytest.MonkeyPatch,
@@ -1122,7 +1155,7 @@ async def test_a_protocol_mismatch_is_inline_without_a_retry(harness: Harness) -
 # ---------------------------------------------------------------------------
 
 
-async def test_the_selector_offers_only_standard_and_fine_tuned(tmp_path: Path) -> None:
+async def test_the_selector_offers_all_three_models(tmp_path: Path) -> None:
     harness = Harness(
         root=tmp_path,
         media=FakeMedia(duration_s=DURATION_S),
@@ -1140,7 +1173,7 @@ async def test_the_selector_offers_only_standard_and_fine_tuned(tmp_path: Path) 
             await user.should_see(marker="separation-model-selector")
             assert _only(user, "separation-model-htdemucs").text == "Standard"
             assert _only(user, "separation-model-htdemucs_ft").text == "Fine-tuned"
-            await user.should_not_see(marker="separation-model-htdemucs_6s")
+            assert _only(user, "separation-model-htdemucs_6s").text == "Six stems"
             assert _only(user, "separation-model-caption").text == ("htdemucs · 4 stems · 0 MB")
     finally:
         harness.runner.stop(timeout=10)
@@ -1188,6 +1221,48 @@ async def test_selecting_fine_tuned_persists_and_redraws_the_gate_and_caption(
             assert harness.catalog.store("htdemucs_6s").is_installed() is False
             assert _enabled(user, "separation-action") is True
             assert harness.service.preferred_separation_model() == "htdemucs_ft"
+    finally:
+        harness.runner.stop(timeout=10)
+
+
+async def test_selecting_six_stems_persists_and_installs_through_the_same_gate(
+    tmp_path: Path,
+) -> None:
+    harness = Harness(
+        root=tmp_path,
+        media=FakeMedia(duration_s=DURATION_S),
+        separation=FakeSeparation(),
+        dialog=FakeDialog(),
+        transport=ScriptedTransport([MemoryResponse(PAYLOAD)]),
+        tiny_model=True,
+        install_model=True,
+    )
+    harness.runner.start()
+    try:
+        async for user, workspace_page in _open_page(harness):
+            await _import(harness, user, workspace_page)
+            await user.should_not_see(marker="separation-gate")
+
+            user.find(marker="separation-model-htdemucs_6s").click()
+            await user.should_see(marker="separation-gate")
+
+            assert harness.service.preferred_separation_model() == "htdemucs_6s"
+            assert SettingsStore(harness.paths).separation_model == "htdemucs_6s"
+            assert "htdemucs_6s · 6 stems" in _only(user, "separation-model-caption").text
+            assert "Six stems" in _only(user, "model-summary").text
+            assert "htdemucs_6s" in _only(user, "model-identity").text
+            await user.should_not_see(marker="separation-action")
+
+            harness.transport.outcomes = [MemoryResponse(SIX_STEMS_PAYLOAD)]
+            user.find(marker="model-download").click()
+            await _finish_jobs(harness, user, workspace_page, expected_jobs=1)
+            await _poll(user, workspace_page)
+
+            await user.should_not_see(marker="separation-gate")
+            assert harness.catalog.store("htdemucs_6s").is_installed() is True
+            assert harness.catalog.store("htdemucs").is_installed() is True
+            assert harness.catalog.store("htdemucs_ft").is_installed() is False
+            assert _enabled(user, "separation-action") is True
     finally:
         harness.runner.stop(timeout=10)
 

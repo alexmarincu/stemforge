@@ -52,6 +52,8 @@ definition, the definition wins and this table changes.
 | Instrumental | **Instrumental** |
 | Drums | **Tobe** |
 | Bass | **Bas** |
+| Guitar | **Chitară** |
+| Piano | **Pian** |
 | Other | **Altele** |
 
 ## Interface vocabulary

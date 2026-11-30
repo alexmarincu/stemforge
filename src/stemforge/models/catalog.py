@@ -21,9 +21,9 @@ __all__ = [
     "ModelCatalog",
 ]
 
-# Six stems joins the selector only after its Outputs, Export, and Render
-# surfaces cover six roles; the catalog still lists it everywhere else.
-SELECTABLE_MODEL_NAMES: Final = ("htdemucs", "htdemucs_ft")
+# The selector lists every pinned model. Consumers read each artifact's own
+# Stem set, so adding a model is a pin and a loader, not a new role branch.
+SELECTABLE_MODEL_NAMES: Final = ("htdemucs", "htdemucs_ft", "htdemucs_6s")
 SLOW_MODEL_NAMES: Final = frozenset({"htdemucs_ft"})
 
 

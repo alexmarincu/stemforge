@@ -49,6 +49,8 @@ ROLE_LABELS: Final[Mapping[str, str]] = {
     "vocals": "Vocals",
     "drums": "Drums",
     "bass": "Bass",
+    "guitar": "Guitar",
+    "piano": "Piano",
     "other": "Other",
     "instrumental": "Instrumental",
 }

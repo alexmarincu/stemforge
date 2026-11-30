@@ -169,3 +169,64 @@ def test_a_separation_member_answers_only_its_current_set(tmp_path: Path) -> Non
     assert service.preview_available(track.track_id, f"{set_key}:drums") is False
     assert service.preview_available(track.track_id, "sep-other:vocals") is False
     assert service.preview_available(track.track_id, "not-a-known-key") is False
+
+
+def test_a_six_stem_separation_member_answers_guitar_and_piano(tmp_path: Path) -> None:
+    service, track, store = _service(tmp_path)
+    staging = store.stage("job-stems-six")
+    files = []
+    for role in ("guitar", "piano"):
+        data = f"{role}-preview".encode()
+        (staging / f"{role}_preview.mp3").write_bytes(data)
+        files.append(_entry(f"{role}_preview.mp3", f"{role}_preview", data))
+    artifact = store.commit_separation(
+        staging,
+        SOURCE_ID,
+        {
+            "schema_version": 1,
+            "kind": "separation",
+            "source_id": SOURCE_ID,
+            "stems": ["vocals", "drums", "bass", "other", "guitar", "piano"],
+            "files": files,
+        },
+    )
+    set_key = separation_key(artifact)
+
+    assert service.preview_available(track.track_id, f"{set_key}:guitar") is True
+    assert service.preview_available(track.track_id, f"{set_key}:piano") is True
+    assert service.preview_available(track.track_id, f"{set_key}:drums") is False
+    assert service.preview_available(track.track_id, f"{set_key}:banjo") is False
+
+
+def test_a_six_stem_render_member_answers_guitar_and_piano(tmp_path: Path) -> None:
+    service, track, store = _service(tmp_path)
+    staging = store.stage("job-render-six")
+    guitar = b"guitar-preview"
+    (staging / "guitar_preview.mp3").write_bytes(guitar)
+    render_key = "render-stems-six"
+    store.commit_render(
+        staging,
+        render_key,
+        {
+            "schema_version": 1,
+            "kind": "render",
+            "render_key": render_key,
+            "source_id": SOURCE_ID,
+            "scope": "stems",
+            "semitones": 3,
+            "created_at": datetime.now(UTC).isoformat(),
+            "inputs": [
+                {
+                    "role": role,
+                    "artifact": f"stems/{role}.wav",
+                    "sha256": "0" * 64,
+                }
+                for role in ("vocals", "drums", "bass", "other", "guitar", "piano")
+            ],
+            "files": [_entry("guitar_preview.mp3", "guitar_preview", guitar)],
+        },
+    )
+
+    assert service.preview_available(track.track_id, f"render:{render_key}:guitar") is True
+    assert service.preview_available(track.track_id, f"render:{render_key}:piano") is False
+    assert service.preview_available(track.track_id, f"render:{render_key}:banjo") is False

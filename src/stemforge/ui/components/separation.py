@@ -136,11 +136,19 @@ class SeparationCard:
                         model=formatting.separation_model_label(selected),
                     )
                 ).classes("sf-separation-status").mark("separation-status")
-                ui.label(i18n.t("separation.not_separated_hint")).classes("sf-fineprint")
+                ui.label(
+                    i18n.t("separation.not_separated_hint", count=selected.stem_count)
+                ).classes("sf-fineprint")
                 self._primary(track, busy, again=False)
             self._error(track, busy)
             if not gate_visible and has_stems:
-                ui.label(i18n.t("separation.primary_note")).classes("sf-fineprint")
+                sets = self._service.separation_sets(track)
+                secondary = (
+                    len(sets[-1].stem_roles) - 1 if sets else max(0, selected.stem_count - 1)
+                )
+                ui.label(i18n.t("separation.primary_note", count=secondary)).classes(
+                    "sf-fineprint"
+                ).mark("separation-primary-note")
 
     def _done_copy(
         self,

@@ -42,7 +42,7 @@ from stemforge.application import (
 )
 from stemforge.domain.display import LabelRef, role_label_key
 from stemforge.domain.models import JobKind, OriginKind, RenderScope, Track
-from stemforge.domain.roles import INSTRUMENTAL_ROLE, PRESENTATION_OUTPUT_ROLES, STEM_ROLES
+from stemforge.domain.roles import ALL_STEM_ROLES, INSTRUMENTAL_ROLE
 from stemforge.errors import StemForgeError
 from stemforge.integration.dialogs import (
     AudioFileDialog,
@@ -1058,7 +1058,7 @@ class WorkspacePage:
             badges.append(i18n.t("page.badge_primary"))
         if row.role == INSTRUMENTAL_ROLE:
             badges.append(i18n.t("page.badge_sum"))
-        if row.role in STEM_ROLES and not row.primary:
+        if row.role in ALL_STEM_ROLES and not row.primary:
             badges.append(i18n.t("page.badge_stem"))
         if shift is not None:
             badges.append(shift)
@@ -1226,10 +1226,10 @@ class WorkspacePage:
                 if row.key not in ("original", "master") and not expanded and not row.primary:
                     continue
                 self._output_row(track, row, view.active)
-            has_secondary = any(
-                row.role in PRESENTATION_OUTPUT_ROLES and not row.primary for row in rows
+            secondary_count = sum(
+                1 for row in rows if row.key not in ("original", "master") and not row.primary
             )
-            if has_secondary:
+            if secondary_count:
                 if expanded:
                     (
                         ui.button(
@@ -1244,7 +1244,7 @@ class WorkspacePage:
                 else:
                     (
                         ui.button(
-                            i18n.t("page.outputs_show_more"),
+                            i18n.t("page.outputs_show_more", count=secondary_count),
                             icon="expand_more",
                             on_click=lambda _=None: self._toggle_stems(track),
                             color=None,
@@ -2819,17 +2819,19 @@ class WorkspacePage:
             return i18n.t("page.track_status_failed"), "is-bad"
         latest = self._latest_render(track)
         latest_label = formatting.label_text(latest.label) if latest is not None else ""
-        if self.service.has_separation(track):
+        sets = self.service.separation_sets(track)
+        if sets:
+            stems = i18n.t("page.stems_count", count=len(sets[-1].stem_roles))
             if latest is not None:
                 return (
                     i18n.t(
                         "page.track_status_stems_rendered",
-                        stems=i18n.t("page.stems_count"),
+                        stems=stems,
                         label=latest_label,
                     ),
                     "is-ok",
                 )
-            return i18n.t("page.stems_count"), "is-ok"
+            return stems, "is-ok"
         if latest is not None:
             return i18n.t("page.rendered_label", label=latest_label), ""
         return i18n.t("page.track_status_no_stems"), ""
@@ -2853,6 +2855,7 @@ class WorkspacePage:
     def _signal_path(self, track: Track, view: TrackOutputView) -> None:
         has_stems = view.has_separation
         latest = view.latest
+        stem_count = max(0, len(view.versions[0].outputs) - 2)
         with ui.element("div").classes("sf-sigpath").mark("signal-path"):
             with ui.element("span").classes("sf-chip is-done"):
                 ui.icon("check", size="xs")
@@ -2873,7 +2876,11 @@ class WorkspacePage:
                 else:
                     ui.element("span").classes("sf-dot")
                 ui.label(i18n.t("page.signal_separation")).classes("sf-chip-label")
-                ui.label(i18n.t("page.stems_count") if has_stems else i18n.t("page.signal_not_run"))
+                ui.label(
+                    i18n.t("page.stems_count", count=stem_count)
+                    if has_stems
+                    else i18n.t("page.signal_not_run")
+                )
             ui.icon("chevron_right", size="xs")
             with (
                 ui.element("span")

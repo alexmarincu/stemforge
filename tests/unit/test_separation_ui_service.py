@@ -232,6 +232,29 @@ def test_each_stem_and_the_instrumental_have_their_own_preview_target(tmp_path: 
 
 
 @pytest.mark.unit
+def test_a_six_stem_separation_previews_every_stem_and_the_instrumental(tmp_path: Path) -> None:
+    service, store = _service(tmp_path)
+    _commit_source(store)
+    _commit_separation(
+        store,
+        stems=("vocals", "drums", "bass", "other", "guitar", "piano"),
+    )
+    track = _track()
+    (item,) = service.separation_sets(track)
+
+    guitar = service.separation_preview_target(track, item.set_key, "guitar")
+    piano = service.separation_preview_target(track, item.set_key, "piano")
+
+    assert guitar is not None
+    assert guitar.url == f"/media/sources/{SOURCE_ID}/stems/guitar_preview.mp3"
+    assert guitar.label.key == "role.guitar"
+    assert piano is not None
+    assert piano.url.endswith("/stems/piano_preview.mp3")
+    assert piano.label.key == "role.piano"
+    assert service.separation_preview_target(track, item.set_key, "banjo") is None
+
+
+@pytest.mark.unit
 def test_re_separation_replaces_the_set_and_its_key(tmp_path: Path) -> None:
     service, store = _service(tmp_path)
     _commit_source(store)
@@ -289,6 +312,43 @@ def test_export_targets_cover_vocals_instrumental_and_the_three_secondary_stems(
     assert all(target.source_id == SOURCE_ID for target in targets)
     assert len({target.key for target in targets}) == 5
     assert item.set_key  # set enumeration and export enumeration agree on the source
+
+
+@pytest.mark.unit
+def test_export_targets_cover_guitar_and_piano_for_a_six_stem_separation(
+    tmp_path: Path,
+) -> None:
+    workspace = Workspace()
+    service, store = _service(tmp_path, workspace=workspace)
+    _commit_source(store)
+    _commit_separation(
+        store,
+        stems=("vocals", "drums", "bass", "other", "guitar", "piano"),
+    )
+    track = _track()
+    workspace.add_track(track)
+
+    targets = [target for target in service.export_targets(track) if target.scope == "separation"]
+
+    assert {target.role for target in targets} == {
+        "vocals",
+        "instrumental",
+        "drums",
+        "bass",
+        "guitar",
+        "piano",
+        "other",
+    }
+    assert {target.role: i18n.t(target.label.key) for target in targets} == {
+        "vocals": "Vocals",
+        "instrumental": "Instrumental",
+        "drums": "Drums",
+        "bass": "Bass",
+        "guitar": "Guitar",
+        "piano": "Piano",
+        "other": "Other",
+    }
+    assert len({target.key for target in targets}) == 7
 
 
 # ---------------------------------------------------------------------------

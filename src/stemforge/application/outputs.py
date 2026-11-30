@@ -19,7 +19,7 @@ from stemforge.domain.display import (
     role_label_key,
 )
 from stemforge.domain.models import RenderScope, Track
-from stemforge.domain.roles import PRESENTATION_OUTPUT_ROLES, PRIMARY_OUTPUT_ROLES
+from stemforge.domain.roles import PRIMARY_OUTPUT_ROLES, presentation_roles
 from stemforge.pipeline.export_job import export_targets
 
 ORIGINAL_VERSION_KEY = "original"
@@ -89,7 +89,7 @@ def _original_version(
     ]
     if separation is not None:
         set_key = separation_key(separation)
-        for role in PRESENTATION_OUTPUT_ROLES:
+        for role in presentation_roles(separation.stem_roles):
             rows.append(
                 OutputRowView(
                     key=role,
@@ -154,7 +154,7 @@ def _render_version(
                 primary=role in PRIMARY_OUTPUT_ROLES,
                 label_key=role_label_key(role),
             )
-            for role in PRESENTATION_OUTPUT_ROLES
+            for role in presentation_roles(view.artifact.stem_roles)
         )
     return OutputVersion(
         key=view.artifact.render_key,

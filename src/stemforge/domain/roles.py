@@ -9,6 +9,7 @@ test keeps the two tuples identical.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Final
 
 __all__ = [
@@ -23,6 +24,8 @@ __all__ = [
     "PRESENTATION_OUTPUT_ROLES",
     "PRIMARY_OUTPUT_ROLES",
     "STEM_ROLES",
+    "non_vocal_roles",
+    "presentation_roles",
 ]
 
 STEM_ROLES: Final[tuple[str, ...]] = ("vocals", "drums", "bass", "other")
@@ -53,3 +56,26 @@ PRESENTATION_OUTPUT_ROLES: Final[tuple[str, ...]] = (
 # The two outputs the card badges as primary and shows first when collapsed.
 # Primary is a grouping from the glossary, not a prefix of the display order.
 PRIMARY_OUTPUT_ROLES: Final[tuple[str, ...]] = ("vocals", INSTRUMENTAL_ROLE)
+
+
+def presentation_roles(stems: Iterable[str]) -> tuple[str, ...]:
+    """The Outputs card order for one model's Stem set.
+
+    The Instrumental follows Vocals and Other stays last, so the four-Stem order
+    reads ``(vocals, instrumental, drums, bass, other)``. Guitar and Piano join
+    only when the committed set carries them.
+    """
+    present = set(stems)
+    roles = ["vocals", INSTRUMENTAL_ROLE, "drums", "bass"]
+    if "guitar" in present:
+        roles.append("guitar")
+    if "piano" in present:
+        roles.append("piano")
+    roles.append("other")
+    return tuple(roles)
+
+
+def non_vocal_roles(stems: Iterable[str]) -> tuple[str, ...]:
+    """The Stems an Instrumental sums, in a stable order for the model's set."""
+    present = set(stems)
+    return tuple(role for role in ("drums", "bass", "guitar", "piano", "other") if role in present)

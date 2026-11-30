@@ -69,6 +69,7 @@ from typing import Final, Protocol, cast
 from uuid import uuid4
 
 from stemforge import errors
+from stemforge.domain.roles import ALL_STEM_ROLES, STEM_ROLES
 from stemforge.errors import StemForgeError
 from stemforge.platform.paths import AppPaths
 from stemforge.platform.storage import DEFAULT_CACHE_CAP_BYTES
@@ -154,7 +155,7 @@ def estimate_separation_bytes(duration_s: float, *, outputs: int = 5) -> int:
 
 
 def estimate_render_bytes(duration_s: float, *, outputs: int = 1) -> int:
-    """One original or five stem outputs, each a WAV plus preview."""
+    """The master or every committed Stem, each a WAV plus preview."""
     minutes = _minutes(duration_s)
     if outputs < 1:
         raise ValueError("outputs must be positive")
@@ -318,6 +319,25 @@ class SeparationArtifact:
         return None
 
     @property
+    def stem_roles(self) -> tuple[str, ...]:
+        """The Stem roles the committed model produced, in manifest order.
+
+        ``stems`` is the manifest's record of the model's own Stem set. A
+        manifest without one falls back to the standard four. Instrumental is
+        an output, not a Stem, so it is never part of this tuple.
+        """
+        recorded = self.manifest.get("stems")
+        if isinstance(recorded, list):
+            roles = tuple(
+                role
+                for role in dict.fromkeys(recorded)
+                if isinstance(role, str) and role in ALL_STEM_ROLES
+            )
+            if roles:
+                return roles
+        return STEM_ROLES
+
+    @property
     def stems(self) -> Mapping[str, Path]:
         """Every file whose role names a stem, keyed by role."""
         return MappingProxyType(
@@ -347,6 +367,28 @@ class RenderArtifact:
             if entry.role == role:
                 return self.directory / entry.path
         return None
+
+    @property
+    def stem_roles(self) -> tuple[str, ...]:
+        """The Stem roles this Render recorded as its inputs, in input order.
+
+        A stale six-Stem set still describes the six roles it was rendered
+        from, not the current Separation's set. A manifest without recorded
+        inputs falls back to the standard four.
+        """
+        raw = self.manifest.get("inputs")
+        if isinstance(raw, list):
+            recorded: list[str] = []
+            for entry in raw:
+                if not isinstance(entry, Mapping):
+                    continue
+                role = entry.get("role")
+                if isinstance(role, str) and role in ALL_STEM_ROLES:
+                    recorded.append(role)
+            roles = tuple(dict.fromkeys(recorded))
+            if roles:
+                return roles
+        return STEM_ROLES
 
 
 # ---------------------------------------------------------------------------

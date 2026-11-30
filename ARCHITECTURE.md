@@ -271,7 +271,7 @@ receives explicit dependencies and never holds the facade.
 | Add a Job kind | `domain/models.py` (`JobKind`), a new or extended `pipeline/` function, the owning `application/collaborators/` module, a stage/detail code in `domain/progress.py` plus English copy, and `ui/page.py` if it needs a new failure surface. | A Job must return a mapping of string result keys or `None`; its `identity` must be stable while active; it must honour `ctx.cancel` at every checkpoint before the manifest write. |
 | Add an engine adapter | A protocol and implementation under `engines/`, a field in `application.ServiceEngines`, wiring in `__main__._run_ui`, and a fake in tests. | The adapter must not import `jobs` or `pipeline`; take `CancelToken` from `domain.cancellation`; raise `StemForgeError` with an existing code; leave partials cleaned up. |
 | Add an export format | `engines/media.py` (`ExportFormat`, codec/format maps, suffix), `pipeline/export_names.py`, `integration/dialogs.py` filters, and the Export card copy. | Export applies the set's recorded gain once, writes through a destination `.partial`, verifies tags before promotion, and never overwrites the source or an existing file. |
-| Add or reorder an Output | `domain/roles.py` (`PRESENTATION_OUTPUT_ROLES`), `application/outputs.py`, `application/views.py`, and the card's copy. | The card and batch Export read the same order; the page renders the joined view and never re-derives preview or export keys. |
+| Add or reorder an Output | `domain/roles.py` (`presentation_roles`, `non_vocal_roles`), `application/outputs.py`, `application/views.py`, and the card's copy. | The card and batch Export read the committed or rendered artifact's own Stem roles through `presentation_roles`; the page renders the joined view and never re-derives preview or export keys. |
 | Add a UI card | `ui/components/<name>.py`, composition in `ui/page.py`, matching copy keys in `i18n/catalogs/en.json` and `ro.json`, formatting in `ui/formatting.py`, and calls on `WorkspaceService`. | The UI may import only `application`, `integration`, `domain`, `errors`, and `i18n`; it must render from snapshots and never mutate a store directly. |
 | Change the cache policy | `platform/storage.py` (`DEFAULT_CACHE_CAP_BYTES`), `artifacts.py` (`plan_evictions`, `enforce_cap`, `sweep_stale`), `settings.py` (`cache_cap_bytes`), and Settings copy. | Eviction is whole-set, oldest-first, and never touches a live Source or its renders. Only Remove, LRU under the cap, and Clear cache delete cached audio. |
 | Add a platform check | `platform/preflight.py` (`CHECK_*`, `CheckResult`, `run_preflight`, `_exit_code_for`), `platform/binaries.py` or `resources.py` if it tests a file, `run.sh` fallback if it is non-fatal, and packaging notes. | Resource warnings never block launch; a fatal check maps to a stable exit code and a fatal message; a degraded capability is announced. |
@@ -399,12 +399,22 @@ and a surviving native file repairs the canonical and preview locally without th
 
 ### 6.4 Separation
 
-The Separation card selects Standard or Fine-tuned and persists that choice as the
-preferred model for the next Track. Six stems is listed in About and the diagnostics
-report but is not selectable until its six-Stem outputs have every surface. The gate
-describes the selected model alone — its file count, size, Hugging Face repository, the
-shared licence notice, and the one consent record — and its download installs that model.
-A checksum failure leaves the other models verified.
+The Separation card selects Standard, Fine-tuned, or Six stems and persists that
+choice as the preferred model for the next Track. The gate describes the selected
+model alone — its file count, size, Hugging Face repository, the shared licence
+notice, and the one consent record — and its download installs that model. A
+checksum failure leaves the other models verified.
+
+A Separation's Stem set comes from its model: Standard and Fine-tuned produce the
+standard four (Vocals, Drums, Bass, Other), and Six stems adds Guitar and Piano.
+`domain/roles.py` keeps the standard four, the extended six, and their union.
+Consumers do not hold a fixed five-output tuple: the committed `SeparationArtifact`
+reads its roles from the manifest's `stems` (legacy manifests fall back to the
+standard four), and a `RenderArtifact` reads its own recorded input roles. The
+Outputs card and Batch export order the set with Vocals and Instrumental first,
+Drums, Bass, then Guitar and Piano when present, and Other last. The Instrumental
+is the float32 sum of that model's non-vocal Stems — three for Standard, five for
+Six stems.
 
 Separation crosses a process boundary. The parent pipeline verifies the selected model's
 files, plans the blocks, spawns the worker, validates exactly the outputs the pin declares,
@@ -481,11 +491,13 @@ the rest. The UI shows the stage label and, for a YouTube import, the byte detai
 ### 6.5 Pitch Render
 
 A Render is an explicit action, not an automatic consequence of Separation. It reads
-either the original Track's canonical WAV or all four committed Stems.
+either the original Track's canonical WAV or every Stem the committed Separation
+produced.
 
 - `scope=original` shifts the canonical master into one output.
-- `scope=stems` shifts each of vocals, drums, bass, and other, then sums drums + bass +
-  other in float32 to produce a shifted Instrumental.
+- `scope=stems` shifts each committed Stem, then sums that set's non-vocal Stems in
+  float32 to produce a shifted Instrumental: three for a four-Stem Separation, five
+  for Six stems.
 - Semitones are integers in `-12..+12`, excluding zero. Rubber Band runs as
   `rubberband -3 -F -p <n> --ignore-clipping`, which selects R3, preserves formants, and
   keeps the relative level of the Stems. The engine validates the output before renaming
@@ -533,9 +545,11 @@ never the Original — in one format and to one existing folder. It is **one `EX
 Job**, not N Export Jobs (ADR 0016), so the Job bar shows aggregate progress, Cancel stops
 the whole batch, and the runner records one identity and one history entry.
 
-1. `WorkspaceService.export_batch_targets` plans the active version in card order: Vocals,
-   Instrumental, Drums, Bass, Other. A two-output Separation exports two files; a stems
-   Render exports five; the master and other versions are never mixed in.
+1. `WorkspaceService.export_batch_targets` plans the active version in card order:
+   Vocals, Instrumental, Drums, Bass, Guitar and Piano when the set has them, Other.
+   A two-output Separation exports two files; a four-Stem set exports five; a
+   Six stems set exports seven; a stems Render exports every member its manifest
+   recorded. The master and other versions are never mixed in.
 2. `NativeFolderDialog` returns a trusted absolute existing directory. The sheet shows it
    with a "Choose folder…" action and remembers it as the preferred export directory; the
    Job still never creates a directory.

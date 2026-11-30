@@ -106,10 +106,15 @@ def _commit_source(
     return SOURCE_ID
 
 
-def _commit_separation(store: ArtifactStore, *, gain_db: float = -2.0) -> None:
+def _commit_separation(
+    store: ArtifactStore,
+    *,
+    gain_db: float = -2.0,
+    stems: tuple[str, ...] = ("vocals", "drums", "bass", "other"),
+) -> None:
     staging = store.stage("separation-job")
     files = []
-    for role in ("vocals", "drums", "bass", "other", "instrumental"):
+    for role in (*stems, "instrumental"):
         path = staging / f"{role}.wav"
         path.write_bytes(f"fake {role}".encode())
         files.append(_entry(path, role))
@@ -122,6 +127,7 @@ def _commit_separation(store: ArtifactStore, *, gain_db: float = -2.0) -> None:
             "source_id": SOURCE_ID,
             "created_at": datetime(2026, 11, 16, 9, 5, tzinfo=UTC).isoformat(),
             "gain_db": gain_db,
+            "stems": list(stems),
             "files": files,
         },
     )
@@ -836,6 +842,28 @@ def test_export_batch_targets_uses_the_active_version_in_card_order(tmp_path: Pa
         "render:render-stems:drums",
         "render:render-stems:bass",
         "render:render-stems:other",
+    ]
+
+
+def test_export_batch_targets_cover_a_six_stem_separation_in_card_order(tmp_path: Path) -> None:
+    service, store, _, workspace = _service(tmp_path)
+    _commit_source(store)
+    _commit_separation(
+        store,
+        stems=("vocals", "drums", "bass", "other", "guitar", "piano"),
+    )
+    track = _add_track(store, workspace)
+
+    original = service.export_batch_targets(track, "original")
+
+    assert [target.key for target in original] == [
+        "stem:vocals",
+        "instrumental",
+        "stem:drums",
+        "stem:bass",
+        "stem:guitar",
+        "stem:piano",
+        "stem:other",
     ]
 
 
