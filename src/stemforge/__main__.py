@@ -51,6 +51,12 @@ def _build_parser() -> argparse.ArgumentParser:
         help="run a one-second separation through the worker, then exit",
     )
     parser.add_argument(
+        "--model",
+        default="htdemucs",
+        metavar="NAME",
+        help="Separation model for --smoke-separation (default: htdemucs)",
+    )
+    parser.add_argument(
         "--smoke-pipeline",
         action="store_true",
         help="decode, pitch-shift, and export a synthetic tone, then exit",
@@ -89,8 +95,11 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--install-model",
-        action="store_true",
-        help="download and verify the pinned htdemucs model, then exit",
+        nargs="?",
+        const="htdemucs",
+        default=None,
+        metavar="NAME",
+        help="download and verify a pinned model, then exit (default: htdemucs)",
     )
     parser.add_argument(
         "--accept-model-licence",
@@ -121,7 +130,7 @@ def _headless_mode(args: argparse.Namespace) -> bool:
     """Whether this invocation must keep all CLI output in English."""
     return bool(
         args.import_path is not None
-        or args.install_model
+        or args.install_model is not None
         or args.diagnostics
         or args.self_test
         or args.smoke_test
@@ -186,7 +195,7 @@ def _configuration_failure(args: argparse.Namespace, error: OSError) -> int:
 
         print(f"error {errors.PREFLIGHT_STORAGE_UNWRITABLE}: {_one_line(str(error))}")
         return 1
-    if args.install_model:
+    if args.install_model is not None:
         from stemforge import errors
 
         print(f"error {errors.PREFLIGHT_STORAGE_UNWRITABLE}: {_one_line(str(error))}")
@@ -503,18 +512,23 @@ def _print_model_notice(service: WorkspaceService) -> None:
 
 
 def _run_install_model(args: argparse.Namespace, paths: AppPaths) -> int:
-    """Download and verify the pinned model, honouring the consent gate."""
+    """Download and verify a named pinned model, honouring the consent gate."""
     from stemforge import errors
     from stemforge.application import WorkspaceService
     from stemforge.errors import StemForgeError
     from stemforge.jobs import JobState
     from stemforge.logging_setup import configure_logging
+    from stemforge.models import ModelStore, load_spec
     from stemforge.settings import SettingsStore
 
     settings = SettingsStore(paths)
     configure_logging(paths)
-    service = WorkspaceService(settings, paths=paths)
-    spec = service.model_spec()
+    try:
+        spec = load_spec(args.install_model)
+    except StemForgeError as error:
+        print(f"error {error.code}: {_one_line(error.detail)}")
+        return 1
+    service = WorkspaceService(settings, paths=paths, models=ModelStore(paths, spec=spec))
 
     accepted = bool(args.accept_model_licence)
     status = service.models.verify()
@@ -552,10 +566,19 @@ def _run_install_model(args: argparse.Namespace, paths: AppPaths) -> int:
 
     if snapshot.state is JobState.SUCCEEDED:
         verb = "installed" if not status.verified else "verified"
-        print(
-            f"{verb} {spec.name} revision={spec.revision[:8]} "
-            f"sha256={spec.sha256} bytes={spec.size_bytes}"
-        )
+        if len(spec.files) == 1:
+            file = spec.primary_file
+            print(
+                f"{verb} {spec.name} revision={spec.revision[:8]} "
+                f"sha256={file.sha256} bytes={file.size_bytes}"
+            )
+        else:
+            print(
+                f"{verb} {spec.name} revision={spec.revision[:8]} "
+                f"files={len(spec.files)} bytes={spec.total_size_bytes}"
+            )
+            for file in spec.files:
+                print(f"file {file.filename} sha256={file.sha256} bytes={file.size_bytes}")
         return 0
     if snapshot.state is JobState.CANCELLED:
         print(f"cancelled {snapshot.kind.value} job {snapshot.job_id}")
@@ -681,7 +704,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.import_path is not None:
         return _run_import(args.import_path, paths)
-    if args.install_model:
+    if args.install_model is not None:
         return _run_install_model(args, paths)
     if args.diagnostics or (
         args.report is not None
@@ -695,13 +718,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     ):
         return _run_diagnostics(paths, args)
 
-    if args.self_test or args.smoke_test or args.smoke_separation or args.smoke_pipeline:
+    if args.smoke_separation:
+        from stemforge import smoke
+
+        return smoke.smoke_separation(report=args.report, model=args.model)
+
+    if args.self_test or args.smoke_test or args.smoke_pipeline:
         from stemforge import smoke
 
         commands = (
             (args.self_test, smoke.self_test),
             (args.smoke_test, smoke.smoke_test),
-            (args.smoke_separation, smoke.smoke_separation),
             (args.smoke_pipeline, smoke.smoke_pipeline),
         )
         for enabled, command in commands:

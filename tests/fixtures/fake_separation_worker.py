@@ -20,16 +20,23 @@ from pathlib import Path
 SAMPLE_RATE = 44_100
 CHANNELS = 2
 STEMS = ("vocals", "drums", "bass", "other")
-NON_VOCAL = ("drums", "bass", "other")
+SIX = (*STEMS, "guitar", "piano")
 OUTPUTS = (*STEMS, "instrumental")
-FREQUENCIES = {"vocals": 440.0, "drums": 330.0, "bass": 110.0, "other": 220.0}
+FREQUENCIES = {
+    "vocals": 440.0,
+    "drums": 330.0,
+    "bass": 110.0,
+    "other": 220.0,
+    "guitar": 550.0,
+    "piano": 660.0,
+}
 
 
 def emit(payload: dict[str, object]) -> None:
     print(json.dumps({"v": 1, **payload}, sort_keys=True), flush=True)
 
 
-def hello() -> None:
+def hello(stems: tuple[str, ...] = STEMS) -> None:
     emit(
         {
             "event": "hello",
@@ -40,6 +47,7 @@ def hello() -> None:
             "device": "cpu",
             "sample_rate": SAMPLE_RATE,
             "threads": 2,
+            "stems": list(stems),
         }
     )
 
@@ -87,8 +95,8 @@ def progress(fraction: float, *, frames: int) -> None:
     )
 
 
-def emit_outputs(paths: dict[str, Path]) -> None:
-    for role in OUTPUTS:
+def emit_outputs(paths: dict[str, Path], outputs: tuple[str, ...]) -> None:
+    for role in outputs:
         emit(
             {
                 "event": "output",
@@ -114,7 +122,10 @@ def main() -> int:
         args.marker.write_text("spawned\n", encoding="utf-8")
     args.out.mkdir(parents=True, exist_ok=True)
     frames = max(1, round(args.expected_duration * SAMPLE_RATE))
-    hello()
+    stems = SIX if args.mode == "six" else STEMS
+    outputs = (*stems, "instrumental")
+    non_vocal = tuple(role for role in stems if role != "vocals")
+    hello(stems)
     emit({"event": "stage", "stage": "model_load", "state": "start"})
     emit({"event": "stage", "stage": "model_load", "state": "end", "seconds": 0.01})
     emit({"event": "stage", "stage": "separate", "state": "start"})
@@ -130,26 +141,26 @@ def main() -> int:
         time.sleep(30)
         return 0
 
-    stems: dict[str, list[float]] = {
-        role: samples_for(FREQUENCIES[role], frames=frames) for role in STEMS
+    samples: dict[str, list[float]] = {
+        role: samples_for(FREQUENCIES[role], frames=frames) for role in stems
     }
     paths: dict[str, Path] = {}
-    for role in STEMS:
+    for role in stems:
         target = args.out / f"{role}.wav"
         if args.mode == "bad-output" and role == "drums":
-            write_samples(target, stems[role], frames=frames, channels=1)
+            write_samples(target, samples[role], frames=frames, channels=1)
         else:
-            write_samples(target, stems[role], frames=frames)
+            write_samples(target, samples[role], frames=frames)
         paths[role] = target
     instrumental = [
-        sum(values) for values in zip(stems["drums"], stems["bass"], stems["other"], strict=True)
+        sum(values) for values in zip(*(samples[role] for role in non_vocal), strict=True)
     ]
     paths["instrumental"] = args.out / "instrumental.wav"
     write_samples(paths["instrumental"], instrumental, frames=frames)
-    emit_outputs(paths)
+    emit_outputs(paths, outputs)
     progress(1.0, frames=frames)
     emit({"event": "stage", "stage": "separate", "state": "end", "seconds": 0.1})
-    emit({"event": "done", "elapsed_seconds": 0.2, "outputs": list(OUTPUTS)})
+    emit({"event": "done", "elapsed_seconds": 0.2, "outputs": list(outputs)})
     return 0
 
 

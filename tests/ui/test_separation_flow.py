@@ -26,11 +26,11 @@ from stemforge import errors
 from stemforge.application import ServiceEngines, WorkspaceService
 from stemforge.artifacts import ArtifactStore
 from stemforge.domain.cancellation import CancelToken
-from stemforge.engines.separation import SeparationOutputs
+from stemforge.engines.separation import SeparationOutputs, WeightFile
 from stemforge.errors import StemForgeError
 from stemforge.integration.dialogs import normalize_selected_paths
 from stemforge.jobs.runner import JobRunner
-from stemforge.models import ModelSpec, ModelStore
+from stemforge.models import ModelSpec, ModelStore, ModelWeightFile
 from stemforge.platform.paths import AppPaths
 from stemforge.settings import SettingsStore
 from stemforge.ui import page
@@ -47,11 +47,16 @@ def _tiny_spec() -> ModelSpec:
         name="htdemucs",
         repo_id="example/HTDemucs",
         revision="test-revision",
-        filename="test-weights.safetensors",
-        size_bytes=len(PAYLOAD),
-        sha256=PAYLOAD_SHA256,
-        download_url="https://example.invalid/models/test-weights.safetensors",
-        source_url="https://example.invalid/models/test-weights.safetensors",
+        stems=("vocals", "drums", "bass", "other"),
+        files=(
+            ModelWeightFile(
+                filename="test-weights.safetensors",
+                size_bytes=len(PAYLOAD),
+                sha256=PAYLOAD_SHA256,
+                download_url="https://example.invalid/models/test-weights.safetensors",
+                source_url="https://example.invalid/models/test-weights.safetensors",
+            ),
+        ),
         licence="test licence",
         licence_notice="test notice",
         licence_notice_version=1,
@@ -85,6 +90,7 @@ class FakeSeparation:
         self.started = threading.Event()
         self.calls: list[dict[str, object]] = []
         self.model_path: Path | None = None
+        self.model_name = "htdemucs"
         self.expected_duration_s: float | None = None
         self.threads: int | None = None
         self.model_revision = ""
@@ -100,28 +106,35 @@ class FakeSeparation:
         canonical: Path,
         out_dir: Path,
         *,
-        model_path: Path,
+        model_files: Sequence[object],
+        expected_stems: Sequence[str] | None = None,
         expected_duration_s: float,
         progress: Callable[[float, str, str], None],
         cancel: CancelToken,
         log: logging.Logger,
         threads: int | None = None,
+        model_name: str = "htdemucs",
         model_revision: str = "",
         env: Mapping[str, str] | None = None,
         timeout_s: float | None = None,
         on_spawn: Callable[[int], None] | None = None,
     ) -> SeparationOutputs:
         del on_spawn
-        if not Path(model_path).is_file():
-            raise StemForgeError(
-                errors.SEPARATION_MODEL_MISSING,
-                "the separation weights are missing",
-                detail=f"reason=absent path={model_path}",
-                context={"path": str(model_path)},
-            )
-        self.model_path = Path(model_path)
+        weights = tuple(model_files)
+        for weight in weights:
+            path = Path(getattr(weight, "path", weight))
+            if not path.is_file():
+                raise StemForgeError(
+                    errors.SEPARATION_MODEL_MISSING,
+                    "the separation weights are missing",
+                    detail=f"reason=absent path={path}",
+                    context={"path": str(path)},
+                )
+        model_path = Path(getattr(weights[0], "path", weights[0]))
+        self.model_path = model_path
         self.expected_duration_s = expected_duration_s
         self.threads = threads
+        self.model_name = model_name
         self.model_revision = model_revision
         self.env = None if env is None else dict(env)
         self.timeout_s = timeout_s
@@ -130,6 +143,8 @@ class FakeSeparation:
                 "canonical": Path(canonical),
                 "out_dir": Path(out_dir),
                 "model_path": self.model_path,
+                "model_files": weights,
+                "expected_stems": expected_stems,
                 "expected_duration_s": expected_duration_s,
                 "threads": threads,
                 "model_revision": model_revision,
@@ -141,8 +156,9 @@ class FakeSeparation:
         emit = progress
         self.started.set()
         emit(0.1, "Separate", "starting")
+        roles = (*expected_stems, "instrumental") if expected_stems is not None else self.roles
         partials: dict[str, Path] = {}
-        for index, role in enumerate(self.roles):
+        for index, role in enumerate(roles):
             partial = out_dir / f"{role}.partial.wav"
             partial.write_bytes(f"stem-{role}-{expected_duration_s}".encode())
             partials[role] = partial
@@ -433,7 +449,7 @@ def test_the_fake_separation_rejects_a_missing_model_path(tmp_path: Path) -> Non
         FakeSeparation().separate(
             tmp_path / "canonical.wav",
             out_dir,
-            model_path=tmp_path / "absent.safetensors",
+            model_files=(WeightFile(path=tmp_path / "absent.safetensors"),),
             expected_duration_s=1.0,
             progress=lambda *_: None,
             cancel=CancelToken(),

@@ -1,9 +1,9 @@
 """A scripted JSONL worker for protocol tests.
 
 It is a plain Python script: no torch, no Demucs, no real audio work. Each mode
-emits a different stream or exit code so the parent's parser, progress mapping,
-error mapping, cancel, and timeout paths are exercised through a real process
-boundary.
+emits a different stream or exit code so the parent's parser, role validation,
+progress mapping, error mapping, cancel, and timeout paths are exercised through
+a real process boundary.
 """
 
 from __future__ import annotations
@@ -19,14 +19,16 @@ from pathlib import Path
 
 SAMPLE_RATE = 44_100
 CHANNELS = 2
-OUTPUTS = ("vocals", "drums", "bass", "other", "instrumental")
+STANDARD = ("vocals", "drums", "bass", "other")
+SIX = (*STANDARD, "guitar", "piano")
+INSTRUMENTAL = "instrumental"
 
 
 def emit(payload: dict[str, object]) -> None:
     print(json.dumps({"v": 1, **payload}, sort_keys=True), flush=True)
 
 
-def hello() -> None:
+def hello(stems: tuple[str, ...] = STANDARD) -> None:
     emit(
         {
             "event": "hello",
@@ -37,6 +39,7 @@ def hello() -> None:
             "device": "cpu",
             "sample_rate": SAMPLE_RATE,
             "threads": 2,
+            "stems": list(stems),
         }
     )
 
@@ -59,10 +62,10 @@ def write_wav(path: Path, *, frames: int = 4410, sample_rate: int = SAMPLE_RATE)
     path.write_bytes(header + data)
 
 
-def write_outputs(out: Path, *, extra_frames: int = 0) -> dict[str, Path]:
+def write_outputs(out: Path, roles: tuple[str, ...], *, extra_frames: int = 0) -> dict[str, Path]:
     out.mkdir(parents=True, exist_ok=True)
     paths: dict[str, Path] = {}
-    for role in OUTPUTS:
+    for role in (*roles, INSTRUMENTAL):
         target = out / f"{role}.wav"
         write_wav(target, frames=4410 + extra_frames)
         paths[role] = target
@@ -84,42 +87,80 @@ def progress(fraction: float) -> None:
     )
 
 
-def mode_ok(out: Path) -> int:
-    hello()
-    emit({"event": "stage", "stage": "model_load", "state": "start"})
-    emit({"event": "stage", "stage": "model_load", "state": "end", "seconds": 0.01})
-    emit({"event": "stage", "stage": "separate", "state": "start"})
-    progress(0.5)
-    paths = write_outputs(out)
-    for role, path in paths.items():
+def emit_outputs(paths: dict[str, Path], roles: tuple[str, ...]) -> None:
+    for role in (*roles, INSTRUMENTAL):
         emit(
             {
                 "event": "output",
                 "stem": role,
-                "path": path.name,
+                "path": paths[role].name,
                 "format": "wav",
                 "sample_rate": SAMPLE_RATE,
                 "channels": CHANNELS,
             }
         )
+
+
+def mode_ok(
+    out: Path,
+    *,
+    hello_stems: tuple[str, ...] = STANDARD,
+    written: tuple[str, ...] = STANDARD,
+    emitted: tuple[str, ...] = STANDARD,
+    done: tuple[str, ...] = STANDARD,
+) -> int:
+    hello(hello_stems)
+    emit({"event": "stage", "stage": "model_load", "state": "start"})
+    emit({"event": "stage", "stage": "model_load", "state": "end", "seconds": 0.01})
+    emit({"event": "stage", "stage": "separate", "state": "start"})
+    progress(0.5)
+    paths = write_outputs(out, written)
+    emit_outputs(paths, emitted)
     progress(1.0)
     emit({"event": "stage", "stage": "separate", "state": "end", "seconds": 0.01})
-    emit({"event": "done", "elapsed_seconds": 0.01, "outputs": list(OUTPUTS)})
+    emit(
+        {
+            "event": "done",
+            "elapsed_seconds": 0.01,
+            "outputs": [*done, INSTRUMENTAL],
+        }
+    )
     return 0
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument("--mode", default="ok")
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--input", required=True, type=Path)
-    parser.add_argument("--model-path", required=True, type=Path)
+    parser.add_argument("--model-path", required=True, action="append", type=Path)
+    parser.add_argument("--model-stem", action="append", default=[])
     args, _unknown = parser.parse_known_args()
     out = args.out
     mode = args.mode
 
     if mode == "ok":
         return mode_ok(out)
+    if mode == "six":
+        return mode_ok(out, hello_stems=SIX, written=SIX, emitted=SIX, done=SIX)
+    if mode == "hello-six":
+        return mode_ok(out, hello_stems=SIX)
+    if mode == "hello-reordered":
+        return mode_ok(out, hello_stems=("drums", "bass", "other", "vocals"))
+    if mode == "missing-role":
+        return mode_ok(
+            out,
+            written=("vocals", "drums", "bass"),
+            emitted=("vocals", "drums", "bass"),
+        )
+    if mode == "extra-role":
+        return mode_ok(
+            out,
+            written=("vocals", "drums", "bass", "other", "guitar"),
+            emitted=("vocals", "drums", "bass", "other", "guitar"),
+        )
+    if mode == "done-missing-role":
+        return mode_ok(out, done=("vocals", "drums", "bass"))
     if mode == "unknown-event":
         emit({"event": "future", "anything": True})
         return mode_ok(out)
@@ -167,8 +208,8 @@ def main() -> int:
         return 0
     if mode == "missing-output":
         hello()
-        paths = write_outputs(out)
-        for role in ("vocals", "drums", "bass", "other"):
+        paths = write_outputs(out, STANDARD)
+        for role in STANDARD:
             emit(
                 {
                     "event": "output",
@@ -179,7 +220,13 @@ def main() -> int:
                     "channels": CHANNELS,
                 }
             )
-        emit({"event": "done", "elapsed_seconds": 0.01, "outputs": list(OUTPUTS)})
+        emit(
+            {
+                "event": "done",
+                "elapsed_seconds": 0.01,
+                "outputs": [*STANDARD, INSTRUMENTAL],
+            }
+        )
         return 0
     if mode == "bad-path":
         hello()

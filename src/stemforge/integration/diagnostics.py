@@ -53,7 +53,7 @@ class JobFact:
 
 @dataclass(frozen=True, slots=True)
 class ModelFact:
-    """The htdemucs identity and verification state; never the weights."""
+    """The default model's identity and verification state; never the weights."""
 
     installed: bool
     revision: str
@@ -289,7 +289,12 @@ def _model_fact(models: ModelStore) -> ModelFact:
         spec = models.spec
     except Exception:
         return ModelFact(installed=False, revision="unknown", sha256_verified=False)
-    verified = bool(status.installed and status.sha256 is not None and status.sha256 == spec.sha256)
+    recorded = {item.filename: item.sha256 for item in status.files}
+    verified = bool(
+        status.installed
+        and len(status.files) == len(spec.files)
+        and all(recorded.get(item.filename) == item.sha256 for item in spec.files)
+    )
     return ModelFact(
         installed=status.installed,
         revision=spec.revision,

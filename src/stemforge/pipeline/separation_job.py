@@ -55,7 +55,7 @@ from stemforge.domain.progress import (
     CodedText,
     context_progress,
 )
-from stemforge.domain.roles import INSTRUMENTAL_ROLE, OUTPUT_ROLES, STEM_ROLES
+from stemforge.domain.roles import INSTRUMENTAL_ROLE, STEM_ROLES
 from stemforge.engines.media import (
     CANONICAL_CHANNELS,
     CANONICAL_CODEC,
@@ -71,10 +71,11 @@ from stemforge.engines.separation import (
     DEMUCS_VERSION,
     ProgressSink,
     SeparationEngine,
+    WeightFile,
 )
 from stemforge.errors import StemForgeError
 from stemforge.jobs.job import JobContext
-from stemforge.models import ModelStore
+from stemforge.models import ModelSpec, ModelStore, ModelWeightFile
 from stemforge.models.store import sha256_file
 from stemforge.pipeline.gain import max_peak_dbfs, presentation_gain
 from stemforge.worker_protocol import block_count
@@ -94,9 +95,8 @@ __all__ = [
     "run_separation_job",
 ]
 
-# The four Stems are re-exported here for callers that predate domain.roles;
-# a Separation's full output set lives in ``OUTPUT_ROLES`` (Instrumental is an
-# output, never a Stem).
+# The standard four Stems are re-exported here for callers that predate
+# domain.roles; a committed Separation's full output set comes from its model.
 STAGE_VERIFY: Final = "Verify"
 STAGE_SEPARATE: Final = "Separate"
 STAGE_VALIDATE: Final = "Validate"
@@ -191,6 +191,7 @@ def run_separation_job(
             "the separation model is not installed",
             detail=f"reason={status.reason or 'absent'}",
         )
+    output_roles = (*spec.stems, INSTRUMENTAL_ROLE)
 
     info = media.probe(canonical)
     expected_duration = info.duration_s
@@ -201,7 +202,7 @@ def run_separation_job(
             detail="reason=duration",
             context={"path": str(canonical)},
         )
-    estimate = estimate_separation_bytes(expected_duration)
+    estimate = estimate_separation_bytes(expected_duration, outputs=len(output_roles))
     require_free_space(artifacts.root, free_space_requirement(estimate))
     # Reserve the set's cache footprint before it is written.
     artifacts.enforce_cap(estimate)
@@ -213,7 +214,7 @@ def run_separation_job(
         shifts=engine_shifts(engine),
         model=spec.name,
         model_revision=spec.revision,
-        weights_sha256=spec.sha256,
+        weights_sha256=weights_fingerprint(spec),
         source_sha256=sha256_file(canonical),
     )
     cancel.check()
@@ -229,9 +230,14 @@ def run_separation_job(
         outputs = engine.separate(
             canonical,
             staging,
-            model_path=status.path,
+            model_files=tuple(
+                WeightFile(path=status.file_path(file.filename), stem=file.stem or "")
+                for file in spec.files
+            ),
+            expected_stems=spec.stems,
             expected_duration_s=expected_duration,
             threads=threads,
+            model_name=spec.name,
             model_revision=spec.revision,
             env=_worker_environment(models, threads=threads),
             progress=_scaled(
@@ -245,8 +251,24 @@ def run_separation_job(
         )
         cancel.check()
 
+        produced = set(outputs.outputs)
+        expected = set(output_roles)
+        if produced != expected:
+            raise StemForgeError(
+                errors.SEPARATION_OUTPUT_INVALID,
+                "the separation did not produce exactly the model's outputs",
+                detail=(
+                    f"missing={','.join(sorted(expected - produced))} "
+                    f"extra={','.join(sorted(produced - expected))}"
+                ),
+                context={
+                    "model": spec.name,
+                    "missing": sorted(expected - produced),
+                    "extra": sorted(produced - expected),
+                },
+            )
         masters: dict[str, Path] = {}
-        for role in OUTPUT_ROLES:
+        for role in output_roles:
             path = outputs.path_for(role)
             if path is None:
                 raise StemForgeError(
@@ -266,7 +288,10 @@ def run_separation_job(
         emit(
             VALIDATE_END,
             STAGE_VALIDATE,
-            CodedText("five outputs validated", code=DETAIL_SEPARATION_OUTPUTS_VALIDATED),
+            CodedText(
+                f"{len(output_roles)} outputs validated",
+                code=DETAIL_SEPARATION_OUTPUTS_VALIDATED,
+            ),
         )
         cancel.check()
 
@@ -287,7 +312,7 @@ def run_separation_job(
         preview_title, preview_artist = _source_tags(source.manifest, title, artist)
         files: list[Mapping[str, object]] = []
         previews: dict[str, Path] = {}
-        preview_roles = [*STEM_ROLES, INSTRUMENTAL_ROLE]
+        preview_roles = list(output_roles)
         for index, role in enumerate(preview_roles):
             cancel.check()
             preview = staging / f"{role}.mp3"
@@ -313,7 +338,9 @@ def run_separation_job(
             source_id=source_id,
             spec_name=spec.name,
             spec_revision=spec.revision,
-            weights_sha256=spec.sha256,
+            spec_stems=spec.stems,
+            spec_files=spec.files,
+            weights_sha256=weights_fingerprint(spec),
             plan=plan,
             gain_db=gain_db,
             peaks=peaks,
@@ -327,11 +354,10 @@ def run_separation_job(
         artifact = artifacts.commit_separation(staging, source_id, manifest)
         committed = True
         emit(1.0, STAGE_DONE, "")
-        committed_stems = {role: _committed_file(artifact, role) for role in STEM_ROLES}
+        committed_stems = {role: _committed_file(artifact, role) for role in spec.stems}
         committed_instrumental = _committed_file(artifact, INSTRUMENTAL_ROLE)
         committed_previews = {
-            role: _committed_file(artifact, f"{role}_preview")
-            for role in (*STEM_ROLES, INSTRUMENTAL_ROLE)
+            role: _committed_file(artifact, f"{role}_preview") for role in output_roles
         }
         return SeparationSet(
             artifact=artifact,
@@ -418,12 +444,15 @@ def _manifest(
     source_id: str,
     spec_name: str,
     spec_revision: str,
+    spec_stems: Sequence[str],
+    spec_files: Sequence[ModelWeightFile],
     weights_sha256: str,
     plan: Mapping[str, object],
     gain_db: float,
     peaks: Mapping[str, float],
     files: Sequence[Mapping[str, object]],
 ) -> dict[str, object]:
+    outputs = [*spec_stems, INSTRUMENTAL_ROLE]
     return {
         "kind": "separation",
         "source_id": source_id,
@@ -431,13 +460,26 @@ def _manifest(
         "engine_version": DEMUCS_VERSION,
         "model": spec_name,
         "model_revision": spec_revision,
+        "stems": list(spec_stems),
+        "outputs": outputs,
+        "weights": [
+            {
+                "filename": file.filename,
+                "sha256": file.sha256,
+                "stem": file.stem,
+            }
+            for file in spec_files
+        ],
         "weights_sha256": weights_sha256,
         "device": DEVICE,
         "sample_rate": CANONICAL_SAMPLE_RATE,
         "channels": CANONICAL_CHANNELS,
         "block_plan": dict(plan),
         "block_plan_fingerprint": plan["fingerprint"],
-        "instrumental": "float32 sum of drums + bass + other, written by the worker",
+        "instrumental": (
+            f"float32 sum of {', '.join(role for role in spec_stems if role != 'vocals')}, "
+            "written by the worker"
+        ),
         "gain_db": gain_db,
         "peak_dbfs": max_peak_dbfs(peaks.values()),
         "validation": {
@@ -449,6 +491,21 @@ def _manifest(
         },
         "files": list(files),
     }
+
+
+def weights_fingerprint(spec: ModelSpec) -> str:
+    """One digest over every weight file, so any change alters the block plan.
+
+    A one-file model keeps its file's bare SHA-256 as the value, which is what
+    older manifests recorded; a multi-file model hashes the ordered
+    ``filename:sha256`` lines.
+    """
+    if len(spec.files) == 1:
+        return spec.files[0].sha256
+    digest = hashlib.sha256()
+    for file in spec.files:
+        digest.update(f"{file.filename}:{file.sha256}\n".encode())
+    return digest.hexdigest()
 
 
 def _validate_wav(

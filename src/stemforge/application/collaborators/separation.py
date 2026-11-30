@@ -11,7 +11,6 @@ from stemforge.application.views import SeparationSet
 from stemforge.artifacts import ArtifactStore
 from stemforge.domain.display import SEPARATION_LABEL_KEY, LabelRef
 from stemforge.domain.models import JobKind, Track
-from stemforge.domain.roles import STEM_ROLES
 from stemforge.engines.media import MediaTool
 from stemforge.engines.separation import SeparationEngine
 from stemforge.errors import StemForgeError
@@ -53,11 +52,17 @@ class SeparationService:
         artifact = self._artifacts.find_separation(track.source_id)
         if artifact is None:
             return ()
+        recorded = artifact.manifest.get("stems")
+        stem_roles = (
+            tuple(recorded)
+            if isinstance(recorded, list) and all(isinstance(role, str) for role in recorded)
+            else self._models.spec.stems
+        )
         return (
             SeparationSet(
                 set_key=separation_key(artifact),
                 created_at=artifact.created_at,
-                stem_roles=STEM_ROLES,
+                stem_roles=stem_roles,
                 based_on_earlier_separation=False,
                 label=LabelRef(key=SEPARATION_LABEL_KEY),
             ),
@@ -101,7 +106,14 @@ class SeparationService:
             )
         job = Job(
             kind=JobKind.SEPARATE,
-            identity=(JobKind.SEPARATE.value, track.source_id),
+            # A model switch while the first Job is queued is a different Job,
+            # not a duplicate of the one already waiting.
+            identity=(
+                JobKind.SEPARATE.value,
+                track.source_id,
+                self._models.spec.name,
+                self._models.spec.revision,
+            ),
             title=track.title,
             run=self._separation_run(track, separation, media),
         )

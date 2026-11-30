@@ -19,7 +19,11 @@ import pytest
 
 from stemforge import errors
 from stemforge.domain.cancellation import CancelToken
-from stemforge.engines.separation import SeparationOutputs, WorkerSeparationEngine
+from stemforge.engines.separation import (
+    SeparationOutputs,
+    WeightFile,
+    WorkerSeparationEngine,
+)
 from stemforge.errors import JobCancelled, StemForgeError
 from stemforge.worker_protocol import (
     EVENT_DONE,
@@ -45,7 +49,14 @@ LOG = logging.getLogger("test.worker-protocol")
 HELLO = (
     '{"v":1,"event":"hello","engine":"demucs","engine_version":"4.1.0",'
     '"model":"htdemucs","model_revision":"cbc8a9b","device":"cpu",'
-    '"sample_rate":44100,"threads":8}'
+    '"sample_rate":44100,"threads":8,'
+    '"stems":["vocals","drums","bass","other"]}'
+)
+HELLO_SIX = (
+    '{"v":1,"event":"hello","engine":"demucs","engine_version":"4.1.0",'
+    '"model":"htdemucs_6s","model_revision":"3c5ee475","device":"cpu",'
+    '"sample_rate":44100,"threads":8,'
+    '"stems":["vocals","drums","bass","other","guitar","piano"]}'
 )
 
 
@@ -86,6 +97,7 @@ def test_format_event_adds_the_protocol_version_and_round_trips() -> None:
     ("line", "expected"),
     [
         (HELLO, EVENT_HELLO),
+        (HELLO_SIX, EVENT_HELLO),
         ('{"v":1,"event":"stage","stage":"model_load","state":"start"}', EVENT_STAGE),
         (
             '{"v":1,"event":"stage","stage":"model_load","state":"end","seconds":1.98}',
@@ -149,9 +161,15 @@ def test_unknown_events_are_ignored_for_forward_compatibility() -> None:
             "unsafe",
         ),
         (
-            '{"v":1,"event":"output","stem":"guitar","path":"guitar.wav",'
+            '{"v":1,"event":"output","stem":"kazoo","path":"kazoo.wav",'
             '"format":"wav","sample_rate":44100,"channels":2}',
             "unknown output",
+        ),
+        (
+            '{"v":1,"event":"hello","engine":"demucs","engine_version":"4.1.0",'
+            '"model":"htdemucs","model_revision":"x","device":"cpu",'
+            '"sample_rate":44100,"threads":8,"stems":["kazoo"]}',
+            "unknown names",
         ),
         (
             '{"v":1,"event":"output","stem":"vocals","path":"vocals.wav",'
@@ -163,7 +181,12 @@ def test_unknown_events_are_ignored_for_forward_compatibility() -> None:
         (
             '{"v":1,"event":"done","elapsed_seconds":1.0,"outputs":'
             '["vocals","drums","bass","other"]}',
-            "all five",
+            "instrumental",
+        ),
+        (
+            '{"v":1,"event":"done","elapsed_seconds":1.0,"outputs":'
+            '["vocals","drums","bass","other","instrumental","instrumental"]}',
+            "repeat",
         ),
         ('{"v":1,"event":"error"}', "no code"),
         ('{"v":1,"event":"error","code":"x","retryable":"yes"}', "boolean"),
@@ -259,6 +282,7 @@ def run_engine(
     out: Path,
     weights: Path,
     *,
+    expected_stems: tuple[str, ...] | None = None,
     cancel: CancelToken | None = None,
     timeout_s: float | None = None,
     progress: list[tuple[float, str, str]] | None = None,
@@ -267,7 +291,8 @@ def run_engine(
     return engine.separate(
         canonical,
         out,
-        model_path=weights,
+        model_files=(WeightFile(path=weights),),
+        expected_stems=expected_stems,
         expected_duration_s=0.1,
         progress=lambda fraction, stage, detail: sink.append((fraction, stage, detail)),
         cancel=cancel if cancel is not None else CancelToken(),
@@ -305,6 +330,135 @@ def test_unknown_events_are_skipped_without_failing(
     outputs = run_engine(engine, canonical, out, weights)
 
     assert len(outputs.outputs) == 5
+
+
+def test_six_stem_hello_and_done_are_accepted(
+    harness: tuple[WorkerSeparationEngine, Path, Path, Path],
+) -> None:
+    engine, canonical, out, weights = harness
+    engine = WorkerSeparationEngine(
+        argv=[sys.executable, str(STUB_WORKER), "--mode", "six"],
+        poll_interval_s=0.01,
+    )
+    roles = ("vocals", "drums", "bass", "other", "guitar", "piano")
+
+    outputs = run_engine(engine, canonical, out, weights, expected_stems=roles)
+
+    assert sorted(outputs.outputs) == sorted((*roles, "instrumental"))
+
+
+def test_a_hello_role_set_that_differs_from_the_pin_is_an_engine_error(
+    harness: tuple[WorkerSeparationEngine, Path, Path, Path],
+) -> None:
+    engine, canonical, out, weights = harness
+    engine = WorkerSeparationEngine(
+        argv=[sys.executable, str(STUB_WORKER), "--mode", "hello-six"],
+        poll_interval_s=0.01,
+    )
+
+    with pytest.raises(StemForgeError) as raised:
+        run_engine(
+            engine,
+            canonical,
+            out,
+            weights,
+            expected_stems=("vocals", "drums", "bass", "other"),
+        )
+
+    assert raised.value.code == errors.SEPARATION_ENGINE_ERROR
+    assert "reason=hello_stems" in (raised.value.detail or "")
+
+
+def test_a_different_reporting_order_is_the_same_role_set(
+    harness: tuple[WorkerSeparationEngine, Path, Path, Path],
+) -> None:
+    engine, canonical, out, weights = harness
+    engine = WorkerSeparationEngine(
+        argv=[sys.executable, str(STUB_WORKER), "--mode", "hello-reordered"],
+        poll_interval_s=0.01,
+    )
+
+    outputs = run_engine(
+        engine,
+        canonical,
+        out,
+        weights,
+        expected_stems=("vocals", "drums", "bass", "other"),
+    )
+
+    assert list(outputs.outputs) == [
+        "vocals",
+        "drums",
+        "bass",
+        "other",
+        "instrumental",
+    ]
+
+
+def test_a_missing_role_is_output_invalid(
+    harness: tuple[WorkerSeparationEngine, Path, Path, Path],
+) -> None:
+    engine, canonical, out, weights = harness
+    engine = WorkerSeparationEngine(
+        argv=[sys.executable, str(STUB_WORKER), "--mode", "missing-role"],
+        poll_interval_s=0.01,
+    )
+
+    with pytest.raises(StemForgeError) as raised:
+        run_engine(
+            engine,
+            canonical,
+            out,
+            weights,
+            expected_stems=("vocals", "drums", "bass", "other"),
+        )
+
+    assert raised.value.code == errors.SEPARATION_OUTPUT_INVALID
+    assert "other" in (raised.value.detail or "")
+
+
+def test_an_extra_role_is_output_invalid(
+    harness: tuple[WorkerSeparationEngine, Path, Path, Path],
+) -> None:
+    engine, canonical, out, weights = harness
+    engine = WorkerSeparationEngine(
+        argv=[sys.executable, str(STUB_WORKER), "--mode", "extra-role"],
+        poll_interval_s=0.01,
+    )
+
+    with pytest.raises(StemForgeError) as raised:
+        run_engine(
+            engine,
+            canonical,
+            out,
+            weights,
+            expected_stems=("vocals", "drums", "bass", "other"),
+        )
+
+    assert raised.value.code == errors.SEPARATION_OUTPUT_INVALID
+    assert "guitar" in (raised.value.detail or "")
+
+
+def test_a_done_set_that_differs_from_the_pin_is_an_engine_error(
+    harness: tuple[WorkerSeparationEngine, Path, Path, Path],
+) -> None:
+    engine, canonical, out, weights = harness
+    engine = WorkerSeparationEngine(
+        argv=[sys.executable, str(STUB_WORKER), "--mode", "done-missing-role"],
+        poll_interval_s=0.01,
+    )
+
+    with pytest.raises(StemForgeError) as raised:
+        run_engine(
+            engine,
+            canonical,
+            out,
+            weights,
+            expected_stems=("vocals", "drums", "bass", "other"),
+        )
+
+    assert raised.value.code == errors.SEPARATION_ENGINE_ERROR
+    assert "reason=done_outputs" in (raised.value.detail or "")
 
 
 def test_a_non_json_line_is_a_protocol_mismatch(
@@ -467,7 +621,7 @@ def test_the_default_development_command_is_the_worker_module() -> None:
     argv = engine.command(
         Path("in.wav"),
         Path("out"),
-        model_path=Path("weights.safetensors"),
+        model_files=(WeightFile(path=Path("weights.safetensors")),),
         expected_duration_s=1.0,
         threads=2,
     )
@@ -477,6 +631,29 @@ def test_the_default_development_command_is_the_worker_module() -> None:
     assert "--model-path" in argv
     assert argv[argv.index("--threads") + 1] == "2"
     assert EXIT_OK == 0
+
+
+def test_a_bag_passes_every_file_with_its_designated_stem() -> None:
+    engine = WorkerSeparationEngine()
+
+    argv = engine.command(
+        Path("in.wav"),
+        Path("out"),
+        model_files=(
+            WeightFile(path=Path("drums.safetensors"), stem="drums"),
+            WeightFile(path=Path("bass.safetensors"), stem="bass"),
+        ),
+        expected_duration_s=1.0,
+        model_name="htdemucs_ft",
+        model_revision="rev",
+    )
+
+    paths = [argv[index + 1] for index, part in enumerate(argv) if part == "--model-path"]
+    stems = [argv[index + 1] for index, part in enumerate(argv) if part == "--model-stem"]
+    assert paths == ["drums.safetensors", "bass.safetensors"]
+    assert stems == ["drums", "bass"]
+    assert argv[argv.index("--model") + 1] == "htdemucs_ft"
+    assert argv[argv.index("--model-revision") + 1] == "rev"
 
 
 @pytest.mark.unit
@@ -550,7 +727,7 @@ def test_the_worker_sums_instrumental_in_memory_not_with_ffmpeg() -> None:
         "other": numpy.array([[-0.25, 0.25]], dtype="float32"),
     }
 
-    instrumental = _instrumental(numpy, current)
+    instrumental = _instrumental(numpy, current, ("drums", "bass", "other"))
 
     assert instrumental.dtype == numpy.float32
     assert instrumental.tolist() == [[0.5, 0.0]]

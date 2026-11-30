@@ -18,7 +18,7 @@ from stemforge import errors
 from stemforge.application import WorkspaceService
 from stemforge.domain.models import JobState
 from stemforge.errors import StemForgeError
-from stemforge.models import ModelSpec, ModelStore
+from stemforge.models import ModelSpec, ModelStore, ModelWeightFile
 from stemforge.platform.paths import AppPaths
 from stemforge.settings import SettingsStore
 
@@ -63,11 +63,16 @@ def _spec(size: int, sha256: str) -> ModelSpec:
         name="htdemucs",
         repo_id="example/HTDemucs",
         revision="integration-revision",
-        filename="integration-weights.safetensors",
-        size_bytes=size,
-        sha256=sha256,
-        download_url="https://example.invalid/integration-weights.safetensors",
-        source_url="https://example.invalid/integration-weights.safetensors",
+        stems=("vocals", "drums", "bass", "other"),
+        files=(
+            ModelWeightFile(
+                filename="integration-weights.safetensors",
+                size_bytes=size,
+                sha256=sha256,
+                download_url="https://example.invalid/integration-weights.safetensors",
+                source_url="https://example.invalid/integration-weights.safetensors",
+            ),
+        ),
         licence="test licence",
         licence_notice="test notice",
         licence_notice_version=1,
