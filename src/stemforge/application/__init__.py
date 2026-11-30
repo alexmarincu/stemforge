@@ -21,6 +21,8 @@ from .views import (
     JobKindValue,
     JobView,
     LicenceFiles,
+    OutputRowView,
+    OutputVersion,
     PitchSet,
     PreflightCheckView,
     PreflightView,
@@ -28,6 +30,7 @@ from .views import (
     RemoveOutcome,
     SavedOriginal,
     SeparationSet,
+    TrackOutputView,
 )
 
 __all__ = [
@@ -42,6 +45,8 @@ __all__ = [
     "JobKindValue",
     "JobView",
     "LicenceFiles",
+    "OutputRowView",
+    "OutputVersion",
     "PitchSet",
     "PreflightCheckView",
     "PreflightView",
@@ -50,5 +55,6 @@ __all__ = [
     "SavedOriginal",
     "SeparationSet",
     "ServiceEngines",
+    "TrackOutputView",
     "WorkspaceService",
 ]

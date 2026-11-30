@@ -20,6 +20,7 @@ __all__ = [
     "RENDER_MASTER_LABEL_KEY",
     "RENDER_STEMS_LABEL_KEY",
     "SEPARATION_LABEL_KEY",
+    "SHIFTED_MASTER_LABEL_KEY",
     "LabelRef",
     "render_label_key",
     "role_label_key",
@@ -40,6 +41,7 @@ RENDER_MASTER_LABEL_KEY: Final = "pitch.render.master"
 RENDER_STEMS_LABEL_KEY: Final = "pitch.render.stems"
 EXPORT_SHIFTED_LABEL_KEY: Final = "export.target.shifted"
 SEPARATION_LABEL_KEY: Final = "separation.title"
+SHIFTED_MASTER_LABEL_KEY: Final = "output.shifted_master"
 _ROLE_PREFIX: Final = "role."
 
 
@@ -63,5 +65,6 @@ DISPLAY_CODES: Final[frozenset[str]] = frozenset(
         RENDER_STEMS_LABEL_KEY,
         EXPORT_SHIFTED_LABEL_KEY,
         SEPARATION_LABEL_KEY,
+        SHIFTED_MASTER_LABEL_KEY,
     }
 )

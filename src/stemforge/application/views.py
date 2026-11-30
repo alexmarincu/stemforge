@@ -19,18 +19,10 @@ from stemforge.domain.display import LabelRef
 from stemforge.domain.models import ExportBatchItemState as ExportBatchItemState
 from stemforge.domain.models import RenderScope, Track
 from stemforge.domain.progress import CodedText
-from stemforge.domain.roles import INSTRUMENTAL_ROLE
+from stemforge.domain.roles import PRESENTATION_OUTPUT_ROLES
 from stemforge.engines.media import ExportFormat
 
-# Presentation order for Separation outputs. Instrumental is a stored Artifact,
-# not a Stem (GLOSSARY), so the tuple is deliberately not named for stems.
-SEPARATION_OUTPUT_ROLES: Final[tuple[str, ...]] = (
-    "vocals",
-    INSTRUMENTAL_ROLE,
-    "drums",
-    "bass",
-    "other",
-)
+SEPARATION_OUTPUT_ROLES: Final = PRESENTATION_OUTPUT_ROLES
 
 
 class PreflightCheckView(Protocol):
@@ -139,6 +131,55 @@ class PreviewTarget:
     url: str
     gain_db: float = 0.0
     label: LabelRef = field(default_factory=LabelRef)
+
+
+@dataclass(frozen=True, slots=True)
+class OutputRowView:
+    """One playable row inside an Output version.
+
+    ``role`` is the artifact's role (``original`` for both the canonical master
+    and a shifted master); ``key`` is the marker identity the page keeps stable.
+    ``preview`` is present only when the cache can serve it; a browser that fails
+    later is the page's concern, not this view's.
+    """
+
+    key: str
+    role: str
+    preview: PreviewTarget | None
+    export_key: str | None
+    primary: bool
+    label: LabelRef = field(default_factory=LabelRef)
+
+
+@dataclass(frozen=True, slots=True)
+class OutputVersion:
+    """One tab's worth of Outputs: Original or one Render set.
+
+    Original sorts first and carries no render scope. A Render set keeps its
+    semitones and scope so the page can re-render or label it without a second
+    lookup, and ``stale`` records that its inputs predate the current Stems.
+    """
+
+    key: str
+    stale: bool
+    scope: RenderScope | None
+    semitones: int
+    outputs: tuple[OutputRowView, ...]
+    label: LabelRef = field(default_factory=LabelRef)
+
+
+@dataclass(frozen=True, slots=True)
+class TrackOutputView:
+    """The Outputs card's whole read for one Track.
+
+    ``active`` is the requested version, or Original when the request no longer
+    resolves; ``fell_back`` tells the page to write the effective key back.
+    """
+
+    versions: tuple[OutputVersion, ...]
+    active: OutputVersion
+    fell_back: bool
+    has_separation: bool
 
 
 @dataclass(frozen=True, slots=True)
