@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
-from stemforge.models.spec import MODEL_NAME, ModelSpec, default_spec, load_spec
+from stemforge.models.spec import (
+    MODEL_NAME,
+    ModelSpec,
+    ModelWeightFile,
+    default_spec,
+    load_spec,
+)
 from stemforge.models.store import ModelConsent, ModelStatus, ModelStore
 
 __all__ = [
@@ -11,6 +17,7 @@ __all__ = [
     "ModelSpec",
     "ModelStatus",
     "ModelStore",
+    "ModelWeightFile",
     "default_spec",
     "load_spec",
 ]

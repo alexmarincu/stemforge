@@ -93,7 +93,7 @@ REASON_VARIANTS: Final[frozenset[tuple[str, str]]] = frozenset(
 
 def model_licence_copy(spec: ModelSpec) -> ModelLicenceCopy:
     """Return the model-gate copy for one pinned model record."""
-    megabytes = f"{spec.size_bytes / 1_000_000:.0f} MB"
+    megabytes = f"{spec.total_size_bytes / 1_000_000:.0f} MB"
     return ModelLicenceCopy(
         title=i18n.t("separation.model.title"),
         summary=i18n.t("separation.model.summary", size=megabytes),
@@ -101,7 +101,7 @@ def model_licence_copy(spec: ModelSpec) -> ModelLicenceCopy:
             "separation.model.identity",
             repo=spec.repo_id,
             revision=spec.revision[:8],
-            size=f"{spec.size_bytes:,}",
+            size=f"{spec.total_size_bytes:,}",
         ),
         notice=i18n.t("separation.model.notice"),
         accept_label=i18n.t("separation.model.accept"),

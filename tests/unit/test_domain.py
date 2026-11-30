@@ -174,16 +174,29 @@ def test_track_exposes_duration_and_gain_without_reaching_into_source() -> None:
 @pytest.mark.unit
 def test_roles_have_one_canonical_definition() -> None:
     from stemforge.domain.roles import (
+        ALL_STEM_ROLES,
+        EXTENDED_NON_VOCAL_ROLES,
+        EXTENDED_STEM_ROLES,
         INSTRUMENTAL_ROLE,
         NON_VOCAL_ROLES,
         OUTPUT_ROLES,
         STEM_ROLES,
     )
-    from stemforge.worker_protocol import STEM_NAMES
+    from stemforge.worker_protocol import ALL_STEM_NAMES, STEM_NAMES
 
     assert STEM_ROLES == STEM_NAMES == ("vocals", "drums", "bass", "other")
+    assert EXTENDED_STEM_ROLES == (
+        "vocals",
+        "drums",
+        "bass",
+        "other",
+        "guitar",
+        "piano",
+    )
+    assert ALL_STEM_ROLES == ALL_STEM_NAMES == EXTENDED_STEM_ROLES
     assert INSTRUMENTAL_ROLE == "instrumental"
     assert NON_VOCAL_ROLES == ("drums", "bass", "other")
+    assert EXTENDED_NON_VOCAL_ROLES == ("drums", "bass", "other", "guitar", "piano")
     assert OUTPUT_ROLES == ("vocals", "drums", "bass", "other", "instrumental")
 
 

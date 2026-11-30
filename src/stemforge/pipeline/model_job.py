@@ -1,12 +1,14 @@
-"""Model install Job: resumable pinned download, verification, and marker install.
+"""Model install Job: resumable per-file downloads, verification, and one marker.
 
-The Job is the only code that downloads model weights. It appends to
-``<models>/htdemucs/<filename>.partial`` and asks for the remaining bytes with
-``Range: bytes=<size>-`` when a failed or cancelled attempt left data behind.
-Only a stream that matches the pinned size and SHA-256 is promoted with one
-``os.replace`` and followed by the ``installed/<model>.json`` marker. A partial
-that is still short stays on disk for the next retry; a complete-but-wrong file
-is discarded because it cannot be resumed.
+The Job is the only code that downloads model weights. A model is a set of
+files, so each file streams into its own ``<models>/<model>/<filename>.partial``
+and asks for the remaining bytes with ``Range: bytes=<size>-`` when a failed or
+cancelled attempt left data behind. A file is promoted with one ``os.replace``
+only when its stream matches the pinned size and SHA-256. The
+``installed/<model>.json`` marker is written once, after every file is verified,
+and records every file's hash. A partial that is still short stays on disk for
+the next retry; a complete-but-wrong file is discarded because it cannot be
+resumed.
 
 The transport is injected so tests exercise resume, streaming, hashing, and
 install without a network. Production uses :mod:`urllib.request`; the transport
@@ -42,7 +44,7 @@ from stemforge.domain.progress import (
 )
 from stemforge.errors import StemForgeError
 from stemforge.jobs.job import JobContext
-from stemforge.models import ModelStatus, ModelStore
+from stemforge.models import ModelStatus, ModelStore, ModelWeightFile
 from stemforge.models.store import sha256_file
 
 __all__ = [
@@ -105,7 +107,7 @@ class ModelInstallResult:
 
 @dataclass(frozen=True, slots=True)
 class ModelInstallJob:
-    """Download, verify, and install the pinned model.
+    """Download, verify, and install the pinned model set.
 
     Consent is required only when bytes must be downloaded; an already-verified
     cache is an idempotent success and never touches the network.
@@ -131,27 +133,46 @@ class ModelInstallJob:
             )
             return ModelInstallResult(status=existing, downloaded=False)
 
-        require_model_consent(self.consent, required_version=self.store.spec.licence_notice_version)
+        spec = self.store.spec
+        require_model_consent(self.consent, required_version=spec.licence_notice_version)
         ctx.progress(0.01, stage=STAGE_CONSENT, stage_code=STAGE_MODEL_CONSENT)
-        require_free_space(self.store.root, free_space_requirement(estimate_model_install_bytes()))
+        require_free_space(
+            self.store.root,
+            free_space_requirement(estimate_model_install_bytes(spec)),
+        )
         ctx.cancel.check()
 
-        partial = self.store.partial_path()
+        total = spec.total_size_bytes
+        completed = 0
         ctx.progress(DOWNLOAD_START, stage=STAGE_DOWNLOAD, stage_code=STAGE_MODEL_DOWNLOAD)
-        size, digest = self._download(ctx, partial)
-        ctx.cancel.check()
-        spec = self.store.spec
-        if size != spec.size_bytes:
-            raise _download_error(
-                _NetworkFailure(
-                    "incomplete",
-                    detail=f"{size} of {spec.size_bytes} bytes",
-                    cause=OSError("the response ended before the pinned size"),
-                ),
-                spec.download_url,
+        for file in spec.files:
+            ctx.cancel.check()
+            if _final_size(self.store.path(file), limit=file.size_bytes) == file.size_bytes:
+                # A previous attempt promoted this file before it stopped; the
+                # final verification below re-hashes it with the rest.
+                completed += file.size_bytes
+                continue
+            size, digest = self._download(ctx, file, completed=completed, total=total)
+            ctx.cancel.check()
+            if size != file.size_bytes:
+                raise _download_error(
+                    _NetworkFailure(
+                        "incomplete",
+                        detail=f"{size} of {file.size_bytes} bytes",
+                        cause=OSError("the response ended before the pinned size"),
+                    ),
+                    file.download_url,
+                )
+            self.store.promote_verified_partial(file, size=size, sha256=digest)
+            completed += file.size_bytes
+            ctx.progress(
+                _download_progress(completed, total),
+                stage=STAGE_DOWNLOAD,
+                stage_code=STAGE_MODEL_DOWNLOAD,
             )
+
         ctx.progress(DOWNLOAD_END, stage=STAGE_VERIFY, stage_code=STAGE_MODEL_VERIFY)
-        status = self.store.commit_verified_partial(size=size, sha256=digest)
+        status = self.store.finalise_verified()
         ctx.progress(VERIFIED_END, stage=STAGE_VERIFY, stage_code=STAGE_MODEL_VERIFY)
         ctx.progress(INSTALL_START, stage=STAGE_INSTALL, stage_code=STAGE_MODEL_INSTALL)
         result = ModelInstallResult(status=status, downloaded=True)
@@ -160,16 +181,30 @@ class ModelInstallJob:
 
     # -- download -----------------------------------------------------------
 
-    def _download(self, ctx: JobContext, partial: Path) -> tuple[int, str]:
+    def _download(
+        self,
+        ctx: JobContext,
+        file: ModelWeightFile,
+        *,
+        completed: int,
+        total: int,
+    ) -> tuple[int, str]:
         try:
-            return self._download_once(ctx, partial)
+            return self._download_once(ctx, file, completed=completed, total=total)
         except _NetworkFailure as failure:
-            raise _download_error(failure, self.store.spec.download_url) from failure.cause
+            raise _download_error(failure, file.download_url) from failure.cause
 
-    def _download_once(self, ctx: JobContext, partial: Path) -> tuple[int, str]:
-        spec = self.store.spec
-        existing = _partial_size(partial, limit=spec.size_bytes)
-        if existing == spec.size_bytes:
+    def _download_once(
+        self,
+        ctx: JobContext,
+        file: ModelWeightFile,
+        *,
+        completed: int,
+        total: int,
+    ) -> tuple[int, str]:
+        partial = self.store.partial_path(file)
+        existing = _partial_size(partial, limit=file.size_bytes)
+        if existing == file.size_bytes:
             # A previous attempt completed the stream but stopped before the
             # marker was written; verify the retained bytes without a network.
             return existing, sha256_file(partial)
@@ -179,7 +214,7 @@ class ModelInstallJob:
             headers = {"Range": f"bytes={existing}-"} if existing else None
             try:
                 opener = self.transport or _urlopen
-                response = opener(spec.download_url, headers)
+                response = opener(file.download_url, headers)
             except urllib.error.HTTPError as exc:
                 raise _NetworkFailure(
                     "http",
@@ -240,14 +275,14 @@ class ModelInstallJob:
                     digest.update(chunk)
                     downloaded += len(chunk)
                     ctx.progress(
-                        _download_progress(downloaded, spec.size_bytes),
+                        _download_progress(completed + downloaded, total),
                         stage=STAGE_DOWNLOAD,
                         stage_code=STAGE_MODEL_DOWNLOAD,
-                        detail=_download_detail(downloaded, spec.size_bytes),
+                        detail=_download_detail(completed + downloaded, total),
                         detail_code=DETAIL_MODEL_DOWNLOAD_PROGRESS,
                         detail_context={
-                            "downloaded": f"{downloaded / 1_000_000:.1f}",
-                            "total": f"{spec.size_bytes / 1_000_000:.1f}",
+                            "downloaded": f"{(completed + downloaded) / 1_000_000:.1f}",
+                            "total": f"{total / 1_000_000:.1f}",
                         },
                     )
                     ctx.cancel.check()
@@ -311,6 +346,15 @@ def _partial_size(partial: Path, *, limit: int) -> int:
     """The bytes a retry can keep; an oversized or unreadable partial restarts."""
     try:
         size = partial.stat().st_size
+    except OSError:
+        return 0
+    return size if 0 <= size <= limit else 0
+
+
+def _final_size(path: Path, *, limit: int) -> int:
+    """The size of a promoted file a retry may skip, or zero when it must stream."""
+    try:
+        size = path.stat().st_size
     except OSError:
         return 0
     return size if 0 <= size <= limit else 0

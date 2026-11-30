@@ -174,12 +174,17 @@ def test_disk_estimate_math_is_pinned() -> None:
     )
     assert estimate_import_bytes(minutes * 60, youtube=True) == ceil(24_000_000 * minutes * 1.2)
     assert estimate_separation_bytes(minutes * 60) == ceil(5 * (pcm + preview) * minutes * 1.2)
+    assert estimate_separation_bytes(minutes * 60, outputs=7) == ceil(
+        7 * (pcm + preview) * minutes * 1.2
+    )
     assert estimate_render_bytes(minutes * 60) == ceil((pcm + preview) * minutes * 1.2)
     assert estimate_render_bytes(minutes * 60, outputs=5) == ceil(
         5 * (pcm + preview) * minutes * 1.2
     )
     assert estimate_export_bytes(minutes * 60) == ceil(15_900_000 * minutes * 1.2 + 64 * MIB)
-    assert estimate_model_install_bytes() == 2 * 84_025_440 + 256 * MIB
+    from stemforge.models import default_spec
+
+    assert estimate_model_install_bytes(default_spec()) == 2 * 84_025_440 + 256 * MIB
     assert free_space_requirement(1000) == 1024**3
     assert free_space_requirement(2 * 1024**3) == ceil(2 * 1024**3 * 1.5)
     assert free_space_requirement(1000, floor=0) == 1500

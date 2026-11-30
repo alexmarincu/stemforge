@@ -29,7 +29,7 @@ from stemforge.engines.media import FfmpegTool
 from stemforge.engines.separation import WorkerSeparationEngine
 from stemforge.errors import JobCancelled, StemForgeError
 from stemforge.jobs.job import JobContext
-from stemforge.models import ModelSpec, ModelStore
+from stemforge.models import ModelSpec, ModelStore, ModelWeightFile
 from stemforge.pipeline.separation_job import SeparationSet, run_separation_job
 from stemforge.platform import binaries
 from stemforge.platform.paths import AppPaths
@@ -97,15 +97,75 @@ def make_models(store: ArtifactStore) -> ModelStore:
         name="htdemucs",
         repo_id="adefossez/HTDemucs",
         revision="cbc8a9b1a87023b7fd74e7b3412e6321c0eab003",
-        filename="fake.safetensors",
-        size_bytes=len(WEIGHTS),
-        sha256=hashlib.sha256(WEIGHTS).hexdigest(),
-        download_url="https://example.invalid/htdemucs.safetensors",
-        source_url="https://example.invalid/htdemucs",
+        stems=STEMS,
+        files=(
+            ModelWeightFile(
+                filename="fake.safetensors",
+                size_bytes=len(WEIGHTS),
+                sha256=hashlib.sha256(WEIGHTS).hexdigest(),
+                download_url="https://example.invalid/htdemucs.safetensors",
+                source_url="https://example.invalid/htdemucs",
+            ),
+        ),
         licence="test only",
         licence_notice="test only",
     )
     return ModelStore(store.paths, spec=spec)
+
+
+def make_six_models(store: ArtifactStore) -> ModelStore:
+    weights = WEIGHTS + b"six stems\n"
+    spec = ModelSpec(
+        name="htdemucs_6s",
+        repo_id="adefossez/HTDemucs-6s",
+        revision="3c5ee475be622df764938de97e4281a7b07ffa58",
+        stems=("vocals", "drums", "bass", "other", "guitar", "piano"),
+        files=(
+            ModelWeightFile(
+                filename="fake-six.safetensors",
+                size_bytes=len(weights),
+                sha256=hashlib.sha256(weights).hexdigest(),
+                download_url="https://example.invalid/htdemucs-6s.safetensors",
+                source_url="https://example.invalid/htdemucs-6s",
+            ),
+        ),
+        licence="test only",
+        licence_notice="test only",
+    )
+    models = ModelStore(store.paths, spec=spec)
+    models.install_bytes(weights)
+    return models
+
+
+def make_bag_models(store: ArtifactStore) -> ModelStore:
+    payloads = {
+        "drums": b"bag-drums-weights" * 32,
+        "bass": b"bag-bass-weights" * 40,
+        "other": b"bag-other-weights" * 48,
+        "vocals": b"bag-vocals-weights" * 56,
+    }
+    spec = ModelSpec(
+        name="htdemucs_ft",
+        repo_id="adefossez/HTDemucs-ft",
+        revision="d74ac89c3a1e874fc78f152555cf4d8533f06cd4",
+        stems=STEMS,
+        files=tuple(
+            ModelWeightFile(
+                filename=f"{stem}.safetensors",
+                size_bytes=len(payload),
+                sha256=hashlib.sha256(payload).hexdigest(),
+                download_url=f"https://example.invalid/{stem}.safetensors",
+                source_url=f"https://example.invalid/{stem}.safetensors",
+                stem=stem,
+            )
+            for stem, payload in payloads.items()
+        ),
+        licence="test only",
+        licence_notice="test only",
+    )
+    models = ModelStore(store.paths, spec=spec)
+    models.install_bytes({file.filename: payloads[file.stem or ""] for file in spec.files})
+    return models
 
 
 def entry(path: Path, role: str) -> dict[str, object]:
@@ -211,12 +271,16 @@ def read_float_wav(path: Path) -> tuple[int, int, tuple[float, ...]]:
     raise AssertionError(f"WAV has no data chunk: {path}")
 
 
-def assert_instrumental_is_the_non_vocal_sum(artifact_dir: Path) -> None:
+def assert_instrumental_is_the_non_vocal_sum(
+    artifact_dir: Path, stems: Sequence[str] = STEMS
+) -> None:
     channels, rate, instrumental = read_float_wav(artifact_dir / "instrumental.wav")
     assert channels == 2
     assert rate == 44_100
     sums = [0.0] * len(instrumental)
-    for role in NON_VOCAL:
+    for role in stems:
+        if role == "vocals":
+            continue
         stem_channels, stem_rate, samples = read_float_wav(artifact_dir / f"{role}.wav")
         assert (stem_channels, stem_rate) == (channels, rate)
         assert len(samples) == len(instrumental)
@@ -285,7 +349,7 @@ def test_four_stems_and_instrumental_commit_atomically(
     assert manifest["engine_version"] == "4.1.0"
     assert manifest["model"] == "htdemucs"
     assert manifest["model_revision"] == models.spec.revision
-    assert manifest["weights_sha256"] == models.spec.sha256
+    assert manifest["weights_sha256"] == models.spec.primary_file.sha256
     assert manifest["instrumental"].startswith("float32 sum")
     assert isinstance(manifest["gain_db"], float)
     plan = manifest["block_plan"]
@@ -316,6 +380,169 @@ def test_four_stems_and_instrumental_commit_atomically(
         "Saving",
         "Done",
     } <= stages
+
+
+def test_a_bag_manifest_records_every_file_and_its_designated_stem(
+    tmp_path: Path,
+    tone: Path,
+    media: FfmpegTool,
+) -> None:
+    from stemforge.pipeline.separation_job import weights_fingerprint
+
+    store = make_store(tmp_path)
+    source_id = commit_source(store, tone)
+    models = make_bag_models(store)
+
+    result = separate(store, fake_engine("ok"), media, models, source_id)
+
+    manifest = result.artifact.manifest
+    assert manifest["model"] == "htdemucs_ft"
+    assert manifest["stems"] == list(STEMS)
+    assert manifest["outputs"] == [*STEMS, "instrumental"]
+    assert [item["filename"] for item in manifest["weights"]] == [
+        "drums.safetensors",
+        "bass.safetensors",
+        "other.safetensors",
+        "vocals.safetensors",
+    ]
+    assert [item["stem"] for item in manifest["weights"]] == [
+        "drums",
+        "bass",
+        "other",
+        "vocals",
+    ]
+    assert manifest["weights_sha256"] == weights_fingerprint(models.spec)
+    assert manifest["weights_sha256"] != models.spec.files[0].sha256
+
+
+def test_the_block_plan_fingerprint_changes_when_any_weight_file_changes() -> None:
+    import dataclasses
+
+    from stemforge.pipeline.separation_job import weights_fingerprint
+
+    baseline = make_bag_spec_for_fingerprint()
+    changed = dataclasses.replace(
+        baseline,
+        files=(
+            baseline.files[0],
+            baseline.files[1],
+            baseline.files[2],
+            dataclasses.replace(baseline.files[3], sha256="c" * 64),
+        ),
+    )
+
+    assert weights_fingerprint(baseline) != weights_fingerprint(changed)
+
+
+def make_bag_spec_for_fingerprint() -> ModelSpec:
+    return ModelSpec(
+        name="htdemucs_ft",
+        repo_id="example/HTDemucs-ft",
+        revision="rev",
+        stems=STEMS,
+        files=tuple(
+            ModelWeightFile(
+                filename=f"{stem}.safetensors",
+                size_bytes=1,
+                sha256=hashlib.sha256(stem.encode()).hexdigest(),
+                download_url=f"https://example.invalid/{stem}",
+                source_url=f"https://example.invalid/{stem}",
+                stem=stem,
+            )
+            for stem in STEMS
+        ),
+        licence="test",
+        licence_notice="test",
+    )
+
+
+def test_the_job_rejects_an_output_set_the_model_does_not_declare(
+    tmp_path: Path,
+    tone: Path,
+    media: FfmpegTool,
+) -> None:
+    from stemforge.engines.separation import SeparationOutputs
+
+    class ExtraOutputEngine:
+        block_seconds = 480.0
+        crossfade_seconds = 1.0
+        overlap = 0.25
+        shifts = 0
+
+        def separate(
+            self,
+            canonical: Path,
+            out_dir: Path,
+            **kwargs: object,
+        ) -> SeparationOutputs:
+            del canonical, kwargs
+            expected = ("vocals", "drums", "bass", "other", "instrumental")
+            outputs: dict[str, Path] = {}
+            for role in (*expected, "guitar"):
+                path = out_dir / f"{role}.wav"
+                path.write_bytes(b"wav")
+                outputs[role] = path
+            return SeparationOutputs(outputs=outputs)
+
+    store = make_store(tmp_path)
+    source_id = commit_source(store, tone)
+    models = make_models(store)
+    models.install_bytes(WEIGHTS)
+
+    with pytest.raises(StemForgeError) as raised:
+        separate(
+            store,
+            ExtraOutputEngine(),  # type: ignore[arg-type]
+            media,
+            models,
+            source_id,
+        )
+
+    assert raised.value.code == errors.SEPARATION_OUTPUT_INVALID
+    assert "guitar" in (raised.value.detail or "")
+    assert store.find_separation(source_id) is None
+
+
+def test_six_stems_commit_every_model_output_and_the_manifest_records_the_set(
+    tmp_path: Path,
+    tone: Path,
+    media: FfmpegTool,
+) -> None:
+    store = make_store(tmp_path)
+    source_id = commit_source(store, tone)
+    models = make_six_models(store)
+    roles = ("vocals", "drums", "bass", "other", "guitar", "piano")
+
+    result = separate(store, fake_engine("six"), media, models, source_id)
+
+    for role in (*roles, "instrumental"):
+        path = result.artifact.path_for(role)
+        assert path is not None, role
+        assert path.is_file(), role
+        info = media.probe(path)
+        assert info.codec == "pcm_f32le"
+        assert abs(info.duration_s - 1.0) <= 0.050
+        preview = result.artifact.path_for(f"{role}_preview")
+        assert preview is not None, role
+        assert preview.is_file(), role
+
+    assert_instrumental_is_the_non_vocal_sum(result.artifact.directory, roles)
+    assert sorted(result.stems) == sorted(roles)
+    assert sorted(result.previews) == sorted([*roles, "instrumental"])
+
+    manifest = result.artifact.manifest
+    assert manifest["model"] == "htdemucs_6s"
+    assert manifest["model_revision"] == models.spec.revision
+    assert manifest["stems"] == list(roles)
+    assert manifest["outputs"] == [*roles, "instrumental"]
+    assert manifest["weights"] == [
+        {
+            "filename": models.spec.primary_file.filename,
+            "sha256": models.spec.primary_file.sha256,
+            "stem": None,
+        }
+    ]
+    assert manifest["weights_sha256"] == models.spec.primary_file.sha256
 
 
 def test_re_separation_replaces_the_previous_set(

@@ -31,6 +31,45 @@ def test_demucs_api_imports_on_the_pinned_cpu_stack() -> None:
     )
 
 
+def test_a_verified_local_bag_loads_without_the_hub() -> None:
+    """A pinned model set loads from local files when a test home supplies one.
+
+    The suite redirects ``STEMFORGE_HOME`` to a temporary directory, so this
+    check reads an explicit ``STEMFORGE_TEST_MODEL_ROOT`` portable home instead.
+    Nightly can point it at the home its install step populated; without one the
+    test is skipped rather than downloading.
+    """
+    import os
+
+    from demucs.apply import BagOfModels
+    from demucs.hf import load_safetensors_model
+
+    from stemforge.models import ModelStore, load_spec
+    from stemforge.platform.paths import AppPaths
+    from stemforge.workers.separation import _bag_weights
+
+    root = os.environ.get("STEMFORGE_TEST_MODEL_ROOT")
+    if not root:
+        pytest.skip("STEMFORGE_TEST_MODEL_ROOT is not set")
+    paths = AppPaths.for_home(root)
+    loaded = False
+    for name in ("htdemucs", "htdemucs_ft", "htdemucs_6s"):
+        spec = load_spec(name)
+        store = ModelStore(paths, spec=spec)
+        if not store.is_installed():
+            continue
+        loaded = True
+        models = [load_safetensors_model(store.path(file)) for file in spec.files]
+        sources = tuple(models[0].sources)
+        assert set(sources) == set(spec.stems)
+        weights = _bag_weights(sources, tuple(file.stem or "" for file in spec.files))
+        bag = BagOfModels(models, weights, segment=None)
+        assert set(bag.sources) == set(spec.stems)
+        assert bag.max_allowed_segment > 0
+    if not loaded:
+        pytest.skip("no pinned model set is installed in the supplied home")
+
+
 def test_no_weights_are_committed() -> None:
     """ADR 0009: weights are downloaded, never committed or bundled."""
     from pathlib import Path

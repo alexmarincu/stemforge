@@ -1,8 +1,8 @@
 # StemForge architecture
 
-StemForge is a desktop application that separates a Track into four Stems and an
-Instrumental, shifts pitch without changing tempo, and exports the result through a
-native save dialog. It runs entirely on the user's machine: a NiceGUI page in a pywebview
+StemForge is a desktop application that separates a Track into the Stems its
+Separation model declares and one Instrumental, shifts pitch without changing tempo, and
+exports the result through a native save dialog. It runs entirely on the user's machine: a NiceGUI page in a pywebview
 window, one serial Job queue, and a crash-isolated Demucs worker.
 
 This document describes the system as it is. The [README](README.md) tells the product
@@ -98,7 +98,7 @@ weights, and the user's filesystem are external.
 | FFmpeg and ffprobe | Out | Probe, decode canonical WAV, encode MP3 previews and exports, measure peaks. | Coded `media.*` errors; a missing vendor binary is `preflight.bundle_damaged` (exit 8). |
 | Rubber Band | Out | Pitch shift the Track or each Stem with formants preserved. | `pitch.engine_missing` or `pitch.render_failed`; the Job leaves no partial output. |
 | Deno and yt-dlp | Out | Extract and download one YouTube audio stream in-process. | Classified `import.youtube_*`, `import.network`, and extractor-drift errors. |
-| Pinned `htdemucs` weights | In | The separation model, downloaded once from Hugging Face after consent. | `separation.model_missing` or `separation.model_download_failed`; SHA-256 is verified again before every Separation. |
+| Pinned Separation models | In | `htdemucs`, `htdemucs_ft`, and `htdemucs_6s`, each downloaded per model from Hugging Face after one consent. | `separation.model_missing` or `separation.model_download_failed`; every weight file's SHA-256 is verified again before every Separation. |
 | GTK 3, WebKitGTK 4.1, Soup 3 | In | Native window on Linux. | Missing window stack is fatal for native mode (exit 3), but `run.sh` retries in browser mode. |
 | GStreamer | In | In-app Preview on Linux. | A missing element is a degraded mode (exit 4), announced in the UI. |
 | WebView2 and .NET 4.8 | In | Native window on Windows. | Fatal (exit 5); the portable ZIP carries the offline bootstrapper. |
@@ -330,18 +330,19 @@ Every mode returns a process exit code and never opens the workspace window.
 |---|---|---|
 | `--preflight` | Runs the six checks and prints or writes the report. | `--json`, `--quiet`, and `--report PATH` apply. Exit codes: 0 ok, 3 window, 4 Preview degraded, 5 WebView2, 6 storage, 7 platform, 8 Bundle. |
 | `--import PATH` | Runs one local import Job synchronously on a started runner, waits for idle, then prints a one-line result. | Uses the same `WorkspaceService` and pipeline as the UI; no NiceGUI import. |
-| `--install-model` | Runs the model install Job. | Requires `--accept-model-licence` when stdin is not a terminal; an accepted licence or an installed model skips the prompt. |
+| `--install-model [NAME]` | Runs the model install Job for a pinned model (default `htdemucs`). | Requires `--accept-model-licence` when stdin is not a terminal; an accepted licence or an installed model skips the prompt. |
 | `--diagnostics` | Prints the copy-only diagnostics report. | `--report PATH` selects the diagnostics writer when no other mode is present. |
 | `--self-test` | Checks the runtime, data roots, Bundle roots, assets, vendor binaries, and CPU torch build. | Emits a JSON report; `stemforge --self-test` is part of `scripts/check.sh`. |
 | `--smoke-test` | Runs the self-test, then boots the local server headlessly and polls `/` for HTTP 200. | Used by the frozen-bundle CI gate. |
-| `--smoke-separation` | Runs a one-second synthetic WAV through the real worker with the installed weights. | Never downloads; also asserts the worker's RSS ceiling. |
+| `--smoke-separation [--model NAME]` | Runs a one-second synthetic WAV through the real worker with the named model's installed weights. | Never downloads; also asserts the worker's RSS ceiling. |
 | `--smoke-pipeline` | Decodes a synthetic tone with FFmpeg, shifts it one semitone with Rubber Band, and exports it with FFmpeg. | Needs no weights and no network; both frozen-bundle smoke scripts run it. |
 | `--worker separation` | Internal dispatch to `workers.separation.run`. | Scanned before argparse, environment setup, and the instance lock, so a second process can still run the bundled worker. |
 
-The model-install Job precedes Separation: it verifies installed weights first (an
-idempotent, offline success), otherwise requires current consent, resumes the `.partial`
-with `Range`, hashes while writing, and promotes only on a size and SHA-256 match. The
-page latches one Separation request so a successful install can resubmit it once.
+The model-install Job precedes Separation: it verifies every installed file first (an
+idempotent, offline success), otherwise requires current consent, resumes each file's
+`.partial` with `Range`, hashes while writing, and promotes a file only on a size and
+SHA-256 match. The marker is written once, after every file verifies. The page latches
+one Separation request so a successful install can resubmit it once.
 
 ### 6.3 Import
 
@@ -397,10 +398,11 @@ and a surviving native file repairs the canonical and preview locally without th
 
 ### 6.4 Separation
 
-Separation crosses a process boundary. The parent pipeline verifies the model, plans the
-blocks, spawns the worker, validates every output, measures one gain, encodes previews,
-writes the manifest, and promotes the set. The worker imports torch and Demucs and
-writes five WAVs.
+Separation crosses a process boundary. The parent pipeline verifies the model's files,
+plans the blocks, spawns the worker, validates exactly the outputs the pin declares,
+measures one gain, encodes previews, writes the manifest, and promotes the set. The
+worker imports torch and Demucs, builds its bag from the verified local files, and writes
+the model's Stems plus the Instrumental.
 
 ```mermaid
 sequenceDiagram
@@ -413,29 +415,30 @@ sequenceDiagram
     participant Store as ArtifactStore
 
     Job->>Models: require_verified()
-    Models->>Models: re-hash 84 MB weights
-    Models-->>Job: verified status or separation.model_missing
+    Models->>Models: re-hash every weight file
+    Models-->>Job: verified file set or separation.model_missing
     Job->>Media: probe(canonical.wav)
     Job->>Job: check free space and cache cap
     Job->>Job: block_plan(duration, block, crossfade, model, source hash)
     Job->>Store: stage(job_id)
-    Job->>Engine: separate(canonical, staging, model_path, ...)
+    Job->>Engine: separate(canonical, staging, model_files, expected_stems)
     Engine->>Worker: spawn sys.executable --worker separation
-    Worker-->>Engine: hello
+    Worker->>Worker: load each verified safetensors, build BagOfModels
+    Worker-->>Engine: hello (model, loaded Stem roles)
     Worker-->>Engine: stage model_load start/end
     loop each 8-minute block with 1-second crossfade
-        Worker->>Worker: separate block with htdemucs, shifts=0
+        Worker->>Worker: run every bag member over the segment, shifts=0
         Worker-->>Engine: progress (fraction, segment, eta)
     end
-    Worker->>Worker: sum drums + bass + other -> instrumental.wav
+    Worker->>Worker: sum the non-vocal Stems -> instrumental.wav
     Worker->>Worker: rename every .partial.wav
-    Worker-->>Engine: output x5
+    Worker-->>Engine: output x (Stems + Instrumental)
     Worker-->>Engine: done
-    Engine-->>Job: five output paths
+    Engine-->>Job: the declared output paths
     Job->>Media: probe and validate each output
     Job->>Media: peak_dbfs each master
     Job->>Job: presentation_gain(peaks)
-    Job->>Media: encode five previews with gain
+    Job->>Media: encode one preview per output
     Job->>Store: commit_separation(manifest written last)
     Store->>Store: atomic rename staging -> sources/<id>/stems
 ```
@@ -446,10 +449,14 @@ human log only. The event types are `hello`, `stage`, `progress`, `output`, `don
 breaking an older parent. Separate reader threads pump stdout and stderr so a large
 Demucs log cannot block progress parsing.
 
-The worker's argv carries the model name, path, revision, device (`cpu`), canonical
-input, output directory, threads, expected duration, and the block plan. Block mode uses
-`shifts=0` and Demucs' own `overlap=0.25`; `htdemucs` still sees its internal 7.8-second
-segments, and the only new edge is the one-second linear crossfade at each boundary.
+The worker's argv carries the model name, revision, one `--model-path` and
+`--model-stem` pair per verified file, device (`cpu`), canonical input, output directory,
+threads, expected duration, and the block plan. A multi-file model becomes Demucs'
+`BagOfModels` with one-hot weights in the loaded model's own `sources` order; Standard
+and Six stems are one-member bags. Block mode uses `shifts=0` and Demucs' own
+`overlap=0.25`; each bag member still sees its internal 7.8-second segments, and the only
+new edge is the one-second linear crossfade at each boundary. Progress advances per bag
+member and per segment.
 Exit codes are part of the contract: `0` success, `2` handled failure with an `error`
 event, `3` model unavailable, `4` invalid input. A hard timeout reports
 `separation.engine_error` with `reason=timeout`.
@@ -680,18 +687,21 @@ rather than a vendor binary, and its notice is generated with the Python package
 
 ### 7.4 Model weights
 
-`htdemucs` is a separate download, not part of any Bundle (ADR
+The Separation models are separate downloads, not part of any Bundle (ADR
 [0009](docs/adr/0009-demucs-weights-are-downloaded-not-bundled.md)). The pin lives in
-`src/stemforge/models/models.lock.json`: repository, revision, filename, size, SHA-256,
-download URL, source URL, licence, and notice version.
+`src/stemforge/models/models.lock.json`, schema 2: each model declares its Stem roles and
+one or more weight files, and every file carries a bare filename, size, SHA-256, download
+URL, source URL, and — for a bag member — the Stem it is designated to produce. A model's
+total size is the sum of its files.
 
-The durable layout under the data root is `<data>/models/htdemucs/<filename>`, its
-`<filename>.partial`, and the marker `<data>/models/installed/htdemucs.json`. The install
-Job appends to the partial with a `Range: bytes=<size>-` request when a previous attempt
-left data, hashes while streaming, requires the pinned size and SHA-256, and promotes
-with one `os.replace` followed by the marker. A short partial stays for the next attempt;
-a complete-but-wrong file is discarded. Before every Separation the store re-hashes the
-weights; a mismatch deletes the weights and marker so the UI can offer a fresh download.
+The durable layout under the data root is `<data>/models/<model>/<filename>` with one
+`<filename>.partial` per file, and the marker `<data>/models/installed/<model>.json`.
+The install Job appends to each partial with a `Range: bytes=<size>-` request when a
+previous attempt left data, hashes while streaming, requires the pinned size and SHA-256,
+and promotes each file with one `os.replace`. The marker is written once, after every
+file verifies, and records every file's hash. A short partial stays for the next attempt;
+a complete-but-wrong file is discarded. Before every Separation the store re-hashes every
+file; a mismatch deletes that file and the model's marker, leaving other models verified.
 
 ### 7.5 Host dependencies and fallback
 

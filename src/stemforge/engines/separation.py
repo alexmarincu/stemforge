@@ -47,7 +47,6 @@ from stemforge.worker_protocol import (
     EXIT_MODEL_UNAVAILABLE,
     EXIT_OK,
     INSTRUMENTAL_NAME,
-    WORKER_OUTPUT_NAMES,
     ProtocolError,
     WorkerEvent,
     parse_event,
@@ -61,10 +60,24 @@ __all__ = [
     "ProgressSink",
     "SeparationEngine",
     "SeparationOutputs",
+    "WeightFile",
     "WorkerSeparationEngine",
 ]
 
 ProgressSink = Callable[[float, str, str], None]
+
+
+@dataclass(frozen=True, slots=True)
+class WeightFile:
+    """One verified local weight file and the Stem the pin designates for it.
+
+    A one-file model has an empty designation; the worker loads it as a
+    one-member bag and takes every role from the model's own ``sources``.
+    """
+
+    path: Path
+    stem: str = ""
+
 
 DEMUCS_VERSION: Final = "4.1.0"
 DEFAULT_BLOCK_SECONDS: Final = 480.0
@@ -89,12 +102,14 @@ class SeparationEngine(Protocol):
         canonical: Path,
         out_dir: Path,
         *,
-        model_path: Path,
+        model_files: Sequence[WeightFile],
+        expected_stems: Sequence[str] | None = None,
         expected_duration_s: float,
         progress: ProgressSink,
         cancel: CancelToken,
         log: logging.Logger,
         threads: int | None = None,
+        model_name: str = DEFAULT_MODEL,
         model_revision: str = "",
         env: Mapping[str, str] | None = None,
         timeout_s: float | None = None,
@@ -104,7 +119,11 @@ class SeparationEngine(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class SeparationOutputs:
-    """The five output WAVs the worker committed inside ``out_dir``."""
+    """The output WAVs the worker committed inside ``out_dir``.
+
+    The mapping is exactly the model's Stems plus Instrumental; the caller
+    validates that set against the pin.
+    """
 
     outputs: Mapping[str, Path]
 
@@ -113,7 +132,7 @@ class SeparationOutputs:
 
     @property
     def stems(self) -> Mapping[str, Path]:
-        """The four Stems; Instrumental is an output, not a Stem (GLOSSARY)."""
+        """Every Stem the model produced; Instrumental is an output, not a Stem."""
         return {role: path for role, path in self.outputs.items() if role != INSTRUMENTAL_NAME}
 
 
@@ -174,9 +193,10 @@ class WorkerSeparationEngine:
         canonical: Path,
         out_dir: Path,
         *,
-        model_path: Path,
+        model_files: Sequence[WeightFile],
         expected_duration_s: float,
         threads: int | None = None,
+        model_name: str = DEFAULT_MODEL,
         model_revision: str = "",
     ) -> list[str]:
         """Build the worker argv (exposed for the Job log and tests)."""
@@ -186,11 +206,15 @@ class WorkerSeparationEngine:
         base.extend(
             [
                 "--model",
-                DEFAULT_MODEL,
-                "--model-path",
-                str(model_path),
+                model_name,
                 "--model-revision",
                 model_revision,
+            ]
+        )
+        for weight in model_files:
+            base.extend(["--model-path", str(weight.path), "--model-stem", weight.stem])
+        base.extend(
+            [
                 "--device",
                 DEFAULT_DEVICE,
                 "--input",
@@ -220,34 +244,42 @@ class WorkerSeparationEngine:
         canonical: Path,
         out_dir: Path,
         *,
-        model_path: Path,
+        model_files: Sequence[WeightFile],
+        expected_stems: Sequence[str] | None = None,
         expected_duration_s: float,
         progress: ProgressSink,
         cancel: CancelToken,
         log: logging.Logger,
         threads: int | None = None,
+        model_name: str = DEFAULT_MODEL,
         model_revision: str = "",
         env: Mapping[str, str] | None = None,
         timeout_s: float | None = None,
         on_spawn: Callable[[int], None] | None = None,
     ) -> SeparationOutputs:
-        """Run one separation and return the five validated output paths."""
+        """Run one separation and return the model's validated output paths."""
         cancel.check()
-        if not Path(model_path).is_file():
-            raise StemForgeError(
-                errors.SEPARATION_MODEL_MISSING,
-                "the separation weights are missing",
-                detail=f"reason=absent path={model_path}",
-                context={"path": str(model_path)},
-            )
+        weights = tuple(model_files)
+        if not weights:
+            raise ValueError("model_files must not be empty")
+        for weight in weights:
+            if not Path(weight.path).is_file():
+                raise StemForgeError(
+                    errors.SEPARATION_MODEL_MISSING,
+                    "the separation weights are missing",
+                    detail=f"reason=absent path={weight.path}",
+                    context={"path": str(weight.path)},
+                )
+        expected = tuple(expected_stems) if expected_stems is not None else None
         out_dir = Path(out_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
         argv = self.command(
             Path(canonical),
             out_dir,
-            model_path=Path(model_path),
+            model_files=weights,
             expected_duration_s=expected_duration_s,
             threads=threads,
+            model_name=model_name,
             model_revision=model_revision,
         )
         log.debug("separation: %s", " ".join(argv))
@@ -368,19 +400,42 @@ class WorkerSeparationEngine:
                 raise _protocol_error(
                     ProtocolError("worker exited 0 after an error event"), stderr_text, returncode
                 )
+            if hello is None:
+                raise _protocol_error(
+                    ProtocolError("worker exited 0 without a hello event"),
+                    stderr_text,
+                    returncode,
+                )
+            roles = expected if expected is not None else hello.stems
+            if expected is not None and not _same_roles(hello.stems, expected):
+                raise _role_mismatch(
+                    "the separation worker loaded a different Stem set",
+                    reason="hello_stems",
+                    expected=expected,
+                    actual=hello.stems,
+                )
             if done is None:
                 raise _protocol_error(
                     ProtocolError("worker exited 0 without a done event"),
                     stderr_text,
                     returncode,
                 )
-            missing = [stem for stem in WORKER_OUTPUT_NAMES if stem not in outputs]
-            if missing:
+            expected_outputs = (*roles, INSTRUMENTAL_NAME)
+            if not _same_roles(done.outputs, expected_outputs):
+                raise _role_mismatch(
+                    "the separation worker named a different output set",
+                    reason="done_outputs",
+                    expected=expected_outputs,
+                    actual=done.outputs,
+                )
+            missing = [stem for stem in expected_outputs if stem not in outputs]
+            extra = sorted(set(outputs) - set(expected_outputs))
+            if missing or extra:
                 raise StemForgeError(
                     errors.SEPARATION_OUTPUT_INVALID,
-                    "the separation worker did not produce every output",
-                    detail=f"missing={','.join(missing)}",
-                    context={"missing": missing, "stderr": stderr_text},
+                    "the separation worker did not produce exactly the model's outputs",
+                    detail=f"missing={','.join(missing)} extra={','.join(extra)}",
+                    context={"missing": missing, "extra": extra, "stderr": stderr_text},
                 )
             log.debug(
                 "separation: %s hello=%s outputs=%s",
@@ -388,7 +443,7 @@ class WorkerSeparationEngine:
                 None if hello is None else hello.engine_version,
                 sorted(outputs),
             )
-            return SeparationOutputs(outputs={stem: outputs[stem] for stem in WORKER_OUTPUT_NAMES})
+            return SeparationOutputs(outputs={stem: outputs[stem] for stem in expected_outputs})
         if returncode == EXIT_HANDLED:
             if reported is None:
                 raise _protocol_error(
@@ -523,6 +578,27 @@ def _resolved_threads(threads: int | None) -> int:
 def _tail(text: str, limit: int = STDERR_TAIL_CHARS) -> str:
     stripped = text.strip()
     return stripped[-limit:] if len(stripped) > limit else stripped
+
+
+def _same_roles(left: Sequence[str], right: Sequence[str]) -> bool:
+    """Role sets match regardless of order: a bag reports its own source order."""
+    return len(left) == len(right) and set(left) == set(right)
+
+
+def _role_mismatch(
+    message: str, *, reason: str, expected: Sequence[str], actual: Sequence[str]
+) -> StemForgeError:
+    return StemForgeError(
+        errors.SEPARATION_ENGINE_ERROR,
+        message,
+        retryable=False,
+        detail=f"reason={reason} expected={','.join(expected)} actual={','.join(actual)}",
+        context={
+            "reason": reason,
+            "expected": list(expected),
+            "actual": list(actual),
+        },
+    )
 
 
 def _protocol_error(error: ProtocolError, stderr_text: str, returncode: int) -> StemForgeError:

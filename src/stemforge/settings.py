@@ -55,7 +55,7 @@ class Settings:
     language: str = i18n.SYSTEM_PREFERENCE
     # The audio cache cap, counted over sources/ and renders/ only.
     cache_cap_bytes: int = DEFAULT_CACHE_CAP_BYTES
-    # Explicit consent for the htdemucs download.
+    # Explicit consent for the Separation model download.
     model_consent: ModelConsent | None = None
     # The YouTube row toggle and the one-time ToS acknowledgment.
     youtube_enabled: bool = True

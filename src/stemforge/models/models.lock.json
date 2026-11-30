@@ -1,15 +1,81 @@
 {
-  "schema": 1,
+  "schema": 2,
   "models": {
     "htdemucs": {
       "repo_id": "adefossez/HTDemucs",
       "revision": "cbc8a9b1a87023b7fd74e7b3412e6321c0eab003",
-      "filename": "955717e8.safetensors",
-      "size": 84025440,
-      "sha256": "d9fa14133cfcc034a6758923bb3a8ca9f8dfd0b582134643bbf83f72c17576dd",
+      "stems": ["vocals", "drums", "bass", "other"],
+      "files": [
+        {
+          "filename": "955717e8.safetensors",
+          "size": 84025440,
+          "sha256": "d9fa14133cfcc034a6758923bb3a8ca9f8dfd0b582134643bbf83f72c17576dd",
+          "download_url": "https://huggingface.co/adefossez/HTDemucs/resolve/cbc8a9b1a87023b7fd74e7b3412e6321c0eab003/955717e8.safetensors",
+          "source_url": "https://huggingface.co/adefossez/HTDemucs/blob/cbc8a9b1a87023b7fd74e7b3412e6321c0eab003/955717e8.safetensors"
+        }
+      ],
       "distributed": false,
-      "download_url": "https://huggingface.co/adefossez/HTDemucs/resolve/cbc8a9b1a87023b7fd74e7b3412e6321c0eab003/955717e8.safetensors",
-      "source_url": "https://huggingface.co/adefossez/HTDemucs/blob/cbc8a9b1a87023b7fd74e7b3412e6321c0eab003/955717e8.safetensors",
+      "license": "No licence granted: the Demucs author states the weights' licence is unclear and likely non-commercial.",
+      "licence_notice_version": 1,
+      "licence_notice": "These weights are not part of StemForge and are not covered by StemForge's GPL-3.0 licence. The Demucs author states their licence is unclear: the training data included research-only MusDB material, and FAIR's models are likely non-commercial. Download only if that is acceptable to you."
+    },
+    "htdemucs_ft": {
+      "repo_id": "adefossez/HTDemucs-ft",
+      "revision": "d74ac89c3a1e874fc78f152555cf4d8533f06cd4",
+      "stems": ["vocals", "drums", "bass", "other"],
+      "files": [
+        {
+          "filename": "f7e0c4bc.safetensors",
+          "size": 84025440,
+          "sha256": "2c85ab3c62dd6edd8e0b965e38b16fd1cdde357cc25de6b6bc9ce7c83f60925f",
+          "download_url": "https://huggingface.co/adefossez/HTDemucs-ft/resolve/d74ac89c3a1e874fc78f152555cf4d8533f06cd4/f7e0c4bc.safetensors",
+          "source_url": "https://huggingface.co/adefossez/HTDemucs-ft/blob/d74ac89c3a1e874fc78f152555cf4d8533f06cd4/f7e0c4bc.safetensors",
+          "stem": "drums"
+        },
+        {
+          "filename": "d12395a8.safetensors",
+          "size": 84025440,
+          "sha256": "5b01a97567ae9a3178a6236fb520251045c03eb8834bc8c24a4eec11d6c8fb56",
+          "download_url": "https://huggingface.co/adefossez/HTDemucs-ft/resolve/d74ac89c3a1e874fc78f152555cf4d8533f06cd4/d12395a8.safetensors",
+          "source_url": "https://huggingface.co/adefossez/HTDemucs-ft/blob/d74ac89c3a1e874fc78f152555cf4d8533f06cd4/d12395a8.safetensors",
+          "stem": "bass"
+        },
+        {
+          "filename": "92cfc3b6.safetensors",
+          "size": 84025440,
+          "sha256": "a241863551f30d01c42bd7b97da40839922ead3acb0f1fcab25682f55b4eeb59",
+          "download_url": "https://huggingface.co/adefossez/HTDemucs-ft/resolve/d74ac89c3a1e874fc78f152555cf4d8533f06cd4/92cfc3b6.safetensors",
+          "source_url": "https://huggingface.co/adefossez/HTDemucs-ft/blob/d74ac89c3a1e874fc78f152555cf4d8533f06cd4/92cfc3b6.safetensors",
+          "stem": "other"
+        },
+        {
+          "filename": "04573f0d.safetensors",
+          "size": 84025440,
+          "sha256": "68854b0d7c2b3274723b5761f6fd9f5aec5f1bcd3f0de7c1669546fdb7871b7c",
+          "download_url": "https://huggingface.co/adefossez/HTDemucs-ft/resolve/d74ac89c3a1e874fc78f152555cf4d8533f06cd4/04573f0d.safetensors",
+          "source_url": "https://huggingface.co/adefossez/HTDemucs-ft/blob/d74ac89c3a1e874fc78f152555cf4d8533f06cd4/04573f0d.safetensors",
+          "stem": "vocals"
+        }
+      ],
+      "distributed": false,
+      "license": "No licence granted: the Demucs author states the weights' licence is unclear and likely non-commercial.",
+      "licence_notice_version": 1,
+      "licence_notice": "These weights are not part of StemForge and are not covered by StemForge's GPL-3.0 licence. The Demucs author states their licence is unclear: the training data included research-only MusDB material, and FAIR's models are likely non-commercial. Download only if that is acceptable to you."
+    },
+    "htdemucs_6s": {
+      "repo_id": "adefossez/HTDemucs-6s",
+      "revision": "3c5ee475be622df764938de97e4281a7b07ffa58",
+      "stems": ["vocals", "drums", "bass", "other", "guitar", "piano"],
+      "files": [
+        {
+          "filename": "5c90dfd2.safetensors",
+          "size": 54885744,
+          "sha256": "d2a1745f0744721f6b8ca5bf469b67c651ea5ed1b52998cab033b2158609d411",
+          "download_url": "https://huggingface.co/adefossez/HTDemucs-6s/resolve/3c5ee475be622df764938de97e4281a7b07ffa58/5c90dfd2.safetensors",
+          "source_url": "https://huggingface.co/adefossez/HTDemucs-6s/blob/3c5ee475be622df764938de97e4281a7b07ffa58/5c90dfd2.safetensors"
+        }
+      ],
+      "distributed": false,
       "license": "No licence granted: the Demucs author states the weights' licence is unclear and likely non-commercial.",
       "licence_notice_version": 1,
       "licence_notice": "These weights are not part of StemForge and are not covered by StemForge's GPL-3.0 licence. The Demucs author states their licence is unclear: the training data included research-only MusDB material, and FAIR's models are likely non-commercial. Download only if that is acceptable to you."

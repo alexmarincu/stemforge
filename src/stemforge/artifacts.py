@@ -65,7 +65,7 @@ from datetime import UTC, datetime
 from math import ceil
 from pathlib import Path, PurePosixPath
 from types import MappingProxyType
-from typing import Final, cast
+from typing import Final, Protocol, cast
 from uuid import uuid4
 
 from stemforge import errors
@@ -95,7 +95,6 @@ PCM_F32_BYTES_PER_MINUTE: Final = 21_200_000
 PREVIEW_BYTES_PER_MINUTE: Final = 1_440_000
 EXPORT_WAV24_BYTES_PER_MINUTE: Final = 15_900_000
 YOUTUBE_IMPORT_BYTES_PER_MINUTE: Final = 24_000_000
-MODEL_BYTES: Final = 84_025_440
 JOB_HEADROOM: Final = 1.2
 FREE_SPACE_HEADROOM: Final = 1.5
 
@@ -115,6 +114,13 @@ _WINDOWS_RESERVED: Final = frozenset(
 # ---------------------------------------------------------------------------
 # Disk-space estimates (pure)
 # ---------------------------------------------------------------------------
+
+
+class ModelFootprint(Protocol):
+    """The sum of a model's pinned weight files, without importing the store."""
+
+    @property
+    def total_size_bytes(self) -> int: ...
 
 
 def estimate_import_bytes(
@@ -137,10 +143,14 @@ def estimate_import_bytes(
     )
 
 
-def estimate_separation_bytes(duration_s: float) -> int:
-    """Five WAVs plus five previews, including the 1.2 job headroom."""
+def estimate_separation_bytes(duration_s: float, *, outputs: int = 5) -> int:
+    """The model's WAVs plus their previews, including the 1.2 job headroom."""
+    if outputs < 1:
+        raise ValueError("outputs must be positive")
     minutes = _minutes(duration_s)
-    return ceil(5 * (PCM_F32_BYTES_PER_MINUTE + PREVIEW_BYTES_PER_MINUTE) * minutes * JOB_HEADROOM)
+    return ceil(
+        outputs * (PCM_F32_BYTES_PER_MINUTE + PREVIEW_BYTES_PER_MINUTE) * minutes * JOB_HEADROOM
+    )
 
 
 def estimate_render_bytes(duration_s: float, *, outputs: int = 1) -> int:
@@ -153,9 +163,9 @@ def estimate_render_bytes(duration_s: float, *, outputs: int = 1) -> int:
     )
 
 
-def estimate_model_install_bytes() -> int:
-    """Two model copies plus 256 MiB of working room."""
-    return 2 * MODEL_BYTES + 256 * MIB
+def estimate_model_install_bytes(spec: ModelFootprint) -> int:
+    """Two copies of the model's files plus 256 MiB of working room."""
+    return 2 * spec.total_size_bytes + 256 * MIB
 
 
 def estimate_export_bytes(duration_s: float) -> int:
