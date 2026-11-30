@@ -11,7 +11,7 @@ and the source offer is [`SOURCE_OFFER.md`](../SOURCE_OFFER.md).
 
 | Component | Version | Licence | Notice |
 |---|---|---|---|
-| FFmpeg and ffprobe | n9.0.2-57-gd838f9f9ae | `GPL-3.0-or-later` | [`ffmpeg/NOTICE.md`](./ffmpeg/NOTICE.md) |
+| FFmpeg and ffprobe | n9.0.2-982-g836df4e858 | `GPL-3.0-or-later` | [`ffmpeg/NOTICE.md`](./ffmpeg/NOTICE.md) |
 | Rubber Band Library | 4.0.0 | `GPL-2.0-or-later` | [`rubberband/NOTICE.md`](./rubberband/NOTICE.md) |
 | libsndfile | 1.2.2 | `LGPL-2.1-or-later` | [`libsndfile/NOTICE.md`](./libsndfile/NOTICE.md) |
 | Deno | 2.9.8 | `MIT` | [`deno/NOTICE.md`](./deno/NOTICE.md) |

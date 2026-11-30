@@ -2,9 +2,10 @@
 # Verify a downloaded StemForge release asset directory before publication.
 #
 # The heavy archive inspection lives in scripts/release_assets.py (stdlib only);
-# this entry point is POSIX sh so the publish job can run it with no Python
-# environment beyond the system interpreter. It extracts the AppImage itself so
-# the licence tree is checked against the bytes the user downloads.
+# this entry point is POSIX sh so the publish job can run it with the project's
+# Python. STEMFORGE_PYTHON selects that interpreter, and a plain python3 is the
+# local fallback. It extracts the AppImage itself so the licence tree is checked
+# against the bytes the user downloads.
 #
 # Usage:
 #   scripts/verify-release.sh --dir <assets> --tag v<version>
@@ -22,6 +23,7 @@ tag=""
 vendor_lock=""
 skip_sums=0
 no_innoextract=0
+python=${STEMFORGE_PYTHON:-python3}
 
 usage() {
     cat <<'EOF'
@@ -88,16 +90,16 @@ done
 [ -f "$repo_root/packaging/release.toml" ] || fail "missing $repo_root/packaging/release.toml"
 [ -f "$repo_root/scripts/generate_notices.py" ] || fail "missing the notices generator"
 [ -f "$repo_root/scripts/release_assets.py" ] || fail "missing scripts/release_assets.py"
-command -v python3 >/dev/null 2>&1 || fail "python3 is required"
+command -v "$python" >/dev/null 2>&1 || fail "$python is required (set STEMFORGE_PYTHON)"
 
 # No placeholder may reach a tag. The canonical gate is
 # the notices generator, so this is the same check CI's licensing job runs.
-if ! python3 "$repo_root/scripts/generate_notices.py" --check-release --root "$repo_root"; then
+if ! "$python" "$repo_root/scripts/generate_notices.py" --check-release --root "$repo_root"; then
     echo "FAIL  release.config         packaging/release.toml carries a placeholder"
     exit 1
 fi
 
-version=$(python3 "$repo_root/scripts/release_assets.py" version --repo-root "$repo_root") ||
+version=$("$python" "$repo_root/scripts/release_assets.py" version --repo-root "$repo_root") ||
     fail "cannot read the release version"
 [ -n "$version" ] || fail "the release version is empty"
 
@@ -137,7 +139,7 @@ if [ "$no_innoextract" -eq 1 ]; then
 fi
 
 set +e
-python3 "$repo_root/scripts/release_assets.py" "$@"
+"$python" "$repo_root/scripts/release_assets.py" "$@"
 status=$?
 set -e
 exit "$status"

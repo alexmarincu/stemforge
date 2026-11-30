@@ -152,6 +152,18 @@ def test_publish_waits_in_the_protected_release_environment(workflow: dict[str, 
     assert "--draft=false" in step_text
 
 
+def test_publish_verifies_with_the_project_python(workflow: dict[str, Any]) -> None:
+    publish = workflow["jobs"]["publish"]
+    assert any(
+        str(step.get("uses", "")).startswith("astral-sh/setup-uv")
+        and step.get("with", {}).get("python-version") == "3.14"
+        for step in publish["steps"]
+    )
+    commands = "\n".join(str(step.get("run", "")) for step in publish["steps"])
+    assert "uv python find 3.14" in commands
+    assert "STEMFORGE_PYTHON" in commands
+
+
 def test_prepare_asserts_the_tag_and_runs_the_notice_gates(workflow: dict[str, Any]) -> None:
     prepare = workflow["jobs"]["prepare"]
     checkout = next(
@@ -891,6 +903,18 @@ def test_vendor_unpack_rejects_a_path_escape(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 # Release notes
 # ---------------------------------------------------------------------------
+
+
+def test_sources_job_runs_the_project_python(workflow: dict[str, Any]) -> None:
+    sources = workflow["jobs"]["sources"]
+    assert any(
+        str(step.get("uses", "")).startswith("astral-sh/setup-uv")
+        and step.get("with", {}).get("python-version") == "3.14"
+        for step in sources["steps"]
+    )
+    commands = "\n".join(str(step.get("run", "")) for step in sources["steps"])
+    assert "uv run --no-project --python 3.14 python scripts/fetch_sources.py" in commands
+    assert "python3 scripts/fetch_sources.py" not in commands
 
 
 def test_release_notes_name_the_shipped_yt_dlp_and_unsigned_caveat() -> None:

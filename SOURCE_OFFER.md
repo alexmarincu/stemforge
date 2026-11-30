@@ -35,8 +35,8 @@ physically performing source distribution.
 
 | Component | Version | Licence | Targets | Archive | SHA-256 |
 |---|---|---|---|---|---|
-| `ffmpeg` | `n9.0.2-57-gd838f9f9ae` | `GPL-3.0-or-later` | linux-x86_64 | https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-15-12-40/ffmpeg-n9.0.2-57-gd838f9f9ae-linux64-gpl-9.0.tar.xz | `72836132863e0d40e2af74a8ef59c32b10771aed0c8540b634fb77db2e6e3ae2` |
-| `ffmpeg` | `n9.0.2-57-gd838f9f9ae` | `GPL-3.0-or-later` | windows-x64 | https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-15-12-40/ffmpeg-n9.0.2-57-gd838f9f9ae-win64-gpl-9.0.zip | `11b387a88ad24ee6d78bae7d24a2417834737e6ac00f0a36ca67fead1e924eff` |
+| `ffmpeg` | `n9.0.2-982-g836df4e858` | `GPL-3.0-or-later` | linux-x86_64 | https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-27-12-42/ffmpeg-n9.0.2-982-g836df4e858-linux64-gpl-9.0.tar.xz | `a236601b679237dece06c8dbf1662cdb138f197c8109c9fa4ae5f0e884d61ffb` |
+| `ffmpeg` | `n9.0.2-982-g836df4e858` | `GPL-3.0-or-later` | windows-x64 | https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-27-12-42/ffmpeg-n9.0.2-982-g836df4e858-win64-gpl-9.0.zip | `a9c7e217d2fdbac732c90aa080bda550a75240f2c290ecb7d09cc78a5ef17679` |
 | `deno` | `2.9.8` | `MIT` | linux-x86_64 | https://github.com/denoland/deno/releases/download/v2.9.8/deno-x86_64-unknown-linux-gnu.zip | `e890975bc2549807bbcc0b584ffafda72cc7c93349dd99c80483dd784f6c4609` |
 | `deno` | `2.9.8` | `MIT` | windows-x64 | https://github.com/denoland/deno/releases/download/v2.9.8/deno-x86_64-pc-windows-msvc.zip | `cba84b26e0df5ae7f74fc66b86a95b866872a86292ebd84fa1e959927edd93bf` |
 | `rubberband` | `4.0.0` | `GPL-2.0-or-later` | linux-x86_64, windows-x64 | https://github.com/breakfastquay/rubberband/archive/refs/tags/v4.0.0.tar.gz | `24300f48a8014b7c863b573a9647e61b1b19b37875e2cdd92005e64c6424d266` |
@@ -44,10 +44,10 @@ physically performing source distribution.
 
 The source bundle also contains:
 
-- FFmpeg at version commit `d838f9f9ae` and every external library named
+- FFmpeg at version commit `836df4e858` and every external library named
   by the shipped `ffmpeg -buildconf`, at the `SCRIPT_COMMIT` recorded in
-  BtbN's pinned build scripts;
-- BtbN's build scripts at `autobuild-2026-11-15-12-40`;
+  FFmpeg-Builds' pinned build scripts;
+- FFmpeg-Builds' build scripts at `autobuild-2026-11-27-12-42`;
 - Rubber Band at tag `v4.0.0` and libsndfile `1.2.2`, built with their
   exact recorded configure lines (see each `LICENSES/*/BUILDINFO.txt`);
 - `lameenc` 1.9.0 at commit `77aba334` and LAME 4.0
@@ -79,8 +79,8 @@ and build-only packages are marked; they are not part of the frozen app.
 
 The shipped `ffmpeg -buildconf` output is captured by the release build
 into `LICENSES/ffmpeg/BUILDINFO.txt`; the committed
-`packaging/vendor.lock.json` records the BtbN tag, version commit, and
-archive SHA-256 that reproduce it.
+`packaging/vendor.lock.json` records the FFmpeg-Builds tag, version
+commit, and archive SHA-256 that reproduce it.
 
 ## Not included
 

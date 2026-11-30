@@ -23,8 +23,8 @@ Release page: <https://github.com/alexmarincu/stemforge/releases>.
 
 | Component | Version | Licence | Built from |
 |---|---|---|---|
-| `ffmpeg` | `n9.0.2-57-gd838f9f9ae` | `GPL-3.0-or-later` | BtbN GPL static archive (Linux and Windows) |
-| `ffprobe` | `n9.0.2-57-gd838f9f9ae` | `GPL-3.0-or-later` | BtbN GPL static archive (same archive as `ffmpeg`) |
+| `ffmpeg` | `n9.0.2-982-g836df4e858` | `GPL-3.0-or-later` | FFmpeg-Builds GPL static archive (Linux and Windows) |
+| `ffprobe` | `n9.0.2-982-g836df4e858` | `GPL-3.0-or-later` | FFmpeg-Builds GPL static archive (same archive as `ffmpeg`) |
 | `deno` | `2.9.8` | `MIT` | Deno release archive (Linux and Windows) |
 | `rubberband` | `4.0.0` | `GPL-2.0-or-later` | Source tag archive, Meson build |
 | `libsndfile` | `1.2.2` | `LGPL-2.1-or-later` | Source tarball, CMake shared-library build |
@@ -33,8 +33,8 @@ Release page: <https://github.com/alexmarincu/stemforge/releases>.
 
 | Component | Target | File | Size (bytes) | SHA-256 |
 |---|---|---|---:|---|
-| `ffmpeg` | `linux-x86_64` | `ffmpeg-n9.0.2-57-gd838f9f9ae-linux64-gpl-9.0.tar.xz` | 152700372 | `72836132863e0d40e2af74a8ef59c32b10771aed0c8540b634fb77db2e6e3ae2` |
-| `ffmpeg` | `windows-x64` | `ffmpeg-n9.0.2-57-gd838f9f9ae-win64-gpl-9.0.zip` | 194990151 | `11b387a88ad24ee6d78bae7d24a2417834737e6ac00f0a36ca67fead1e924eff` |
+| `ffmpeg` | `linux-x86_64` | `ffmpeg-n9.0.2-982-g836df4e858-linux64-gpl-9.0.tar.xz` | 62627364 | `a236601b679237dece06c8dbf1662cdb138f197c8109c9fa4ae5f0e884d61ffb` |
+| `ffmpeg` | `windows-x64` | `ffmpeg-n9.0.2-982-g836df4e858-win64-gpl-9.0.zip` | 198451723 | `a9c7e217d2fdbac732c90aa080bda550a75240f2c290ecb7d09cc78a5ef17679` |
 | `deno` | `linux-x86_64` | `deno-x86_64-unknown-linux-gnu.zip` | 41963064 | `e890975bc2549807bbcc0b584ffafda72cc7c93349dd99c80483dd784f6c4609` |
 | `deno` | `windows-x64` | `deno-x86_64-pc-windows-msvc.zip` | 42917472 | `cba84b26e0df5ae7f74fc66b86a95b866872a86292ebd84fa1e959927edd93bf` |
 | `rubberband` | `linux-x86_64`, `windows-x64` | `rubberband-4.0.0.tar.gz` | 290305 | `24300f48a8014b7c863b573a9647e61b1b19b37875e2cdd92005e64c6424d266` |
@@ -54,11 +54,11 @@ Archive URLs are recorded once in the lock. The source-built components:
 
 ## FFmpeg corresponding source
 
-The BtbN build is GPLv3 static. The corresponding-source bundle must include:
+The FFmpeg-Builds build is GPLv3 static. The corresponding-source bundle must include:
 
-- the FFmpeg source at the version commit `gd838f9f9ae` and every external
+- the FFmpeg source at the version commit `g836df4e858` and every external
   library named by the shipped `ffmpeg -buildconf` at its `SCRIPT_COMMIT`;
-- BtbN's build scripts at tag `autobuild-2026-11-15-12-40`;
+- FFmpeg-Builds' build scripts at tag `autobuild-2026-11-27-12-42`;
 - the exact configure line captured from `ffmpeg -buildconf` into
   `LICENSES/ffmpeg/BUILDINFO.txt` by the release job.
 
