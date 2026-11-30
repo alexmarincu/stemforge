@@ -14,7 +14,7 @@
   },
   "components": {
     "ffmpeg": {
-      "version": "n9.0.2-57-gd838f9f9ae",
+      "version": "n9.0.2-982-g836df4e858",
       "version_flag": "-version",
       "license": "GPL-3.0-or-later",
       "license_texts": [
@@ -23,63 +23,63 @@
       "provenance": {
         "project": "FFmpeg",
         "homepage": "https://ffmpeg.org/",
-        "build_project": "BtbN/FFmpeg-Builds",
-        "build_repository": "https://github.com/BtbN/FFmpeg-Builds",
-        "build_scripts_url": "https://github.com/BtbN/FFmpeg-Builds/tree/autobuild-2026-11-15-12-40",
-        "release_tag": "autobuild-2026-11-15-12-40",
-        "version_commit": "d838f9f9ae",
+        "build_project": "FFmpeg-Builds/FFmpeg-Builds",
+        "build_repository": "https://github.com/FFmpeg-Builds/FFmpeg-Builds",
+        "build_scripts_url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/tree/autobuild-2026-11-27-12-42",
+        "release_tag": "autobuild-2026-11-27-12-42",
+        "version_commit": "836df4e858",
         "build": "GPL static, --enable-gpl --enable-version3 --disable-debug",
         "buildinfo": "The shipped `ffmpeg -buildconf` is recorded in LICENSES/ffmpeg/BUILDINFO.txt."
       },
       "targets": {
         "linux-x86_64": {
           "kind": "archive",
-          "url": "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-15-12-40/ffmpeg-n9.0.2-57-gd838f9f9ae-linux64-gpl-9.0.tar.xz",
-          "filename": "ffmpeg-n9.0.2-57-gd838f9f9ae-linux64-gpl-9.0.tar.xz",
-          "size": 152700372,
-          "sha256": "72836132863e0d40e2af74a8ef59c32b10771aed0c8540b634fb77db2e6e3ae2",
+          "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-27-12-42/ffmpeg-n9.0.2-982-g836df4e858-linux64-gpl-9.0.tar.xz",
+          "filename": "ffmpeg-n9.0.2-982-g836df4e858-linux64-gpl-9.0.tar.xz",
+          "size": 62627364,
+          "sha256": "a236601b679237dece06c8dbf1662cdb138f197c8109c9fa4ae5f0e884d61ffb",
           "archive_format": "tar.xz",
           "install": [
             {
               "from": "bin/ffmpeg",
               "to": "ffmpeg/ffmpeg",
               "executable": true,
-              "sha256": "3bfd3efb3208bcd1d7600bdd3f2bdc8b3ee0964265364414204a50b8bad9be25"
+              "sha256": "7882b1a50fdeb5dd5e80d6cac6dfbd6cafcccd2b7de75db9d02fab606bb7ff2b"
             },
             {
               "from": "bin/ffprobe",
               "to": "ffmpeg/ffprobe",
               "executable": true,
-              "sha256": "d9717831fbc178cc64232c944aa372cc726a5c1077f8b31e1e234a89ca534c9d"
+              "sha256": "72522490500662d961bb0f72fe047ace31b1ce5efd556fdd2da9e4df4ca71454"
             }
           ]
         },
         "windows-x64": {
           "kind": "archive",
-          "url": "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-15-12-40/ffmpeg-n9.0.2-57-gd838f9f9ae-win64-gpl-9.0.zip",
-          "filename": "ffmpeg-n9.0.2-57-gd838f9f9ae-win64-gpl-9.0.zip",
-          "size": 194990151,
-          "sha256": "11b387a88ad24ee6d78bae7d24a2417834737e6ac00f0a36ca67fead1e924eff",
+          "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-27-12-42/ffmpeg-n9.0.2-982-g836df4e858-win64-gpl-9.0.zip",
+          "filename": "ffmpeg-n9.0.2-982-g836df4e858-win64-gpl-9.0.zip",
+          "size": 198451723,
+          "sha256": "a9c7e217d2fdbac732c90aa080bda550a75240f2c290ecb7d09cc78a5ef17679",
           "archive_format": "zip",
           "install": [
             {
               "from": "bin/ffmpeg.exe",
               "to": "ffmpeg/ffmpeg.exe",
               "executable": true,
-              "sha256": "9886c618fcbb33d42df41f3cc102d495a90473e66b7180a63e02b0c3015d93d6"
+              "sha256": "ca822978e7a1561b3b533cd8867c86b69d8a6d37a2b8727c3c171f2d358a608b"
             },
             {
               "from": "bin/ffprobe.exe",
               "to": "ffmpeg/ffprobe.exe",
               "executable": true,
-              "sha256": "482155f54c6a578e28ad173e9cebc973de63b32eaf4403e0abc9a4779405c4d9"
+              "sha256": "675dfc2dd18e86570b44415f91ddacd603e79dc7f2d25063ddc2a9471f24a69c"
             }
           ]
         }
       }
     },
     "ffprobe": {
-      "version": "n9.0.2-57-gd838f9f9ae",
+      "version": "n9.0.2-982-g836df4e858",
       "version_flag": "-version",
       "license": "GPL-3.0-or-later",
       "license_texts": [
@@ -88,44 +88,44 @@
       "provenance": {
         "project": "FFmpeg",
         "homepage": "https://ffmpeg.org/",
-        "build_project": "BtbN/FFmpeg-Builds",
-        "build_repository": "https://github.com/BtbN/FFmpeg-Builds",
-        "build_scripts_url": "https://github.com/BtbN/FFmpeg-Builds/tree/autobuild-2026-11-15-12-40",
-        "release_tag": "autobuild-2026-11-15-12-40",
-        "version_commit": "d838f9f9ae",
+        "build_project": "FFmpeg-Builds/FFmpeg-Builds",
+        "build_repository": "https://github.com/FFmpeg-Builds/FFmpeg-Builds",
+        "build_scripts_url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/tree/autobuild-2026-11-27-12-42",
+        "release_tag": "autobuild-2026-11-27-12-42",
+        "version_commit": "836df4e858",
         "build": "GPL static, --enable-gpl --enable-version3 --disable-debug",
         "buildinfo": "The shipped `ffprobe -buildconf` is recorded in LICENSES/ffmpeg/BUILDINFO.txt."
       },
       "targets": {
         "linux-x86_64": {
           "kind": "archive",
-          "url": "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-15-12-40/ffmpeg-n9.0.2-57-gd838f9f9ae-linux64-gpl-9.0.tar.xz",
-          "filename": "ffmpeg-n9.0.2-57-gd838f9f9ae-linux64-gpl-9.0.tar.xz",
-          "size": 152700372,
-          "sha256": "72836132863e0d40e2af74a8ef59c32b10771aed0c8540b634fb77db2e6e3ae2",
+          "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-27-12-42/ffmpeg-n9.0.2-982-g836df4e858-linux64-gpl-9.0.tar.xz",
+          "filename": "ffmpeg-n9.0.2-982-g836df4e858-linux64-gpl-9.0.tar.xz",
+          "size": 62627364,
+          "sha256": "a236601b679237dece06c8dbf1662cdb138f197c8109c9fa4ae5f0e884d61ffb",
           "archive_format": "tar.xz",
           "install": [
             {
               "from": "bin/ffprobe",
               "to": "ffmpeg/ffprobe",
               "executable": true,
-              "sha256": "d9717831fbc178cc64232c944aa372cc726a5c1077f8b31e1e234a89ca534c9d"
+              "sha256": "72522490500662d961bb0f72fe047ace31b1ce5efd556fdd2da9e4df4ca71454"
             }
           ]
         },
         "windows-x64": {
           "kind": "archive",
-          "url": "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-15-12-40/ffmpeg-n9.0.2-57-gd838f9f9ae-win64-gpl-9.0.zip",
-          "filename": "ffmpeg-n9.0.2-57-gd838f9f9ae-win64-gpl-9.0.zip",
-          "size": 194990151,
-          "sha256": "11b387a88ad24ee6d78bae7d24a2417834737e6ac00f0a36ca67fead1e924eff",
+          "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-27-12-42/ffmpeg-n9.0.2-982-g836df4e858-win64-gpl-9.0.zip",
+          "filename": "ffmpeg-n9.0.2-982-g836df4e858-win64-gpl-9.0.zip",
+          "size": 198451723,
+          "sha256": "a9c7e217d2fdbac732c90aa080bda550a75240f2c290ecb7d09cc78a5ef17679",
           "archive_format": "zip",
           "install": [
             {
               "from": "bin/ffprobe.exe",
               "to": "ffmpeg/ffprobe.exe",
               "executable": true,
-              "sha256": "482155f54c6a578e28ad173e9cebc973de63b32eaf4403e0abc9a4779405c4d9"
+              "sha256": "675dfc2dd18e86570b44415f91ddacd603e79dc7f2d25063ddc2a9471f24a69c"
             }
           ]
         }
@@ -405,25 +405,25 @@
     "sources": [
       {
         "component": "ffmpeg",
-        "version": "n9.0.2-57-gd838f9f9ae",
+        "version": "n9.0.2-982-g836df4e858",
         "license": "GPL-3.0-or-later",
         "targets": [
           "linux-x86_64"
         ],
-        "url": "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-15-12-40/ffmpeg-n9.0.2-57-gd838f9f9ae-linux64-gpl-9.0.tar.xz",
-        "sha256": "72836132863e0d40e2af74a8ef59c32b10771aed0c8540b634fb77db2e6e3ae2",
-        "source": "ffmpeg -buildconf is shipped in LICENSES/ffmpeg/BUILDINFO.txt; BtbN build scripts and every external library at SCRIPT_COMMIT"
+        "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-27-12-42/ffmpeg-n9.0.2-982-g836df4e858-linux64-gpl-9.0.tar.xz",
+        "sha256": "a236601b679237dece06c8dbf1662cdb138f197c8109c9fa4ae5f0e884d61ffb",
+        "source": "ffmpeg -buildconf is shipped in LICENSES/ffmpeg/BUILDINFO.txt; FFmpeg-Builds build scripts and every external library at SCRIPT_COMMIT"
       },
       {
         "component": "ffmpeg",
-        "version": "n9.0.2-57-gd838f9f9ae",
+        "version": "n9.0.2-982-g836df4e858",
         "license": "GPL-3.0-or-later",
         "targets": [
           "windows-x64"
         ],
-        "url": "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-15-12-40/ffmpeg-n9.0.2-57-gd838f9f9ae-win64-gpl-9.0.zip",
-        "sha256": "11b387a88ad24ee6d78bae7d24a2417834737e6ac00f0a36ca67fead1e924eff",
-        "source": "ffmpeg -buildconf is shipped in LICENSES/ffmpeg/BUILDINFO.txt; BtbN build scripts and every external library at SCRIPT_COMMIT"
+        "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-27-12-42/ffmpeg-n9.0.2-982-g836df4e858-win64-gpl-9.0.zip",
+        "sha256": "a9c7e217d2fdbac732c90aa080bda550a75240f2c290ecb7d09cc78a5ef17679",
+        "source": "ffmpeg -buildconf is shipped in LICENSES/ffmpeg/BUILDINFO.txt; FFmpeg-Builds build scripts and every external library at SCRIPT_COMMIT"
       },
       {
         "component": "deno",

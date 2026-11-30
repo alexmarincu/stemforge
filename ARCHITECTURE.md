@@ -666,7 +666,7 @@ the lock.
 
 | Tool | Version | Licence | Notes |
 |---|---|---|---|
-| FFmpeg and ffprobe | `n9.0.2-57-gd838f9f9ae` | GPL-3.0-or-later | Static GPL build from BtbN; the build configuration is recorded in `LICENSES/ffmpeg/BUILDINFO.txt`. |
+| FFmpeg and ffprobe | `n9.0.2-982-g836df4e858` | GPL-3.0-or-later | Static GPL build from FFmpeg-Builds; the build configuration is recorded in `LICENSES/ffmpeg/BUILDINFO.txt`. |
 | Rubber Band | 4.0.0 | GPL-2.0-or-later | CLI built from the pinned tag. |
 | libsndfile | 1.2.2 | LGPL-2.1-or-later | Co-located with Rubber Band; the Linux loader needs `LD_LIBRARY_PATH` or the `$ORIGIN` rpath. |
 | Deno | 2.9.8 | MIT | JavaScript runtime for yt-dlp's EJS support. |
