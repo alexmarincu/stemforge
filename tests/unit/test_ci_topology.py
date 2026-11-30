@@ -70,7 +70,7 @@ COVERAGE_PRODUCERS = {
 }
 
 # Recorded topology for the release workflow.
-RELEASE_WORKFLOW_SHA256 = "792163765e7e71d831f4fb71cf3a42316a8de5fa724ca06bcc9e23fef197df3c"
+RELEASE_WORKFLOW_SHA256 = "92499351b33f9de5752f34b57bf9eb8eecfdc289d9f72b63dd5a47da3a7a2d99"
 
 
 def _load(path: Path) -> dict[str, Any]:

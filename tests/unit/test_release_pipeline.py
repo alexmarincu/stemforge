@@ -160,6 +160,9 @@ def test_publish_verifies_with_the_project_python(workflow: dict[str, Any]) -> N
         for step in publish["steps"]
     )
     commands = "\n".join(str(step.get("run", "")) for step in publish["steps"])
+    # setup-uv only selects the interpreter; nothing installs it until a later
+    # uv command runs, so the publish job must install it before finding it.
+    assert "uv python install 3.14" in commands
     assert "uv python find 3.14" in commands
     assert "STEMFORGE_PYTHON" in commands
 
