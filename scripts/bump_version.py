@@ -46,7 +46,7 @@ def _rewrite_version(version_file: Path, version: str) -> bool:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("version", help="new version, for example 0.2.0")
+    parser.add_argument("version", help="new version, for example 1.2.3")
     args = parser.parse_args(argv)
 
     version = str(args.version)
