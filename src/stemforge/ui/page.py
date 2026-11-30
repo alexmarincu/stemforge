@@ -28,18 +28,21 @@ from nicegui.events import NativeEventArguments
 
 from stemforge import __version__, errors, i18n
 from stemforge.application import (
-    SEPARATION_OUTPUT_ROLES,
     ExportBatchItem,
     ExportBatchItemState,
     ExportBatchResult,
     JobView,
+    OutputRowView,
+    OutputVersion,
     PitchSet,
     PreflightView,
     PreviewTarget,
+    TrackOutputView,
     WorkspaceService,
 )
 from stemforge.domain.display import LabelRef, role_label_key
 from stemforge.domain.models import JobKind, OriginKind, RenderScope, Track
+from stemforge.domain.roles import INSTRUMENTAL_ROLE, PRESENTATION_OUTPUT_ROLES, STEM_ROLES
 from stemforge.errors import StemForgeError
 from stemforge.integration.dialogs import (
     AudioFileDialog,
@@ -85,11 +88,6 @@ POLL_INTERVAL_S: Final = 0.4
 # readable without sending a server round trip for every timeupdate.
 PLAYBACK_CLOCK_THROTTLE_S: Final = 1.0
 RECENT_VISIBLE: Final = 3
-OUTPUT_ROLES: Final = SEPARATION_OUTPUT_ROLES
-PRIMARY_ROLES: Final = OUTPUT_ROLES[:2]
-
-
-SECONDARY_ROLES: Final = OUTPUT_ROLES[2:]
 
 SHELL_CSS: Final = (
     theme.TOKENS_CSS
@@ -459,17 +457,6 @@ class Notice:
     failure: JobFailure
     origin: OriginKind | None = None
     retry: Callable[[], str | None] | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class OutputRow:
-    """One playable artifact row inside the active Outputs version."""
-
-    key: str
-    name: str
-    badges: tuple[str, ...]
-    preview: PreviewTarget | None
-    export_key: str | None
 
 
 class RecentEntry(Protocol):
@@ -987,14 +974,15 @@ class WorkspacePage:
                         .mark("detail-remove")
                         .tooltip(i18n.t("page.remove_track_tooltip"))
                     )
-            self._signal_path(track)
-            sets = self.service.pitch_sets(track)
-            rows, version_label = self._version_rows(track)
-            self._transport(track, rows, sets, version_label)
+            view = self.service.track_outputs(track, self._requested_version(track.track_id))
+            if view.fell_back:
+                self._active_key[track.track_id] = view.active.key
+            self._signal_path(track, view)
+            self._transport(track, view)
             with ui.element("div").classes("sf-two-up"):
-                self._pitch_card(track)
+                self._pitch_card(track, view.active.key)
                 self._separation_card(track)
-            self._outputs(track, sets)
+            self._outputs(track, view)
 
     def _empty_state(self) -> None:
         busy = self._busy()
@@ -1030,157 +1018,53 @@ class WorkspacePage:
                     "empty-model-card"
                 )
 
-    # -- version and output rows -------------------------------------------
+    # -- Output versions and rows ------------------------------------------
 
-    def _active_version(self, track: Track, sets: Sequence[PitchSet]) -> str:
-        key = self._valid_version_key(self._active_key.get(track.track_id, "original"), sets)
-        self._active_key[track.track_id] = key
-        return key
+    def _requested_version(self, track_id: str) -> str:
+        return self._active_key.get(track_id, "original")
 
-    @staticmethod
-    def _valid_version_key(key: str, sets: Sequence[PitchSet]) -> str:
-        if key != "original" and not any(item.render_key == key for item in sets):
-            return "original"
-        return key
-
-    def _version_label(self, key: str, sets: Sequence[PitchSet]) -> str:
-        if key == "original":
-            return i18n.t("common.original")
-        item = next((view for view in sets if view.render_key == key), None)
-        if item is None:
-            return i18n.t("common.original")
-        return formatting.label_text(item.label)
-
-    def _version_rows(self, track: Track) -> tuple[tuple[OutputRow, ...], str]:
-        sets = self.service.pitch_sets(track)
-        key = self._active_version(track, sets)
-        rows = self._rows_for(track, key, sets)
-        return rows, self._version_label(key, sets)
-
-    def _rows_for(
-        self,
-        track: Track,
-        version_key: str,
-        sets: Sequence[PitchSet],
-    ) -> tuple[OutputRow, ...]:
-        exports = {
-            (target.scope, target.role, target.render_key): target.key
-            for target in self.service.export_targets(track)
-        }
-        if version_key == "original":
-            original = next(
-                (
-                    item
-                    for item in self.service.preview_targets(track.track_id)
-                    if item.key == "original"
-                ),
-                None,
-            )
-            rows = [
-                OutputRow(
-                    key="original",
-                    name=i18n.t("common.original"),
-                    badges=(i18n.t("page.badge_source"),),
-                    preview=original,
-                    export_key=exports.get(("master", "original", None)),
-                )
-            ]
-            separation_sets = self.service.separation_sets(track)
-            if not separation_sets:
-                return tuple(rows)
-            set_key = separation_sets[-1].set_key
-            for role in OUTPUT_ROLES:
-                rows.append(
-                    OutputRow(
-                        key=role,
-                        name=formatting.role_label(role),
-                        badges=self._badges_for(role),
-                        preview=self.service.separation_preview_target(track, set_key, role),
-                        export_key=exports.get(("separation", role, None)),
-                    )
-                )
-            return tuple(rows)
-        item = next((view for view in sets if view.render_key == version_key), None)
-        if item is None:
-            return ()
-        shift = formatting.format_semitones(item.semitones)
-        if item.scope is RenderScope.ORIGINAL:
-            return (
-                OutputRow(
-                    key="master",
-                    name=i18n.t("page.outputs_shifted_master"),
-                    badges=(shift,),
-                    preview=self.service.pitch_render_preview_target(
-                        track, item.render_key, "original"
-                    ),
-                    export_key=exports.get(
-                        (RenderScope.ORIGINAL.value, "original", item.render_key)
-                    ),
-                ),
-            )
-        rows = []
-        for role in OUTPUT_ROLES:
-            rows.append(
-                OutputRow(
-                    key=role,
-                    name=formatting.role_label(role),
-                    badges=self._badges_for(role, shift=shift),
-                    preview=self.service.pitch_render_preview_target(track, item.render_key, role),
-                    export_key=exports.get((RenderScope.STEMS.value, role, item.render_key)),
-                )
-            )
-        return tuple(rows)
-
-    @staticmethod
-    def _badges_for(role: str, *, shift: str | None = None) -> tuple[str, ...]:
+    def _badges_for(self, row: OutputRowView, *, shift: str | None = None) -> tuple[str, ...]:
+        if row.key == "original":
+            return (i18n.t("page.badge_source"),)
+        if row.key == "master":
+            return (shift,) if shift is not None else ()
         badges: list[str] = []
-        if role in PRIMARY_ROLES:
+        if row.primary:
             badges.append(i18n.t("page.badge_primary"))
-        if role == "instrumental":
+        if row.role == INSTRUMENTAL_ROLE:
             badges.append(i18n.t("page.badge_sum"))
-        if role in SECONDARY_ROLES:
+        if row.role in STEM_ROLES and not row.primary:
             badges.append(i18n.t("page.badge_stem"))
         if shift is not None:
             badges.append(shift)
         return tuple(badges)
 
-    def _pitch_card(self, track: Track) -> None:
-        sets = self.service.pitch_sets(track)
-        self._pitch.build(
-            track,
-            active_key=self._active_version(track, sets),
-            busy=self._busy(),
-        )
+    def _pitch_card(self, track: Track, active_key: str) -> None:
+        self._pitch.build(track, active_key=active_key, busy=self._busy())
 
     def _separation_card(self, track: Track) -> None:
         self._separation.build(track, busy=self._busy())
 
-    def _transport(
-        self,
-        track: Track,
-        rows: Sequence[OutputRow],
-        sets: Sequence[PitchSet],
-        version_label: str,
-    ) -> None:
+    def _transport(self, track: Track, view: TrackOutputView) -> None:
+        rows = view.active.outputs
         current = self._current_row(track, rows)
         playing = self._loaded_track_id == track.track_id and self._is_playing
         duration = track.duration_s or 0.0
         position = self._position_s if self._loaded_track_id == track.track_id else 0.0
         slider_max = duration if duration > 0 else 0.1
         self._seek_max = slider_max
-        latest = sets[-1] if sets else None
-        active_key = self._active_version(track, sets)
+        latest = view.versions[-1] if len(view.versions) > 1 else None
+        active_key = view.active.key
+        version_label = formatting.label_text(view.active.label)
         unavailable = self._preview_unavailable(
             track.track_id, current.preview if current is not None else None
         )
         if current is None or unavailable:
             now_text = i18n.t("page.transport_preview_unavailable")
         else:
-            now_text = current.name
+            now_text = formatting.label_text(current.label)
             if active_key != "original":
-                now_text = i18n.t(
-                    "page.now_playing_version", name=current.name, version=version_label
-                )
+                now_text = i18n.t("page.now_playing_version", name=now_text, version=version_label)
         with (
             ui.element("section")
             .classes("sf-transport")
@@ -1257,7 +1141,7 @@ class WorkspacePage:
                             "sf-control"
                             + (
                                 " is-active"
-                                if latest is not None and active_key == latest.render_key
+                                if latest is not None and active_key == latest.key
                                 else ""
                             )
                         )
@@ -1278,22 +1162,25 @@ class WorkspacePage:
                 )
                 export.set_enabled(not self._busy() and export_key is not None)
 
-    def _outputs(self, track: Track, sets: Sequence[PitchSet]) -> None:
-        active_key = self._active_version(track, sets)
-        rows = self._rows_for(track, active_key, sets)
+    def _outputs(self, track: Track, view: TrackOutputView) -> None:
+        rows = view.active.outputs
         with ui.element("section").classes("sf-card").mark("outputs"):
             with ui.element("div").classes("sf-card-head"):
                 ui.label(i18n.t("page.outputs_title")).classes("sf-card-title")
                 with ui.element("div").classes("sf-actions"):
-                    if sets:
-                        self._version_tabs(track, sets, active_key)
-                    batch_targets = self.service.export_batch_targets(track, active_key)
+                    if len(view.versions) > 1:
+                        self._version_tabs(track, view)
+                    batch_count = sum(
+                        1
+                        for row in rows
+                        if row.role in PRESENTATION_OUTPUT_ROLES and row.export_key is not None
+                    )
                     export_all = (
                         ui.button(
                             i18n.t("page.outputs_export_all"),
                             icon="file_download",
                             on_click=lambda _=None: self._open_export_batch(
-                                track, version_key=active_key
+                                track, version_key=view.active.key
                             ),
                             color=None,
                         )
@@ -1301,7 +1188,7 @@ class WorkspacePage:
                         .classes("sf-control")
                         .mark("outputs-export-all")
                     )
-                    export_all.set_enabled(not self._busy() and len(batch_targets) >= 2)
+                    export_all.set_enabled(not self._busy() and batch_count >= 2)
             if not rows or all(row.preview is None for row in rows):
                 ui.label(i18n.t("page.outputs_unavailable")).classes("sf-unavailable").mark(
                     "preview-unavailable"
@@ -1314,12 +1201,13 @@ class WorkspacePage:
                     open_path=self.context.open_path,
                 )
             expanded = track.track_id in self._show_all_stems
-            visible_roles = OUTPUT_ROLES if expanded else PRIMARY_ROLES
             for row in rows:
-                if row.key not in ("original", "master") and row.key not in visible_roles:
+                if row.key not in ("original", "master") and not expanded and not row.primary:
                     continue
-                self._output_row(track, row)
-            has_secondary = any(row.key in SECONDARY_ROLES for row in rows)
+                self._output_row(track, row, view.active)
+            has_secondary = any(
+                row.role in PRESENTATION_OUTPUT_ROLES and not row.primary for row in rows
+            )
             if has_secondary:
                 if expanded:
                     (
@@ -1344,53 +1232,51 @@ class WorkspacePage:
                         .classes("sf-fineprint")
                         .mark("outputs-show-more")
                     )
-            elif active_key == "original" and not self.service.has_separation(track):
+            elif view.active.key == "original" and not view.has_separation:
                 self._outputs_placeholder(track, running=self._separation_running(track))
 
-    def _version_tabs(self, track: Track, sets: Sequence[PitchSet], active_key: str) -> None:
+    def _version_tabs(self, track: Track, view: TrackOutputView) -> None:
         with ui.element("div").classes("sf-tabs").mark("output-tabs"):
+            original = view.versions[0]
             (
                 ui.button(
-                    i18n.t("common.original"),
-                    on_click=lambda _=None: self._select_version(track.track_id, "original"),
+                    formatting.label_text(original.label),
+                    on_click=lambda _=None: self._select_version(track.track_id, original.key),
                     color=None,
                 )
                 .props("flat dense no-caps")
                 .classes(
-                    "sf-version-tab sf-control" + (" is-active" if active_key == "original" else "")
+                    "sf-version-tab sf-control"
+                    + (" is-active" if view.active.key == original.key else "")
                 )
                 .mark("output-tab", "output-tab-original")
             )
-            for item in sets:
+            for version in view.versions[1:]:
                 classes = "sf-version-tab sf-control"
-                if item.render_key == active_key:
+                if version.key == view.active.key:
                     classes += " is-active"
-                if item.based_on_earlier_separation:
+                if version.stale:
                     classes += " is-stale"
-                label = formatting.label_text(item.label)
-                text = (
-                    i18n.t("page.version_tab_stale", label=label)
-                    if item.based_on_earlier_separation
-                    else label
-                )
+                label = formatting.label_text(version.label)
+                text = i18n.t("page.version_tab_stale", label=label) if version.stale else label
                 (
                     ui.button(
                         text,
-                        on_click=lambda _=None, key=item.render_key: self._select_version(
+                        on_click=lambda _=None, key=version.key: self._select_version(
                             track.track_id, key
                         ),
                         color=None,
                     )
                     .props("flat dense no-caps")
                     .classes(classes)
-                    .mark("output-tab", f"output-tab-{item.render_key}")
+                    .mark("output-tab", f"output-tab-{version.key}")
                 )
 
     def _preview_unavailable(self, track_id: str, preview: PreviewTarget | None) -> bool:
         """Whether the browser already failed to load this artifact."""
         return preview is not None and (track_id, preview.key) in self._unavailable_previews
 
-    def _output_row(self, track: Track, row: OutputRow) -> None:
+    def _output_row(self, track: Track, row: OutputRowView, version: OutputVersion) -> None:
         playing = (
             self._loaded_track_id == track.track_id
             and self._loaded_preview is not None
@@ -1404,6 +1290,9 @@ class WorkspacePage:
             classes += " is-playing"
         if unavailable:
             classes += " is-unavailable"
+        shift = (
+            formatting.format_semitones(version.semitones) if version.scope is not None else None
+        )
         with ui.element("div").classes(classes).mark("output-row", f"output-row-{row.key}"):
             play = (
                 ui.button(
@@ -1417,10 +1306,11 @@ class WorkspacePage:
             )
             self._apply_play_enabled(play, available=not unavailable)
             with ui.element("div").classes("sf-output-main"):
-                ui.label(row.name).classes("sf-output-name")
-                if row.badges:
+                ui.label(formatting.label_text(row.label)).classes("sf-output-name")
+                badges = self._badges_for(row, shift=shift)
+                if badges:
                     with ui.element("div").classes("sf-output-badges"):
-                        for badge in row.badges:
+                        for badge in badges:
                             ui.label(badge).classes("sf-stem-badge")
                         if row.preview is not None and (
                             level_adjusted := formatting.level_adjusted_label(row.preview.gain_db)
@@ -1429,7 +1319,7 @@ class WorkspacePage:
                                 "output-level-adjusted", f"output-level-{row.key}"
                             )
                 if unavailable:
-                    self._repair_action(track, row)
+                    self._repair_action(track, row, version)
             ui.label(formatting.format_duration(track.duration_s)).classes("sf-output-duration")
             export = (
                 ui.button(
@@ -1446,20 +1336,19 @@ class WorkspacePage:
             export.set_enabled(not self._busy() and row.export_key is not None)
             export.tooltip(i18n.t("page.outputs_export_tooltip"))
 
-    def _repair_action(self, track: Track, row: OutputRow) -> None:
+    def _repair_action(self, track: Track, row: OutputRowView, version: OutputVersion) -> None:
         """An unavailable row names the repair for its kind."""
-        active_key = self._active_version(track, self.service.pitch_sets(track))
         with (
             ui.element("div")
             .classes("sf-output-repair")
             .mark("output-repair", f"output-repair-{row.key}")
         ):
-            if active_key != "original":
+            if version.scope is not None:
                 ui.label(i18n.t("page.outputs_repair_render"))
                 button = (
                     ui.button(
                         i18n.t("page.outputs_repair_render_action"),
-                        on_click=lambda _=None: self._rerender(track, active_key),
+                        on_click=lambda _=None: self._rerender(track, version),
                         color=None,
                     )
                     .props("flat dense no-caps size=sm")
@@ -1489,26 +1378,22 @@ class WorkspacePage:
                 )
             button.set_enabled(not self._busy())
 
-    def _rerender(self, track: Track, render_key: str) -> None:
-        item = next(
-            (view for view in self.service.pitch_sets(track) if view.render_key == render_key),
-            None,
-        )
-        if item is None or self._busy():
+    def _rerender(self, track: Track, version: OutputVersion) -> None:
+        if version.scope is None or self._busy():
             return
         try:
-            job_id = self.service.render_pitch(track, item.semitones, item.scope)
+            job_id = self.service.render_pitch(track, version.semitones, version.scope)
         except StemForgeError as error:
             self._pitch.record_failure(
                 track.track_id,
                 JobFailure.from_error(error),
-                item.semitones,
-                item.scope,
+                version.semitones,
+                version.scope,
             )
             return
         except ValueError:
             return
-        self._pitch_job_started(job_id, track.track_id, item.semitones, item.scope)
+        self._pitch_job_started(job_id, track.track_id, version.semitones, version.scope)
 
     def _outputs_placeholder(self, track: Track, *, running: bool) -> None:
         with ui.element("div").classes("sf-placeholder").mark("outputs-placeholder"):
@@ -1530,7 +1415,7 @@ class WorkspacePage:
                 )
                 button.set_enabled(not self._busy())
 
-    def _current_row(self, track: Track, rows: Sequence[OutputRow]) -> OutputRow | None:
+    def _current_row(self, track: Track, rows: Sequence[OutputRowView]) -> OutputRowView | None:
         if self._loaded_track_id == track.track_id and self._loaded_preview is not None:
             match = next(
                 (
@@ -1545,11 +1430,15 @@ class WorkspacePage:
         return next((row for row in rows if row.preview is not None), None)
 
     def _select_ab(self, track: Track, side: str) -> None:
-        sets = self.service.pitch_sets(track)
-        if side == "original" or not sets:
+        if side == "original":
             self._select_version(track.track_id, "original")
             return
-        self._select_version(track.track_id, sets[-1].render_key)
+        view = self.service.track_outputs(track, self._requested_version(track.track_id))
+        latest = view.versions[-1] if len(view.versions) > 1 else None
+        self._select_version(
+            track.track_id,
+            latest.key if latest is not None else "original",
+        )
 
     def _select_version(self, track_id: str, key: str) -> None:
         """Switch one Track's active version; position never carries over."""
@@ -1559,14 +1448,13 @@ class WorkspacePage:
         )
         if track is None:
             return
-        sets = self.service.pitch_sets(track)
-        key = self._valid_version_key(key, sets)
-        self._active_key[track_id] = key
+        view = self.service.track_outputs(track, key)
+        self._active_key[track_id] = view.active.key
         manages_player = self._loaded_track_id == track_id or (
             self._loaded_track_id is None and self._selected_id == track_id
         )
         if manages_player:
-            rows = self._rows_for(track, key, sets)
+            rows = view.active.outputs
             still_present = self._loaded_preview is not None and any(
                 row.preview is not None and row.preview.key == self._loaded_preview.key
                 for row in rows
@@ -1604,8 +1492,10 @@ class WorkspacePage:
         )
         if track is None:
             return
-        rows, _ = self._version_rows(track)
-        row = next((item for item in rows if item.preview is not None), None)
+        view = self.service.track_outputs(track, self._requested_version(track_id))
+        if view.fell_back:
+            self._active_key[track_id] = view.active.key
+        row = next((item for item in view.active.outputs if item.preview is not None), None)
         if row is not None:
             self._toggle_row(track, row)
 
@@ -1616,12 +1506,14 @@ class WorkspacePage:
         )
         if track is None:
             return
-        rows, _ = self._version_rows(track)
-        row = self._current_row(track, rows)
+        view = self.service.track_outputs(track, self._requested_version(track_id))
+        if view.fell_back:
+            self._active_key[track_id] = view.active.key
+        row = self._current_row(track, view.active.outputs)
         if row is not None:
             self._toggle_row(track, row)
 
-    def _toggle_row(self, track: Track, row: OutputRow) -> None:
+    def _toggle_row(self, track: Track, row: OutputRowView) -> None:
         preview = row.preview
         if preview is None:
             return
@@ -1635,7 +1527,7 @@ class WorkspacePage:
             return
         self._start_preview(track, row, resume=same)
 
-    def _start_preview(self, track: Track, row: OutputRow, *, resume: bool) -> None:
+    def _start_preview(self, track: Track, row: OutputRowView, *, resume: bool) -> None:
         player = self._player
         preview = row.preview
         if player is None or preview is None or not self._playback_allowed():
@@ -1742,30 +1634,30 @@ class WorkspacePage:
         self._refresh_playback()
 
     def _fallback_version(self, track_id: str) -> tuple[str, PreviewTarget] | None:
-        """Original first, then the other sets."""
+        """Original first, then the other sets, then the active one."""
         track = next(
             (item for item in self.service.snapshot().tracks if item.track_id == track_id),
             None,
         )
         if track is None:
             return None
-        sets = self.service.pitch_sets(track)
-        active = self._active_version(track, sets)
-        if active == "original":
-            keys = ["original", *(item.render_key for item in sets)]
+        view = self.service.track_outputs(track, self._requested_version(track_id))
+        original = view.versions[0]
+        if view.active.key == original.key:
+            ordered = view.versions
         else:
-            keys = [
-                "original",
-                *(item.render_key for item in sets if item.render_key != active),
-                active,
-            ]
-        for key in keys:
-            for row in self._rows_for(track, key, sets):
+            ordered = (
+                original,
+                *(version for version in view.versions[1:] if version.key != view.active.key),
+                view.active,
+            )
+        for version in ordered:
+            for row in version.outputs:
                 if row.preview is None:
                     continue
                 if self._preview_unavailable(track_id, row.preview):
                     continue
-                return key, row.preview
+                return version.key, row.preview
         return None
 
     def _seek(self, event: events.ValueChangeEventArguments[float | None]) -> None:
@@ -2935,12 +2827,14 @@ class WorkspacePage:
         return sets[-1] if sets else None
 
     def _track_has_playable(self, track: Track) -> bool:
-        rows, _ = self._version_rows(track)
-        return any(row.preview is not None for row in rows)
+        view = self.service.track_outputs(track, self._requested_version(track.track_id))
+        if view.fell_back:
+            self._active_key[track.track_id] = view.active.key
+        return any(row.preview is not None for row in view.active.outputs)
 
-    def _signal_path(self, track: Track) -> None:
-        has_stems = self.service.has_separation(track)
-        latest = self._latest_render(track)
+    def _signal_path(self, track: Track, view: TrackOutputView) -> None:
+        has_stems = view.has_separation
+        latest = view.versions[-1] if len(view.versions) > 1 else None
         with ui.element("div").classes("sf-sigpath").mark("signal-path"):
             with ui.element("span").classes("sf-chip is-done"):
                 ui.icon("check", size="xs")

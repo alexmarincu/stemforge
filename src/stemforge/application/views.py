@@ -12,17 +12,14 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from types import MappingProxyType
-from typing import Final, Protocol
+from typing import Protocol
 
 from stemforge.artifacts import RemoveReport
 from stemforge.domain.display import LabelRef
 from stemforge.domain.models import ExportBatchItemState as ExportBatchItemState
 from stemforge.domain.models import RenderScope, Track
 from stemforge.domain.progress import CodedText
-from stemforge.domain.roles import PRESENTATION_OUTPUT_ROLES
 from stemforge.engines.media import ExportFormat
-
-SEPARATION_OUTPUT_ROLES: Final = PRESENTATION_OUTPUT_ROLES
 
 
 class PreflightCheckView(Protocol):

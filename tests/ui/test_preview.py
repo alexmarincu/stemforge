@@ -25,6 +25,7 @@ from stemforge.application import ServiceEngines, WorkspaceService
 from stemforge.artifacts import ArtifactStore
 from stemforge.domain.display import RENDER_LABEL_KEY
 from stemforge.domain.models import Track
+from stemforge.domain.roles import PRESENTATION_OUTPUT_ROLES
 from stemforge.integration.dialogs import normalize_selected_paths
 from stemforge.jobs.runner import JobRunner
 from stemforge.platform import preflight
@@ -148,7 +149,7 @@ class Harness:
     @staticmethod
     def _preview_entries(staging: Path, source: str) -> list[dict[str, object]]:
         files: list[dict[str, object]] = []
-        for role in page.OUTPUT_ROLES:
+        for role in PRESENTATION_OUTPUT_ROLES:
             payload = f"{role} {source} preview".encode()
             name = f"{role}_preview.mp3"
             (staging / name).write_bytes(payload)
@@ -229,7 +230,7 @@ def _shifted_master(semitones: int) -> str:
     """The transport title for the active shifted master at ``semitones``."""
     return i18n.t(
         "page.now_playing_version",
-        name=i18n.t("page.outputs_shifted_master"),
+        name=i18n.t("output.shifted_master"),
         version=formatting.display_label(RENDER_LABEL_KEY, {"semitones": semitones}),
     )
 

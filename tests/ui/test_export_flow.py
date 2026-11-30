@@ -557,7 +557,7 @@ async def test_output_rows_and_the_transport_open_the_sheet_on_that_target(
 
         # The transport exports what is loaded: the active render's first row.
         user.find(marker="ab-preview").click()
-        await user.should_see(marker="now-playing", content=i18n.t("page.outputs_shifted_master"))
+        await user.should_see(marker="now-playing", content=i18n.t("output.shifted_master"))
         user.find(marker="export-action").click()
         await user.should_see(marker="export-sheet")
         assert _only(user, "export-source-label").text == formatting.display_label(
