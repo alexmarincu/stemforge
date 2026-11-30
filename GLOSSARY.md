@@ -76,6 +76,12 @@ The unshifted master Artifact of a Track, presented first in Outputs. It is the 
 
 _Avoid_: Source file, raw file.
 
+## Output version
+
+The selection shown by the Outputs card's version tabs: Original — the Track's canonical master plus the current Separation's outputs — or one Render set. It is a presentation grouping, not an Artifact set: the Original selection spans a Source's canonical audio and a Separation's outputs. Selecting one never changes the Cache.
+
+_Avoid_: Output tab, output group; Artifact set when the selection is meant.
+
 ## Partial
 
 A file that is still being written and has not been promoted to an Artifact. Partials are never played, exported, or counted as cached audio, and they do not survive a restart.
