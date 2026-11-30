@@ -433,7 +433,7 @@
   "separation.model.identity": "{repo} · revizia {revision}… · {size} octeți",
   "separation.model.notice": "Aceste ponderi **nu fac parte din StemForge** și **nu sunt acoperite de licența GPL-3.0 a StemForge**. Autorul Demucs afirmă că licența lor este neclară: datele de antrenare au inclus material MusDB destinat doar cercetării, iar modelele FAIR sunt probabil necomerciale. Descarcă doar dacă acest lucru este acceptabil pentru tine.",
   "separation.model.retry": "Reîncearcă descărcarea",
-  "separation.model.summary": "htdemucs rulează local. Ponderile se descarcă o singură dată de pe Hugging Face și sunt verificate prin SHA-256 ({size}).",
+  "separation.model.summary": "{model} rulează local. Ponderile se descarcă o singură dată de pe Hugging Face și sunt verificate prin SHA-256 ({size}).",
   "separation.model.title": "Modelul de separare nu este instalat",
   "separation.not_separated": "Neseparat · htdemucs · CPU",
   "separation.not_separated_hint": "Separă această piesă în patru stemuri și un Instrumental.",

@@ -96,7 +96,7 @@ def model_licence_copy(spec: ModelSpec) -> ModelLicenceCopy:
     megabytes = f"{spec.total_size_bytes / 1_000_000:.0f} MB"
     return ModelLicenceCopy(
         title=i18n.t("separation.model.title"),
-        summary=i18n.t("separation.model.summary", size=megabytes),
+        summary=i18n.t("separation.model.summary", model=spec.name, size=megabytes),
         identity=i18n.t(
             "separation.model.identity",
             repo=spec.repo_id,

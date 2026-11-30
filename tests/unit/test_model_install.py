@@ -28,6 +28,7 @@ from stemforge.models import (
     ModelStore,
     ModelWeightFile,
     default_spec,
+    load_spec,
 )
 from stemforge.pipeline.model_job import ModelInstallJob, ModelInstallResult
 from stemforge.platform.paths import AppPaths
@@ -242,6 +243,16 @@ def test_model_licence_copy_states_the_unclear_licence() -> None:
     assert "likely non-commercial" in copy.notice
     assert copy.accept_label == "Download model"
     assert copy.details_label == "Licence details"
+
+
+def test_model_licence_copy_names_each_non_default_model() -> None:
+    fine_tuned = formatting.model_licence_copy(load_spec("htdemucs_ft"))
+    six_stems = formatting.model_licence_copy(load_spec("htdemucs_6s"))
+
+    assert fine_tuned.summary.startswith("htdemucs_ft runs locally")
+    assert "336 MB" in fine_tuned.summary
+    assert six_stems.summary.startswith("htdemucs_6s runs locally")
+    assert "55 MB" in six_stems.summary
 
 
 # --- Model store -----------------------------------------------------------

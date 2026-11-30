@@ -427,7 +427,7 @@
   "separation.model.identity": "{repo} · revision {revision}… · {size} bytes",
   "separation.model.notice": "These weights are **not part of StemForge** and are **not covered by StemForge's GPL-3.0 licence**. The Demucs author states their licence is unclear: the training data included research-only MusDB material, and FAIR's models are likely non-commercial. Download only if that is acceptable to you.",
   "separation.model.retry": "Retry download",
-  "separation.model.summary": "htdemucs runs locally. The weights download once from Hugging Face and are verified by SHA-256 ({size}).",
+  "separation.model.summary": "{model} runs locally. The weights download once from Hugging Face and are verified by SHA-256 ({size}).",
   "separation.model.title": "Separation model not installed",
   "separation.not_separated": "Not separated · htdemucs · CPU",
   "separation.not_separated_hint": "Separate this track into four stems and an Instrumental.",
