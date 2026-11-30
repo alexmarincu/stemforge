@@ -634,7 +634,10 @@ class SeparationCard:
         self._job = None
         self._last_change_at = None
         for track_id, failure in tuple(self._failures.items()):
-            if failure.code == errors.SEPARATION_MODEL_MISSING:
+            if failure.code != errors.SEPARATION_MODEL_MISSING:
+                continue
+            failure_model = _failure_model(failure)
+            if name is None or failure_model is None or failure_model == name:
                 self._failures.pop(track_id, None)
         self.build.refresh()
 

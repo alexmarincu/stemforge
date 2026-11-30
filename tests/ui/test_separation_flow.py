@@ -1393,6 +1393,45 @@ async def test_a_checksum_failure_retries_only_that_model_and_never_blocks_anoth
         harness.runner.stop(timeout=10)
 
 
+async def test_installing_another_model_keeps_the_checksum_retry_for_the_first(
+    tmp_path: Path,
+) -> None:
+    harness = Harness(
+        root=tmp_path,
+        media=FakeMedia(duration_s=DURATION_S),
+        separation=FakeSeparation(),
+        dialog=FakeDialog(),
+        transport=ScriptedTransport([MemoryResponse(FINE_TUNED_PAYLOAD)]),
+        tiny_model=True,
+        install_model=True,
+    )
+    harness.runner.start()
+    try:
+        async for user, workspace_page in _open_page(harness):
+            await _import(harness, user, workspace_page)
+            standard = harness.catalog.store("htdemucs")
+            standard.path().write_bytes(b"x" * len(PAYLOAD))
+
+            user.find(marker="separation-action").click()
+            await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+            await _poll(user, workspace_page)
+            await user.should_see(marker="model-download-retry")
+
+            user.find(marker="separation-model-htdemucs_ft").click()
+            await asyncio.sleep(0)
+            user.find(marker="model-download").click()
+            await _finish_jobs(harness, user, workspace_page, expected_jobs=3)
+            await _poll(user, workspace_page)
+
+            user.find(marker="separation-model-htdemucs").click()
+            await asyncio.sleep(0)
+            await user.should_see(marker="separation-gate")
+            await user.should_see(marker="model-download-retry")
+            assert standard.is_installed() is False
+    finally:
+        harness.runner.stop(timeout=10)
+
+
 async def test_the_empty_state_model_card_names_the_preferred_model(tmp_path: Path) -> None:
     harness = Harness(
         root=tmp_path,
