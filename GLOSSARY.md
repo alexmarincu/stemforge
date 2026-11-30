@@ -48,7 +48,7 @@ _Avoid_: Load, add, ingest
 
 ## Instrumental
 
-The non-vocal mix of a Track, stored as a derived Artifact (the sum of the non-vocal Stems) and presented as one of the two primary Separation outputs. It is not a Stem.
+The non-vocal mix of a Track, stored as a derived Artifact (the sum of the Separation model's non-vocal Stems) and presented as one of the two primary Separation outputs. It is not a Stem.
 
 ## Interface language
 
@@ -62,7 +62,7 @@ A long-running local operation with observable progress and cancellation: import
 
 ## Model weights
 
-The pretrained parameters of the separation model. They are a third-party download, not part of StemForge's licensed bundle, and are not covered by its GPL-3.0 licence.
+The pretrained parameters of a Separation model, downloaded separately for each model. They are a third-party download, not part of StemForge's licensed bundle, and are not covered by its GPL-3.0 licence.
 
 ## Native file
 
@@ -114,7 +114,13 @@ _Avoid_: Passthrough export, native export, raw export.
 
 ## Separation
 
-The local process that splits a Track into Stems using a separation model.
+The local process that splits a Track into Stems using a Separation model.
+
+## Separation model
+
+The pretrained model a Separation runs, chosen for that Separation and recorded with it. It determines which Stems the Separation produces: Standard (`htdemucs`) and Fine-tuned (`htdemucs_ft`) yield four, Six stems (`htdemucs_6s`) yields six. It is not the Model weights themselves.
+
+_Avoid_: engine, algorithm, separator.
 
 ## Source
 
@@ -126,7 +132,7 @@ The shipped statement that identifies where Corresponding Source can be obtained
 
 ## Stem
 
-An isolated component of a Track produced by Separation. StemForge generates four (vocals, drums, bass, other) and presents Vocals and Instrumental as the primary outputs.
+An isolated component of a Track produced by Separation. Which Stems a Separation produces depends on its Separation model: four (vocals, drums, bass, other) for Standard and Fine-tuned, or six (adding guitar and piano) for Six stems. Vocals and the Instrumental are presented as the primary outputs.
 
 ## Thin AppImage
 
