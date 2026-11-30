@@ -904,6 +904,14 @@ def test_release_notes_name_the_shipped_yt_dlp_and_unsigned_caveat() -> None:
     assert "Windows figures are unmeasured" in text
 
 
+def test_release_notes_name_the_headline_capabilities() -> None:
+    text = release_notes.render(REPO_ROOT)
+
+    assert "**Batch export:**" in text
+    assert "**Save original:**" in text
+    assert "Română" in text
+
+
 def test_release_notes_name_the_frozen_cpython_minor() -> None:
     with (REPO_ROOT / "pyproject.toml").open("rb") as handle:
         requires = str(tomllib.load(handle)["project"]["requires-python"])
