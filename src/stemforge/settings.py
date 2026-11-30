@@ -19,6 +19,7 @@ from typing import Final, cast
 
 from stemforge import i18n
 from stemforge.domain.models import ModelConsent, OriginKind
+from stemforge.errors import StemForgeError
 from stemforge.models.spec import MODEL_NAME, pinned_model_names
 from stemforge.platform.paths import AppPaths
 from stemforge.platform.storage import DEFAULT_CACHE_CAP_BYTES
@@ -486,14 +487,25 @@ def _parse_model_consent(payload: Mapping[str, object]) -> ModelConsent | None:
 
 
 def _parse_separation_model(payload: Mapping[str, object]) -> str:
-    """Read ``models.separation_model`` leniently: an unknown name is Standard."""
+    """Read ``models.separation_model`` leniently: an unknown name is Standard.
+
+    An unreadable pin falls back the same way instead of moving a valid document
+    aside as corrupt; the pin's own error stays with the model layer.
+    """
     models = payload.get("models")
     if not isinstance(models, Mapping):
         return MODEL_NAME
     record = models.get("separation_model")
-    if isinstance(record, str) and record in pinned_model_names():
-        return record
-    return MODEL_NAME
+    if not isinstance(record, str) or not record:
+        return MODEL_NAME
+    try:
+        pinned = pinned_model_names()
+    except StemForgeError:
+        _LOG.warning(
+            "the model pin is unreadable; using the Standard Separation model", exc_info=True
+        )
+        return MODEL_NAME
+    return record if record in pinned else MODEL_NAME
 
 
 def _parse_recent(item: object) -> RecentFile | None:

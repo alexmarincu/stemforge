@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from stemforge.domain.models import OriginKind
+from stemforge.platform import resources
 from stemforge.platform.paths import AppPaths
 from stemforge.settings import MAX_RECENT_FILES, SettingsStore
 
@@ -194,6 +195,25 @@ def test_an_invalid_persisted_language_falls_back_to_system_without_corrupt_reco
     assert store.settings.cache_cap_bytes == 1024
     assert [entry.source_id for entry in store.recent_files()] == ["keep"]
     assert store.model_consent() is not None
+    assert not list(paths.config.glob("settings.corrupt-*.json"))
+
+
+@pytest.mark.unit
+def test_an_unreadable_model_pin_falls_back_to_standard_without_corrupt_recovery(
+    paths: AppPaths, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (paths.config / "settings.json").write_text(
+        json.dumps({"schema_version": 1, "models": {"separation_model": "htdemucs_ft"}}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        resources, "models_lock_path", lambda: paths.data / "models" / "unreadable.lock.json"
+    )
+
+    store = SettingsStore(paths)
+
+    assert store.separation_model == "htdemucs"
+    assert store.path.is_file()
     assert not list(paths.config.glob("settings.corrupt-*.json"))
 
 
