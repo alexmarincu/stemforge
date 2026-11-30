@@ -16,6 +16,7 @@ __all__ = [
     "NON_VOCAL_ROLES",
     "OUTPUT_ROLES",
     "PRESENTATION_OUTPUT_ROLES",
+    "PRIMARY_OUTPUT_ROLES",
     "STEM_ROLES",
 ]
 
@@ -32,3 +33,6 @@ PRESENTATION_OUTPUT_ROLES: Final[tuple[str, ...]] = (
     "bass",
     "other",
 )
+# The two outputs the card badges as primary and shows first when collapsed.
+# Primary is a grouping from the glossary, not a prefix of the display order.
+PRIMARY_OUTPUT_ROLES: Final[tuple[str, ...]] = ("vocals", INSTRUMENTAL_ROLE)

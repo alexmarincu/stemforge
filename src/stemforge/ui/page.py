@@ -974,9 +974,7 @@ class WorkspacePage:
                         .mark("detail-remove")
                         .tooltip(i18n.t("page.remove_track_tooltip"))
                     )
-            view = self.service.track_outputs(track, self._requested_version(track.track_id))
-            if view.fell_back:
-                self._active_key[track.track_id] = view.active.key
+            view = self._effective_view(track)
             self._signal_path(track, view)
             self._transport(track, view)
             with ui.element("div").classes("sf-two-up"):
@@ -1023,6 +1021,20 @@ class WorkspacePage:
     def _requested_version(self, track_id: str) -> str:
         return self._active_key.get(track_id, "original")
 
+    def _effective_view(
+        self,
+        track: Track,
+        requested: str | None = None,
+    ) -> TrackOutputView:
+        """The requested view, writing a fallback back into the selection."""
+        view = self.service.track_outputs(
+            track,
+            self._requested_version(track.track_id) if requested is None else requested,
+        )
+        if view.fell_back:
+            self._active_key[track.track_id] = view.active.key
+        return view
+
     def _badges_for(self, row: OutputRowView, *, shift: str | None = None) -> tuple[str, ...]:
         if row.key == "original":
             return (i18n.t("page.badge_source"),)
@@ -1053,7 +1065,7 @@ class WorkspacePage:
         position = self._position_s if self._loaded_track_id == track.track_id else 0.0
         slider_max = duration if duration > 0 else 0.1
         self._seek_max = slider_max
-        latest = view.versions[-1] if len(view.versions) > 1 else None
+        latest = view.latest
         active_key = view.active.key
         version_label = formatting.label_text(view.active.label)
         unavailable = self._preview_unavailable(
@@ -1170,11 +1182,7 @@ class WorkspacePage:
                 with ui.element("div").classes("sf-actions"):
                     if len(view.versions) > 1:
                         self._version_tabs(track, view)
-                    batch_count = sum(
-                        1
-                        for row in rows
-                        if row.role in PRESENTATION_OUTPUT_ROLES and row.export_key is not None
-                    )
+                    batch_targets = self.service.export_batch_targets(track, view.active.key)
                     export_all = (
                         ui.button(
                             i18n.t("page.outputs_export_all"),
@@ -1188,7 +1196,7 @@ class WorkspacePage:
                         .classes("sf-control")
                         .mark("outputs-export-all")
                     )
-                    export_all.set_enabled(not self._busy() and batch_count >= 2)
+                    export_all.set_enabled(not self._busy() and len(batch_targets) >= 2)
             if not rows or all(row.preview is None for row in rows):
                 ui.label(i18n.t("page.outputs_unavailable")).classes("sf-unavailable").mark(
                     "preview-unavailable"
@@ -1433,11 +1441,10 @@ class WorkspacePage:
         if side == "original":
             self._select_version(track.track_id, "original")
             return
-        view = self.service.track_outputs(track, self._requested_version(track.track_id))
-        latest = view.versions[-1] if len(view.versions) > 1 else None
+        view = self._effective_view(track)
         self._select_version(
             track.track_id,
-            latest.key if latest is not None else "original",
+            view.latest.key if view.latest is not None else "original",
         )
 
     def _select_version(self, track_id: str, key: str) -> None:
@@ -1448,7 +1455,7 @@ class WorkspacePage:
         )
         if track is None:
             return
-        view = self.service.track_outputs(track, key)
+        view = self._effective_view(track, key)
         self._active_key[track_id] = view.active.key
         manages_player = self._loaded_track_id == track_id or (
             self._loaded_track_id is None and self._selected_id == track_id
@@ -1492,9 +1499,7 @@ class WorkspacePage:
         )
         if track is None:
             return
-        view = self.service.track_outputs(track, self._requested_version(track_id))
-        if view.fell_back:
-            self._active_key[track_id] = view.active.key
+        view = self._effective_view(track)
         row = next((item for item in view.active.outputs if item.preview is not None), None)
         if row is not None:
             self._toggle_row(track, row)
@@ -1506,9 +1511,7 @@ class WorkspacePage:
         )
         if track is None:
             return
-        view = self.service.track_outputs(track, self._requested_version(track_id))
-        if view.fell_back:
-            self._active_key[track_id] = view.active.key
+        view = self._effective_view(track)
         row = self._current_row(track, view.active.outputs)
         if row is not None:
             self._toggle_row(track, row)
@@ -1641,7 +1644,7 @@ class WorkspacePage:
         )
         if track is None:
             return None
-        view = self.service.track_outputs(track, self._requested_version(track_id))
+        view = self._effective_view(track)
         original = view.versions[0]
         if view.active.key == original.key:
             ordered = view.versions
@@ -2828,13 +2831,11 @@ class WorkspacePage:
 
     def _track_has_playable(self, track: Track) -> bool:
         view = self.service.track_outputs(track, self._requested_version(track.track_id))
-        if view.fell_back:
-            self._active_key[track.track_id] = view.active.key
         return any(row.preview is not None for row in view.active.outputs)
 
     def _signal_path(self, track: Track, view: TrackOutputView) -> None:
         has_stems = view.has_separation
-        latest = view.versions[-1] if len(view.versions) > 1 else None
+        latest = view.latest
         with ui.element("div").classes("sf-sigpath").mark("signal-path"):
             with ui.element("span").classes("sf-chip is-done"):
                 ui.icon("check", size="xs")

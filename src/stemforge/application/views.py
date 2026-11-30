@@ -178,6 +178,11 @@ class TrackOutputView:
     fell_back: bool
     has_separation: bool
 
+    @property
+    def latest(self) -> OutputVersion | None:
+        """The newest Render version, or ``None`` when only Original exists."""
+        return self.versions[-1] if len(self.versions) > 1 else None
+
 
 @dataclass(frozen=True, slots=True)
 class ExportedFile:

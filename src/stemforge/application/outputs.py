@@ -19,11 +19,10 @@ from stemforge.domain.display import (
     role_label_key,
 )
 from stemforge.domain.models import RenderScope, Track
-from stemforge.domain.roles import PRESENTATION_OUTPUT_ROLES
+from stemforge.domain.roles import PRESENTATION_OUTPUT_ROLES, PRIMARY_OUTPUT_ROLES
 from stemforge.pipeline.export_job import export_targets
 
 ORIGINAL_VERSION_KEY = "original"
-_PRIMARY_ROLES = frozenset(PRESENTATION_OUTPUT_ROLES[:2])
 _ExportKey = tuple[str, str, str | None]
 
 
@@ -97,7 +96,7 @@ def _original_version(
                     role=role,
                     preview=preview.separation_preview_target(track, set_key, role),
                     export_key=export_keys.get(("separation", role, None)),
-                    primary=role in _PRIMARY_ROLES,
+                    primary=role in PRIMARY_OUTPUT_ROLES,
                     label=LabelRef(key=role_label_key(role)),
                 )
             )
@@ -152,7 +151,7 @@ def _render_version(
                 role=role,
                 member=members.get(role),
                 export_key=export_keys.get((view.scope.value, role, view.artifact.render_key)),
-                primary=role in _PRIMARY_ROLES,
+                primary=role in PRIMARY_OUTPUT_ROLES,
                 label_key=role_label_key(role),
             )
             for role in PRESENTATION_OUTPUT_ROLES

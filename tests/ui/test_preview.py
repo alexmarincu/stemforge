@@ -332,9 +332,11 @@ async def test_the_playback_poll_resolves_only_the_loaded_preview(
 
         pitch_sets = Mock(return_value=())
         export_targets = Mock(return_value=())
+        track_outputs = Mock()
         preview_available = Mock(return_value=True)
         monkeypatch.setattr(harness.service, "pitch_sets", pitch_sets)
         monkeypatch.setattr(harness.service, "export_targets", export_targets)
+        monkeypatch.setattr(harness.service, "track_outputs", track_outputs)
         monkeypatch.setattr(harness.service, "preview_available", preview_available)
         with user:
             workspace_page.poll()
@@ -342,6 +344,7 @@ async def test_the_playback_poll_resolves_only_the_loaded_preview(
         preview_available.assert_called_once_with(track_id, "original")
         assert pitch_sets.call_count == 0
         assert export_targets.call_count == 0
+        assert track_outputs.call_count == 0
 
 
 async def test_the_playback_clock_is_throttled(harness: Harness) -> None:
