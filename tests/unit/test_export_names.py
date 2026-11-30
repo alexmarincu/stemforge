@@ -79,6 +79,8 @@ def test_a_multibyte_name_never_exceeds_the_byte_cap() -> None:
 def test_suggested_names_follow_the_pinned_pattern() -> None:
     assert suggest_base_name("Song") == "Song"
     assert suggest_base_name("Song", role="vocals") == "Song - Vocals"
+    assert suggest_base_name("Song", role="guitar") == "Song - Guitar"
+    assert suggest_base_name("Song", role="piano") == "Song - Piano"
     assert suggest_base_name("Song", role="instrumental") == "Song - Instrumental"
     assert suggest_base_name("Song", semitones=3) == "Song +3st"
     assert suggest_base_name("Song", role="vocals", semitones=3) == "Song - Vocals +3st"
@@ -91,6 +93,8 @@ def test_filename_role_labels_stay_english_and_outside_the_catalog() -> None:
         "vocals": "Vocals",
         "drums": "Drums",
         "bass": "Bass",
+        "guitar": "Guitar",
+        "piano": "Piano",
         "other": "Other",
         "instrumental": "Instrumental",
     }

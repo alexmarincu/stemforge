@@ -12,7 +12,7 @@ import pytest
 
 from stemforge import errors, i18n
 from stemforge.domain import display, progress
-from stemforge.domain.roles import INSTRUMENTAL_ROLE, STEM_ROLES
+from stemforge.domain.roles import ALL_STEM_ROLES, INSTRUMENTAL_ROLE
 from stemforge.ui import formatting
 
 pytestmark = pytest.mark.unit
@@ -215,7 +215,7 @@ def test_every_job_and_display_code_resolves_in_romanian() -> None:
         set(progress.STAGE_CODES)
         | set(progress.DETAIL_CODES)
         | set(display.DISPLAY_CODES)
-        | {display.role_label_key(role) for role in (*STEM_ROLES, INSTRUMENTAL_ROLE)}
+        | {display.role_label_key(role) for role in (*ALL_STEM_ROLES, INSTRUMENTAL_ROLE)}
     )
 
     for code in codes:

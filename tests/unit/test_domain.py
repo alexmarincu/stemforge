@@ -201,6 +201,46 @@ def test_roles_have_one_canonical_definition() -> None:
 
 
 @pytest.mark.unit
+def test_presentation_roles_keep_the_four_stem_order_and_add_guitar_and_piano() -> None:
+    from stemforge.domain.roles import presentation_roles
+
+    assert presentation_roles(("vocals", "drums", "bass", "other")) == (
+        "vocals",
+        "instrumental",
+        "drums",
+        "bass",
+        "other",
+    )
+    assert presentation_roles(("vocals", "drums", "bass", "other", "guitar", "piano")) == (
+        "vocals",
+        "instrumental",
+        "drums",
+        "bass",
+        "guitar",
+        "piano",
+        "other",
+    )
+
+
+@pytest.mark.unit
+def test_non_vocal_roles_follow_the_model_stem_set() -> None:
+    from stemforge.domain.roles import non_vocal_roles
+
+    assert non_vocal_roles(("vocals", "drums", "bass", "other")) == (
+        "drums",
+        "bass",
+        "other",
+    )
+    assert non_vocal_roles(("vocals", "drums", "bass", "other", "guitar", "piano")) == (
+        "drums",
+        "bass",
+        "guitar",
+        "piano",
+        "other",
+    )
+
+
+@pytest.mark.unit
 def test_job_kinds_and_states_match_the_decision_record() -> None:
     assert {kind.value for kind in JobKind} == {
         "import_local",

@@ -159,6 +159,12 @@ def main() -> int:
             written=("vocals", "drums", "bass", "other", "guitar"),
             emitted=("vocals", "drums", "bass", "other", "guitar"),
         )
+    if mode == "six-missing-role":
+        five = SIX[:-1]
+        return mode_ok(out, hello_stems=SIX, written=five, emitted=five, done=SIX)
+    if mode == "six-extra-role":
+        five = ("vocals", "drums", "bass", "other", "guitar")
+        return mode_ok(out, hello_stems=five, written=SIX, emitted=SIX, done=five)
     if mode == "done-missing-role":
         return mode_ok(out, done=("vocals", "drums", "bass"))
     if mode == "unknown-event":

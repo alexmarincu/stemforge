@@ -1,19 +1,17 @@
 """Separation Job: verify the model, run the worker, validate, sum, and commit.
 
-One function, :func:`run_separation_job`, owns everything a Separation produces
-: it re-verifies the pinned weights before
-spawning anything, runs the worker into ``staging/<job_id>/``, validates all five
-outputs (the worker writes Instrumental in-process), measures one presentation gain, encodes the
+One function, :func:`run_separation_job`, owns everything a Separation produces.
+It re-verifies the pinned weights before spawning anything, runs the worker into
+``staging/<job_id>/``, validates every output the model declares (the worker
+writes Instrumental in-process), measures one presentation gain, encodes the
 previews, writes the manifest last, and promotes the directory with one atomic
 rename. A cancel or failure removes the whole staging directory, so no partial
 separation becomes visible and an earlier successful Stems set stays playable.
 
-The worker writes all five outputs, including Instrumental as the float32 sum of
-the non-vocal stems while they are still in memory. The parent validates every
-WAV, measures one presentation gain, encodes the previews, writes the manifest,
-and promotes the directory with one atomic rename. A cancel or failure removes
-the whole staging directory, so no partial separation becomes visible and an
-earlier successful Stems set stays playable.
+The worker writes every output, including Instrumental as the float32 sum of
+that model's non-vocal Stems while they are still in memory. The parent validates
+every WAV, measures one presentation gain, encodes the previews, writes the
+manifest, and promotes the directory with one atomic rename.
 
 The manifest records a block-plan fingerprint. A future engine, model, or block
 change produces a different fingerprint, so a cache lookup can tell that an old
@@ -55,7 +53,7 @@ from stemforge.domain.progress import (
     CodedText,
     context_progress,
 )
-from stemforge.domain.roles import INSTRUMENTAL_ROLE, STEM_ROLES
+from stemforge.domain.roles import INSTRUMENTAL_ROLE, STEM_ROLES, non_vocal_roles
 from stemforge.engines.media import (
     CANONICAL_CHANNELS,
     CANONICAL_CODEC,
@@ -291,6 +289,7 @@ def run_separation_job(
             CodedText(
                 f"{len(output_roles)} outputs validated",
                 code=DETAIL_SEPARATION_OUTPUTS_VALIDATED,
+                context={"count": len(output_roles)},
             ),
         )
         cancel.check()
@@ -477,8 +476,7 @@ def _manifest(
         "block_plan": dict(plan),
         "block_plan_fingerprint": plan["fingerprint"],
         "instrumental": (
-            f"float32 sum of {', '.join(role for role in spec_stems if role != 'vocals')}, "
-            "written by the worker"
+            f"float32 sum of {', '.join(non_vocal_roles(spec_stems))}, written by the worker"
         ),
         "gain_db": gain_db,
         "peak_dbfs": max_peak_dbfs(peaks.values()),

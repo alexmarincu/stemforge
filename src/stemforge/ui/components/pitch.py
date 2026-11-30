@@ -5,9 +5,10 @@ later Render would ask for. Version tabs live in the Outputs card; nothing in
 this module touches an artifact, a manifest, or an engine. Every read and every
 Render goes through ``WorkspaceService``.
 
-The primary action follows the current scope: with Stems cached it renders the
-four stems and Instrumental; without them it renders the source master. A master
-set never satisfies a stems request, and the Outputs tabs keep both visible.
+The primary action follows the current scope: with Stems cached it renders every
+Stem the Separation produced plus the Instrumental; without them it renders the
+source master. A master set never satisfies a stems request, and the Outputs tabs
+keep both visible.
 """
 
 from __future__ import annotations

@@ -49,7 +49,12 @@ from stemforge.domain.progress import (
     CodedText,
     context_progress,
 )
-from stemforge.domain.roles import INSTRUMENTAL_ROLE, OUTPUT_ROLES, STEM_ROLES
+from stemforge.domain.roles import (
+    ALL_OUTPUT_ROLES,
+    ALL_STEM_ROLES,
+    INSTRUMENTAL_ROLE,
+    STEM_ROLES,
+)
 from stemforge.engines.media import (
     EXPORT_TAG_FIELDS,
     WAV_TAG_FIELDS,
@@ -210,7 +215,7 @@ def resolve_export_target(
         )
     if key.startswith("stem:"):
         role = key.removeprefix("stem:")
-        if role not in STEM_ROLES:
+        if role not in ALL_STEM_ROLES:
             return None
         separation = artifacts.find_separation(source_id, verify_hashes=verify_hashes)
         return (
@@ -422,7 +427,7 @@ def _master_target(source: SourceArtifact, title: str) -> ExportTarget | None:
 
 def _separation_targets(separation: SeparationArtifact, title: str) -> tuple[ExportTarget, ...]:
     targets: list[ExportTarget] = []
-    for role in (*STEM_ROLES, INSTRUMENTAL_ROLE):
+    for role in (*separation.stem_roles, INSTRUMENTAL_ROLE):
         target = _separation_target(separation, role, title)
         if target is not None:
             targets.append(target)
@@ -455,7 +460,7 @@ def _render_targets(render: RenderArtifact, title: str) -> tuple[ExportTarget, .
     if scope is RenderScope.ORIGINAL:
         roles = (ORIGINAL_ROLE,)
     elif scope is RenderScope.STEMS:
-        roles = OUTPUT_ROLES
+        roles = ALL_OUTPUT_ROLES
     else:
         return ()
     targets: list[ExportTarget] = []
@@ -472,7 +477,7 @@ def _render_target(render: RenderArtifact, role: str, title: str) -> ExportTarge
         return None
     if scope is RenderScope.ORIGINAL and role != ORIGINAL_ROLE:
         return None
-    if scope is RenderScope.STEMS and role not in OUTPUT_ROLES:
+    if scope is RenderScope.STEMS and role not in ALL_OUTPUT_ROLES:
         return None
     path = render.path_for(role)
     if path is None:

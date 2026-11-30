@@ -14,7 +14,7 @@ from stemforge.application.views import PreviewTarget
 from stemforge.artifacts import ArtifactStore, RenderArtifact
 from stemforge.domain.display import ORIGINAL_LABEL_KEY, LabelRef, role_label_key
 from stemforge.domain.models import RenderScope, Track
-from stemforge.domain.roles import INSTRUMENTAL_ROLE, PRESENTATION_OUTPUT_ROLES, STEM_ROLES
+from stemforge.domain.roles import INSTRUMENTAL_ROLE, presentation_roles
 
 ORIGINAL_PREVIEW_KEY: Final = "original"
 RENDER_MEMBER_PREFIX: Final = "render:"
@@ -29,11 +29,15 @@ def _render_primary_role(scope: RenderScope) -> str | None:
     return None
 
 
-def _render_member_role(scope: RenderScope, role: str) -> str | None:
+def _render_member_role(
+    scope: RenderScope,
+    role: str,
+    stem_roles: tuple[str, ...],
+) -> str | None:
     """The preview role for one named member of a render set."""
     if scope is RenderScope.ORIGINAL:
         return "original_preview" if role == "original" else None
-    if role not in (*STEM_ROLES, INSTRUMENTAL_ROLE):
+    if role != INSTRUMENTAL_ROLE and role not in stem_roles:
         return None
     return f"{role}_preview"
 
@@ -100,9 +104,9 @@ class PreviewService:
     ) -> PreviewTarget | None:
         """The preview of one member of a Render set.
 
-        A master set carries only its shifted master; a stems set carries Vocals,
-        Instrumental, Drums, Bass, and Other. The key is stable and unique across
-        versions so the single player can tell the rows apart.
+        A master set carries only its shifted master; a stems set carries every
+        role its manifest recorded, from Vocals through Other. The key is stable
+        and unique across versions so the single player can tell the rows apart.
         """
         view = next(
             (
@@ -119,14 +123,18 @@ class PreviewService:
     def render_member_targets(self, view: RenderView) -> Mapping[str, PreviewTarget]:
         """Every playable member of one Render set, keyed by role.
 
-        A master set carries only its shifted master; a stems set carries the
-        five Separation outputs. A missing preview is simply absent, so the row
-        can be marked unavailable rather than pointed at a URL that can only 404.
+        A master set carries only its shifted master; a stems set carries every
+        output its own manifest recorded. A missing preview is simply absent, so
+        the row can be marked unavailable rather than pointed at a URL that can
+        only 404.
         """
-        roles = ("original",) if view.scope is RenderScope.ORIGINAL else PRESENTATION_OUTPUT_ROLES
+        stem_roles = view.artifact.stem_roles
+        roles = (
+            ("original",) if view.scope is RenderScope.ORIGINAL else presentation_roles(stem_roles)
+        )
         targets: dict[str, PreviewTarget] = {}
         for role in roles:
-            file_role = _render_member_role(view.scope, role)
+            file_role = _render_member_role(view.scope, role, stem_roles)
             if file_role is None:
                 continue
             url = self._preview_url(view.artifact.path_for(file_role))
@@ -163,7 +171,7 @@ class PreviewService:
         artifact = self._artifacts.find_separation(track.source_id)
         if artifact is None or separation_key(artifact) != set_key:
             return None
-        if stem not in PRESENTATION_OUTPUT_ROLES:
+        if stem not in presentation_roles(artifact.stem_roles):
             return None
         path = artifact.path_for(f"{stem}_preview")
         url = self._preview_url(path)
@@ -239,17 +247,19 @@ class PreviewService:
         scope = _offered_render_scope(artifact)
         if scope is None:
             return None
-        file_role = _render_member_role(scope, role)
+        file_role = _render_member_role(scope, role, artifact.stem_roles)
         if file_role is None:
             return None
         return artifact.path_for(file_role)
 
     def _separation_member_path(self, track: Track, key: str) -> Path | None:
         set_key, _, stem = key.rpartition(":")
-        if not set_key or stem not in PRESENTATION_OUTPUT_ROLES:
+        if not set_key:
             return None
         artifact = self._artifacts.find_separation(track.source_id)
         if artifact is None or separation_key(artifact) != set_key:
+            return None
+        if stem not in presentation_roles(artifact.stem_roles):
             return None
         return artifact.path_for(f"{stem}_preview")
 

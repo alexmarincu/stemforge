@@ -21,7 +21,7 @@ from stemforge.engines.media import MediaTool
 from stemforge.engines.separation import SeparationEngine
 from stemforge.errors import StemForgeError
 from stemforge.jobs.job import Job, JobContext, JobRun
-from stemforge.models import MODEL_NAME, ModelCatalog, ModelSpec, ModelStore
+from stemforge.models import MODEL_NAME, ModelCatalog, ModelStore
 from stemforge.pipeline.separation_job import run_separation_job
 from stemforge.settings import SettingsStore
 
@@ -61,17 +61,11 @@ class SeparationService:
         artifact = self._artifacts.find_separation(track.source_id)
         if artifact is None:
             return ()
-        recorded = artifact.manifest.get("stems")
-        stem_roles = (
-            tuple(recorded)
-            if isinstance(recorded, list) and all(isinstance(role, str) for role in recorded)
-            else self._spec_for(self.separation_model(track)).stems
-        )
         return (
             SeparationSet(
                 set_key=separation_key(artifact),
                 created_at=artifact.created_at,
-                stem_roles=stem_roles,
+                stem_roles=artifact.stem_roles,
                 based_on_earlier_separation=False,
                 label=LabelRef(key=SEPARATION_LABEL_KEY),
             ),
@@ -211,7 +205,3 @@ class SeparationService:
         if not self._catalog.has(model):
             raise ValueError(f"unknown separation model: {model}")
         return model
-
-    def _spec_for(self, model: str | None) -> ModelSpec:
-        name = model if model is not None and self._catalog.has(model) else self._resolve(None)
-        return self._catalog.spec(name)

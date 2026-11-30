@@ -1,11 +1,11 @@
 """Batch Export Job: every output of one Artifact set, one format, one folder.
 
 A batch is one Job (ADR 0016). It plans the active version's outputs in card
-order — Vocals, Instrumental, Drums, Bass, Other — probes them once to check
-free space for the whole set, then runs the existing single-target
-:func:`~stemforge.pipeline.export_job.run_export_job` per item. Item-level
-failures are recorded and the rest continue; a destination-level failure stops
-the batch because every remaining item would fail the same way.
+order — Vocals and Instrumental first, then the remaining Stems, Other last — probes
+them once to check free space for the whole set, then runs the existing
+single-target :func:`~stemforge.pipeline.export_job.run_export_job` per item.
+Item-level failures are recorded and the rest continue; a destination-level
+failure stops the batch because every remaining item would fail the same way.
 
 Per-item outcomes are published through ``record`` as each item finishes. They
 cannot live in the runner's ``result_keys``: the runner keeps those only on
@@ -23,7 +23,7 @@ from stemforge.artifacts import ArtifactStore, require_free_space
 from stemforge.domain.display import LabelRef
 from stemforge.domain.models import ExportBatchItemState
 from stemforge.domain.progress import STAGE_EXPORT_BATCH_ITEM, Progress
-from stemforge.domain.roles import PRESENTATION_OUTPUT_ROLES
+from stemforge.domain.roles import ALL_STEM_ROLES, presentation_roles
 from stemforge.engines.media import ExportFormat, MediaTool
 from stemforge.errors import JobCancelled, StemForgeError
 from stemforge.jobs.job import JobContext
@@ -80,7 +80,8 @@ def batch_targets(
         selected = [target for target in targets if target.scope == "separation"]
     else:
         selected = [target for target in targets if target.render_key == version_key]
-    order = {role: index for index, role in enumerate(PRESENTATION_OUTPUT_ROLES)}
+    roles_present = {target.role for target in selected if target.role in ALL_STEM_ROLES}
+    order = {role: index for index, role in enumerate(presentation_roles(roles_present))}
     return tuple(sorted(selected, key=lambda target: order.get(target.role, len(order))))
 
 

@@ -228,7 +228,7 @@ def test_the_catalog_lists_three_models_with_labels_sizes_and_status(tmp_path: P
         4 * len(FINE_TUNED_PAYLOAD),
         len(SIX_STEMS_PAYLOAD),
     ]
-    assert [view.selectable for view in views] == [True, True, False]
+    assert [view.selectable for view in views] == [True, True, True]
     assert [view.slow for view in views] == [False, True, False]
     assert all(view.installed is False for view in views)
     assert catalog.names == ("htdemucs", "htdemucs_ft", "htdemucs_6s")

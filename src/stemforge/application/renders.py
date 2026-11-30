@@ -8,7 +8,6 @@ from dataclasses import dataclass, field
 from stemforge.artifacts import ArtifactStore, RenderArtifact, SeparationArtifact
 from stemforge.domain.display import LabelRef, render_label_key
 from stemforge.domain.models import RenderScope
-from stemforge.domain.roles import STEM_ROLES
 from stemforge.engines.pitch import MAX_SEMITONES, MIN_SEMITONES
 
 
@@ -111,9 +110,9 @@ def based_on_earlier_separation(
     current = {
         entry.role: entry.sha256
         for entry in separation.files
-        if entry.role in STEM_ROLES and entry.sha256 is not None
+        if entry.role in separation.stem_roles and entry.sha256 is not None
     }
     if not current:
         return False
-    roles = {role for role in STEM_ROLES if role in recorded or role in current}
+    roles = set(recorded) | set(separation.stem_roles)
     return any(recorded.get(role) != current.get(role) for role in roles)

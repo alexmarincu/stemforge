@@ -395,6 +395,40 @@ def test_a_different_reporting_order_is_the_same_role_set(
     ]
 
 
+def test_a_six_stem_model_missing_a_role_is_output_invalid(
+    harness: tuple[WorkerSeparationEngine, Path, Path, Path],
+) -> None:
+    engine, canonical, out, weights = harness
+    engine = WorkerSeparationEngine(
+        argv=[sys.executable, str(STUB_WORKER), "--mode", "six-missing-role"],
+        poll_interval_s=0.01,
+    )
+    roles = ("vocals", "drums", "bass", "other", "guitar", "piano")
+
+    with pytest.raises(StemForgeError) as raised:
+        run_engine(engine, canonical, out, weights, expected_stems=roles)
+
+    assert raised.value.code == errors.SEPARATION_OUTPUT_INVALID
+    assert "piano" in (raised.value.detail or "")
+
+
+def test_a_role_the_model_does_not_produce_is_output_invalid(
+    harness: tuple[WorkerSeparationEngine, Path, Path, Path],
+) -> None:
+    engine, canonical, out, weights = harness
+    engine = WorkerSeparationEngine(
+        argv=[sys.executable, str(STUB_WORKER), "--mode", "six-extra-role"],
+        poll_interval_s=0.01,
+    )
+    declared = ("vocals", "drums", "bass", "other", "guitar")
+
+    with pytest.raises(StemForgeError) as raised:
+        run_engine(engine, canonical, out, weights, expected_stems=declared)
+
+    assert raised.value.code == errors.SEPARATION_OUTPUT_INVALID
+    assert "piano" in (raised.value.detail or "")
+
+
 def test_a_missing_role_is_output_invalid(
     harness: tuple[WorkerSeparationEngine, Path, Path, Path],
 ) -> None:
