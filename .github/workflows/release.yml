@@ -435,11 +435,13 @@ jobs:
         run: |
           set -euo pipefail
           rm -f dist/release/SHA256SUMS
+          manifest="$(mktemp)"
           (
             cd dist/release
             find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\n' |
-              sort | xargs sha256sum >SHA256SUMS
-          )
+              sort | xargs sha256sum
+          ) > "$manifest"
+          mv "$manifest" dist/release/SHA256SUMS
           cat dist/release/SHA256SUMS
       - name: Re-verify the complete asset set
         run: bash scripts/verify-release.sh --dir dist/release --tag "$TAG"
