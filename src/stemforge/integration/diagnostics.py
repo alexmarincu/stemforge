@@ -20,7 +20,7 @@ from pathlib import Path
 
 from stemforge import i18n
 from stemforge.artifacts import ArtifactStore
-from stemforge.models import ModelStore
+from stemforge.models import ModelCatalog, ModelStore
 from stemforge.platform import preflight
 from stemforge.platform.paths import AppPaths
 from stemforge.settings import Settings, SettingsStore
@@ -53,10 +53,12 @@ class JobFact:
 
 @dataclass(frozen=True, slots=True)
 class ModelFact:
-    """The htdemucs identity and verification state; never the weights."""
+    """One model's identity, size, and verification state; never the weights."""
 
+    name: str
     installed: bool
     revision: str
+    size_bytes: int
     sha256_verified: bool
     verified_at: str | None = None
 
@@ -96,7 +98,7 @@ class DiagnosticsFacts:
     first_run: bool
     interface_language: str
     language_source: str
-    model: ModelFact
+    models: tuple[ModelFact, ...]
     jobs: tuple[JobFact, ...]
     app_log_lines: tuple[str, ...]
     job_log_id: str | None
@@ -122,10 +124,15 @@ def render_diagnostics(facts: DiagnosticsFacts) -> str:
         f"cache_cap={facts.cache_cap_setting} · export_dir={facts.export_dir} · "
         f"first_run={facts.first_run}",
         f"Language: {facts.interface_language} ({facts.language_source})",
-        f"Model: {'installed' if facts.model.installed else 'absent'} · "
-        f"revision {facts.model.revision} · "
-        f"sha256 {'verified' if facts.model.sha256_verified else 'not verified'} · "
-        f"verified_at {facts.model.verified_at or '—'}",
+        f"Models: {len(facts.models)} pinned" if facts.models else "Models: unavailable",
+        *(
+            f"Model {model.name}: "
+            f"{'installed' if model.installed else 'absent'} · "
+            f"revision {model.revision} · size {_format_bytes(model.size_bytes)} · "
+            f"sha256 {'verified' if model.sha256_verified else 'not verified'} · "
+            f"verified_at {model.verified_at or '—'}"
+            for model in facts.models
+        ),
     ]
     if facts.jobs:
         lines.extend(
@@ -148,7 +155,7 @@ def collect_diagnostics(
     report: preflight.PreflightReport | None = None,
     settings: SettingsStore | None = None,
     artifacts: ArtifactStore | None = None,
-    models: ModelStore | None = None,
+    models: ModelStore | ModelCatalog | None = None,
     jobs: Sequence[object] = (),
     job_id: str | None = None,
     app_log_path: Path | None = None,
@@ -171,13 +178,13 @@ def collect_diagnostics(
         if artifacts is not None
         else ArtifactStore(paths, cap_bytes=values.cache_cap_bytes)
     )
-    model_store = models if models is not None else ModelStore(paths)
+    model_store = models if models is not None else _safe_catalog(paths)
 
     usage = _safe_int(cache.usage_bytes)
     source_count = _safe_count(cache.iter_sources())
     render_count = _safe_count(cache.iter_renders())
     evictions = _safe_evictions(cache, current)
-    model_fact = _model_fact(model_store)
+    model_facts = _model_facts(model_store)
     job_facts = tuple(_job_fact(job) for job in jobs)
     job_log_path = _job_log_path(job_facts, jobs, job_id)
     ram = _total_ram_bytes()
@@ -219,7 +226,7 @@ def collect_diagnostics(
         first_run=values.first_run,
         interface_language=effective_language,
         language_source="system" if values.language == i18n.SYSTEM_PREFERENCE else "override",
-        model=model_fact,
+        models=model_facts,
         jobs=job_facts,
         app_log_lines=read_last_lines(
             app_log_path if app_log_path is not None else paths.logs / "stemforge.log",
@@ -283,16 +290,39 @@ def _job_log_path(
     return None
 
 
+def _safe_catalog(paths: AppPaths) -> ModelCatalog | None:
+    try:
+        return ModelCatalog(paths)
+    except Exception:
+        return None
+
+
+def _model_facts(models: ModelStore | ModelCatalog | None) -> tuple[ModelFact, ...]:
+    if models is None:
+        return ()
+    if isinstance(models, ModelCatalog):
+        return tuple(_model_fact(models.store(name)) for name in models.names)
+    return (_model_fact(models),)
+
+
 def _model_fact(models: ModelStore) -> ModelFact:
     try:
         status = models.status()
         spec = models.spec
     except Exception:
-        return ModelFact(installed=False, revision="unknown", sha256_verified=False)
-    verified = bool(status.installed and status.sha256 is not None and status.sha256 == spec.sha256)
+        return ModelFact(
+            name="unknown",
+            installed=False,
+            revision="unknown",
+            size_bytes=0,
+            sha256_verified=False,
+        )
+    verified = status.matches(spec)
     return ModelFact(
+        name=spec.name,
         installed=status.installed,
         revision=spec.revision,
+        size_bytes=status.total_size_bytes,
         sha256_verified=verified,
         verified_at=status.verified_at.isoformat() if status.verified_at is not None else None,
     )

@@ -39,13 +39,14 @@ from pathlib import Path
 from typing import Any, Final
 
 from stemforge import __version__
+from stemforge.models.spec import MODEL_NAME
 from stemforge.platform import binaries, resources
 from stemforge.platform.environment import configure
 from stemforge.platform.paths import AppPaths
 
 REPORT_SCHEMA: Final = 1
 SMOKE_TIMEOUT_SECONDS: Final = 30.0
-SMOKE_SEPARATION_TIMEOUT_SECONDS: Final = 60.0
+SMOKE_SEPARATION_TIMEOUT_SECONDS: Final = 120.0
 SMOKE_SEPARATION_RSS_BYTES: Final = 2 * 1024 * 1024 * 1024
 SMOKE_SEPARATION_SECONDS: Final = 1.0
 SMOKE_PIPELINE_SECONDS: Final = 1.0
@@ -477,15 +478,15 @@ def smoke_test(*, report: Path | None = None) -> int:
     return 0 if result["ok"] and written else 1
 
 
-def smoke_separation(*, report: Path | None = None) -> int:
-    """``--smoke-separation``: a real one-second separation with cached weights.
+def smoke_separation(*, report: Path | None = None, model: str = MODEL_NAME) -> int:
+    """``--smoke-separation``: a real one-second separation with a named model.
 
     The weights are never downloaded here: a missing or tampered cache fails with
-    the exact ``--install-model --accept-model-licence`` remedy. This flag is
-    kept out of ``--smoke-test``; nightly and release call it explicitly.
+    the exact ``--install-model`` remedy. This flag is kept out of
+    ``--smoke-test``; nightly and release call it explicitly.
     """
     try:
-        result = _run_smoke_separation()
+        result = _run_smoke_separation(model)
     except Exception as exc:
         result = _error_report("smoke-separation", exc)
     written = _emit(result, report)
@@ -507,30 +508,39 @@ def smoke_pipeline(*, report: Path | None = None) -> int:
     return 0 if result["ok"] and written else 1
 
 
-def _run_smoke_separation() -> Report:
+def _run_smoke_separation(model: str = MODEL_NAME) -> Report:
     from stemforge.domain.cancellation import CancelToken
-    from stemforge.engines.separation import WorkerSeparationEngine
-    from stemforge.models import ModelStore
-    from stemforge.worker_protocol import WORKER_OUTPUT_NAMES
+    from stemforge.engines.separation import WeightFile, WorkerSeparationEngine
+    from stemforge.models import ModelStore, load_spec
+    from stemforge.worker_protocol import INSTRUMENTAL_NAME
 
     checks: list[Check] = []
     paths = _check_paths(checks)
-    store = ModelStore(paths)
+    spec = load_spec(model)
+    store = ModelStore(paths, spec=spec)
     status = store.verify()
-    spec = store.spec
     model_record = {
         "name": spec.name,
         "revision": spec.revision,
-        "filename": spec.filename,
-        "size": spec.size_bytes,
-        "sha256": spec.sha256,
+        "stems": list(spec.stems),
+        "files": [
+            {
+                "filename": file.filename,
+                "size": file.size_bytes,
+                "sha256": file.sha256,
+                "stem": file.stem,
+            }
+            for file in spec.files
+        ],
     }
     if not status.verified:
         reason = status.reason or "absent"
-        detail = (
-            f"the {spec.name} weights are not installed (reason={reason}); "
-            "run stemforge --install-model --accept-model-licence"
+        remedy = (
+            "stemforge --install-model --accept-model-licence"
+            if spec.name == MODEL_NAME
+            else f"stemforge --install-model {spec.name} --accept-model-licence"
         )
+        detail = f"the {spec.name} weights are not installed (reason={reason}); run {remedy}"
         _check(checks, "model.weights", "failed", detail)
         print(f"stemforge: --smoke-separation needs the model: {detail}", file=sys.stderr)
         return _finalize(
@@ -546,7 +556,13 @@ def _run_smoke_separation() -> Report:
                 "checks": checks,
             }
         )
-    _check(checks, "model.weights", "ok", f"{spec.name} {spec.sha256}")
+    _check(
+        checks,
+        "model.weights",
+        "ok",
+        f"{spec.name} revision={spec.revision[:8]} files={len(spec.files)} "
+        f"bytes={spec.total_size_bytes}",
+    )
 
     cache_tmp = paths.cache / "tmp"
     cache_tmp.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -567,9 +583,14 @@ def _run_smoke_separation() -> Report:
             outputs = engine.separate(
                 source,
                 out_dir,
-                model_path=status.path,
+                model_files=tuple(
+                    WeightFile(path=status.file_path(file.filename), stem=file.stem)
+                    for file in spec.files
+                ),
+                expected_stems=spec.stems,
                 expected_duration_s=SMOKE_SEPARATION_SECONDS,
                 threads=threads,
+                model_name=spec.name,
                 model_revision=spec.revision,
                 env=_smoke_worker_environment(paths, threads=threads),
                 progress=lambda fraction, _stage, _detail: progress.append(fraction),
@@ -603,14 +624,15 @@ def _run_smoke_separation() -> Report:
             )
         peak_rss = sampler.stop()
 
+        output_roles = (*spec.stems, INSTRUMENTAL_NAME)
         _check(
             checks,
             "separation.worker",
             "ok",
-            f"five outputs in {wall_seconds:.2f} s",
+            f"{len(output_roles)} outputs in {wall_seconds:.2f} s",
         )
         problems: list[str] = []
-        for stem in WORKER_OUTPUT_NAMES:
+        for stem in output_roles:
             path = outputs.path_for(stem)
             if path is None or not path.is_file():
                 problems.append(f"{stem}=missing")
@@ -628,7 +650,9 @@ def _run_smoke_separation() -> Report:
             checks,
             "separation.outputs",
             "failed" if problems else "ok",
-            ", ".join(problems) if problems else "five float32 44.1 kHz stereo outputs",
+            ", ".join(problems)
+            if problems
+            else f"{len(output_roles)} float32 44.1 kHz stereo outputs",
         )
         _check(
             checks,
@@ -663,7 +687,7 @@ def _run_smoke_separation() -> Report:
                 "wall_seconds": round(wall_seconds, 3),
                 "peak_rss_bytes": rss,
                 "threads": threads,
-                "outputs": list(WORKER_OUTPUT_NAMES),
+                "outputs": [*spec.stems, INSTRUMENTAL_NAME],
                 "checks": checks,
             }
         )

@@ -27,7 +27,7 @@ from stemforge.engines.youtube import YouTubeTool, YouTubeVideo
 from stemforge.errors import StemForgeError
 from stemforge.jobs.models import JobSnapshot
 from stemforge.jobs.runner import JobRunner
-from stemforge.models import ModelSpec, ModelStatus, ModelStore
+from stemforge.models import ModelCatalog, ModelSpec, ModelStatus, ModelStore, load_specs
 from stemforge.pipeline.export_job import ExportTarget as ExportTarget
 from stemforge.pipeline.model_job import Transport
 from stemforge.platform import resources
@@ -54,6 +54,7 @@ from .views import (
     PreviewTarget,
     RemoveOutcome,
     SavedOriginal,
+    SeparationModelView,
     SeparationSet,
     TrackOutputView,
 )
@@ -81,6 +82,7 @@ class WorkspaceService:
         runner: JobRunner | None = None,
         engines: ServiceEngines | None = None,
         models: ModelStore | None = None,
+        model_catalog: ModelCatalog | None = None,
         model_transport: Transport | None = None,
         youtube_delay: Callable[[float], None] = time.sleep,
         bundle_root: Path | None = None,
@@ -98,11 +100,11 @@ class WorkspaceService:
         )
         self._runner = runner if runner is not None else JobRunner(paths=self._paths)
         self._engines = engines if engines is not None else ServiceEngines()
-        self._models = models if models is not None else ModelStore(self._paths)
+        self._catalog = _resolve_catalog(self._paths, models, model_catalog)
         self._state = WorkspaceState(workspace)
         self._ledger = JobLedger(self._runner, self._state.lock)
         self._cache = CacheService(self._artifacts)
-        self._model = ModelService(self._settings, self._models, self._ledger, model_transport)
+        self._model = ModelService(self._settings, self._catalog, self._ledger, model_transport)
         self._imports = ImportService(
             self._settings,
             self._artifacts,
@@ -139,7 +141,8 @@ class WorkspaceService:
             self._artifacts,
             self._ledger,
             self._state,
-            self._models,
+            self._catalog,
+            self._settings,
             cast("SeparationEngine | None", self._engines.separation),
             self._engines.media,
         )
@@ -165,8 +168,14 @@ class WorkspaceService:
         return self._engines
 
     @property
+    def model_catalog(self) -> ModelCatalog:
+        """Every pinned model, its spec, and its per-model store."""
+        return self._catalog
+
+    @property
     def models(self) -> ModelStore:
-        return self._models
+        """The preferred model's store; the single-store seam used by the CLI."""
+        return self._catalog.store(self._settings.separation_model)
 
     @property
     def bundle_root(self) -> Path:
@@ -368,17 +377,25 @@ class WorkspaceService:
         """The playable preview of one stem in one Separation set."""
         return self._preview.separation_preview_target(track, set_key, stem)
 
-    def separate(self, track: Track) -> str:
-        """Submit one Separation Job, or raise ``separation.model_missing``."""
-        return self._separation.separate(track)
+    def separation_model(self, track: Track) -> str | None:
+        """The model recorded by the committed Separation, or ``None``."""
+        return self._separation.separation_model(track)
+
+    def separate(self, track: Track, model: str | None = None) -> str:
+        """Submit one Separation Job for ``model``, or raise ``separation.model_missing``."""
+        return self._separation.separate(track, model)
 
     def pending_separation_track_id(self) -> str | None:
         """The Track whose Separation waits for the model install, if any."""
         return self._separation.pending_separation_track_id()
 
-    def remember_pending_separation(self, track_id: str) -> None:
+    def pending_separation_model(self) -> str | None:
+        """The model the latched Separation requested, if any."""
+        return self._separation.pending_separation_model()
+
+    def remember_pending_separation(self, track_id: str, model: str | None = None) -> None:
         """Latch one post-install resubmit; the first request wins."""
-        self._separation.remember_pending_separation(track_id)
+        self._separation.remember_pending_separation(track_id, model)
 
     def resubmit_pending_separation(self, track: Track) -> str | None:
         """Submit the latched Separation exactly once, or ``None``."""
@@ -484,36 +501,53 @@ class WorkspaceService:
 
     # -- Model -------------------------------------------------------------
 
-    def model_spec(self) -> ModelSpec:
-        """The pinned model identity and licence-notice version."""
-        return self._model.model_spec()
+    def preferred_separation_model(self) -> str:
+        """The model the card selects for the next Separation."""
+        return self._settings.separation_model
 
-    def model_status(self) -> ModelStatus:
+    def set_preferred_separation_model(self, name: str) -> None:
+        """Persist the card's model choice; an unknown name is rejected."""
+        self._model.set_preferred_model(name)
+
+    def separation_models(self) -> tuple[SeparationModelView, ...]:
+        """Every pinned model with its label, size, and cheap installed state."""
+        return self._model.separation_models()
+
+    def model_spec(self, name: str | None = None) -> ModelSpec:
+        """One pinned model's identity and licence-notice version."""
+        return self._model.model_spec(name)
+
+    def model_status(self, name: str | None = None) -> ModelStatus:
         """A cheap installed-or-not check; the Job/verify seam re-hashes before use."""
-        return self._model.model_status()
+        return self._model.model_status(name)
+
+    def verify_model(self, name: str | None = None) -> ModelStatus:
+        """Re-hash one model's files before the CLI's consent prompt."""
+        return self._model.verify_model(name)
 
     def model_consent(self) -> ModelConsent | None:
         return self._model.model_consent()
 
-    def model_consent_is_current(self) -> bool:
-        return self._model.model_consent_is_current()
+    def model_consent_is_current(self, name: str | None = None) -> bool:
+        return self._model.model_consent_is_current(name)
 
-    def accept_model_licence(self) -> ModelConsent:
+    def accept_model_licence(self, name: str | None = None) -> ModelConsent:
         """Persist the explicit acknowledgement required before downloading."""
-        return self._model.accept_model_licence()
+        return self._model.accept_model_licence(name)
 
     def install_model(
         self,
+        name: str | None = None,
         *,
         accept_licence: bool = False,
         transport: Transport | None = None,
     ) -> str:
-        """Submit a model-install Job and return its id.
+        """Submit one model-install Job and return its id.
 
         Without a current consent record this raises before submitting, so the
         UI can show the model gate without a failed Job in the history.
         """
-        return self._model.install_model(accept_licence=accept_licence, transport=transport)
+        return self._model.install_model(name, accept_licence=accept_licence, transport=transport)
 
     # -- Jobs ---------------------------------------------------------------
 
@@ -582,3 +616,27 @@ class WorkspaceService:
     def import_local(self, path: str | Path) -> str:
         """Submit a local import Job and return its id (deduped while active)."""
         return self._imports.import_local(path)
+
+
+def _resolve_catalog(
+    paths: AppPaths,
+    models: ModelStore | None,
+    catalog: ModelCatalog | None,
+) -> ModelCatalog:
+    """Honour an explicit catalog, or keep the injected single-store seam."""
+    if catalog is not None:
+        return catalog
+    if models is None:
+        return ModelCatalog(paths)
+    specs = list(load_specs())
+    for index, spec in enumerate(specs):
+        if spec.name == models.spec.name:
+            specs[index] = models.spec
+            break
+    else:
+        specs.append(models.spec)
+    return ModelCatalog(
+        paths,
+        specs=tuple(specs),
+        stores={models.spec.name: models},
+    )

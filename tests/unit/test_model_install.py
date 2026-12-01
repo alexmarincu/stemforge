@@ -26,7 +26,9 @@ from stemforge.models import (
     ModelConsent,
     ModelSpec,
     ModelStore,
+    ModelWeightFile,
     default_spec,
+    load_spec,
 )
 from stemforge.pipeline.model_job import ModelInstallJob, ModelInstallResult
 from stemforge.platform.paths import AppPaths
@@ -77,11 +79,16 @@ def _spec(
         name="htdemucs",
         repo_id="example/HTDemucs",
         revision="test-revision",
-        filename=filename,
-        size_bytes=size,
-        sha256=sha256,
-        download_url="https://example.invalid/models/test-weights.safetensors",
-        source_url="https://example.invalid/models/test-weights.safetensors",
+        stems=("vocals", "drums", "bass", "other"),
+        files=(
+            ModelWeightFile(
+                filename=filename,
+                size_bytes=size,
+                sha256=sha256,
+                download_url="https://example.invalid/models/test-weights.safetensors",
+                source_url="https://example.invalid/models/test-weights.safetensors",
+            ),
+        ),
         licence="test licence",
         licence_notice="test notice",
         licence_notice_version=1,
@@ -193,14 +200,15 @@ def _job(
 
 def test_pins_match_the_decision_record() -> None:
     spec = default_spec()
+    file = spec.primary_file
 
     assert spec.name == "htdemucs"
     assert spec.repo_id == "adefossez/HTDemucs"
     assert spec.revision == "cbc8a9b1a87023b7fd74e7b3412e6321c0eab003"
-    assert spec.filename == "955717e8.safetensors"
-    assert spec.size_bytes == 84_025_440
-    assert spec.sha256 == "d9fa14133cfcc034a6758923bb3a8ca9f8dfd0b582134643bbf83f72c17576dd"
-    assert spec.download_url == (
+    assert file.filename == "955717e8.safetensors"
+    assert file.size_bytes == 84_025_440
+    assert file.sha256 == "d9fa14133cfcc034a6758923bb3a8ca9f8dfd0b582134643bbf83f72c17576dd"
+    assert file.download_url == (
         "https://huggingface.co/adefossez/HTDemucs/resolve/"
         "cbc8a9b1a87023b7fd74e7b3412e6321c0eab003/955717e8.safetensors"
     )
@@ -212,10 +220,11 @@ def test_bundled_lock_is_marked_not_distributed() -> None:
 
     payload = json.loads(resources.models_lock_path().read_text(encoding="utf-8"))
     record = payload["models"]["htdemucs"]
+    file = record["files"][0]
 
     assert record["distributed"] is False
-    assert record["sha256"] == default_spec().sha256
-    assert record["download_url"] == default_spec().download_url
+    assert file["sha256"] == default_spec().primary_file.sha256
+    assert file["download_url"] == default_spec().primary_file.download_url
     assert "not covered by StemForge's GPL-3.0 licence" in record["licence_notice"]
 
 
@@ -229,11 +238,25 @@ def test_model_licence_copy_states_the_unclear_licence() -> None:
     assert copy.title == "Separation model not installed"
     assert "84 MB" in copy.summary
     assert "verified by SHA-256" in copy.summary
+    assert copy.files == "1 file · 955717e8.safetensors"
     assert "not part of StemForge" in copy.notice
     assert "not covered by StemForge's GPL-3.0 licence" in copy.notice
     assert "likely non-commercial" in copy.notice
     assert copy.accept_label == "Download model"
     assert copy.details_label == "Licence details"
+
+
+def test_model_licence_copy_names_each_non_default_model() -> None:
+    fine_tuned = formatting.model_licence_copy(load_spec("htdemucs_ft"))
+    six_stems = formatting.model_licence_copy(load_spec("htdemucs_6s"))
+
+    assert fine_tuned.summary.startswith("htdemucs_ft runs locally")
+    assert "336 MB" in fine_tuned.summary
+    assert "f7e0c4bc.safetensors" in fine_tuned.files
+    assert "d12395a8.safetensors" in fine_tuned.files
+    assert six_stems.summary.startswith("htdemucs_6s runs locally")
+    assert "55 MB" in six_stems.summary
+    assert six_stems.files == "1 file · 5c90dfd2.safetensors"
 
 
 # --- Model store -----------------------------------------------------------
@@ -490,7 +513,7 @@ def test_persistent_offline_failure_is_coded_and_leaves_no_partial(store: ModelS
 
 def test_http_error_is_coded_as_an_http_failure(store: ModelStore) -> None:
     transport = _ScriptedTransport(
-        [urllib.error.HTTPError(store.spec.download_url, 404, "Not Found", {}, None)]
+        [urllib.error.HTTPError(store.spec.primary_file.download_url, 404, "Not Found", {}, None)]
     )
     ctx, _ = _context()
 
@@ -505,7 +528,9 @@ def test_http_error_is_coded_as_an_http_failure(store: ModelStore) -> None:
 def test_a_transient_5xx_is_not_retried(store: ModelStore) -> None:
     transport = _ScriptedTransport(
         [
-            urllib.error.HTTPError(store.spec.download_url, 503, "Unavailable", {}, None),
+            urllib.error.HTTPError(
+                store.spec.primary_file.download_url, 503, "Unavailable", {}, None
+            ),
             _Response(PAYLOAD),
         ]
     )
@@ -588,16 +613,10 @@ def test_already_installed_is_idempotent_and_never_downloads(store: ModelStore) 
 
 def test_install_job_rejects_a_pin_without_a_sha() -> None:
     with pytest.raises(ValueError, match="sha256"):
-        ModelSpec(
-            name="htdemucs",
-            repo_id="example/repo",
-            revision="rev",
+        ModelWeightFile(
             filename="weights.safetensors",
             size_bytes=1,
             sha256="",
             download_url="https://example.invalid/w",
             source_url="https://example.invalid/w",
-            licence="test",
-            licence_notice="test",
-            licence_notice_version=1,
         )

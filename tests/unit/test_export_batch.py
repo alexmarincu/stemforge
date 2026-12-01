@@ -70,6 +70,19 @@ def _full_targets() -> tuple[ExportTarget, ...]:
     )
 
 
+def _six_stem_targets() -> tuple[ExportTarget, ...]:
+    return (
+        _target("master", "original", scope="master"),
+        _target("stem:vocals", "vocals"),
+        _target("stem:drums", "drums"),
+        _target("stem:bass", "bass"),
+        _target("stem:guitar", "guitar"),
+        _target("stem:piano", "piano"),
+        _target("stem:other", "other"),
+        _target("instrumental", "instrumental"),
+    )
+
+
 def test_the_original_version_batches_only_the_separation_outputs_in_card_order() -> None:
     targets = batch_targets(_full_targets(), version_key="original")
 
@@ -78,6 +91,20 @@ def test_the_original_version_batches_only_the_separation_outputs_in_card_order(
         "instrumental",
         "stem:drums",
         "stem:bass",
+        "stem:other",
+    ]
+
+
+def test_a_six_stem_version_batches_seven_outputs_in_card_order() -> None:
+    targets = batch_targets(_six_stem_targets(), version_key="original")
+
+    assert [target.key for target in targets] == [
+        "stem:vocals",
+        "instrumental",
+        "stem:drums",
+        "stem:bass",
+        "stem:guitar",
+        "stem:piano",
         "stem:other",
     ]
 
@@ -241,6 +268,38 @@ def test_a_full_batch_records_every_written_item_in_plan_order(
         "role.bass",
         "role.other",
     ]
+
+
+def test_a_six_stem_batch_writes_seven_files_in_card_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    targets = batch_targets(_six_stem_targets(), version_key="original")
+    events: list[tuple[float, str | None, str | None]] = []
+
+    result, recorded, error = _run(monkeypatch, targets, events=events)
+
+    assert error is None
+    assert result is not None
+    assert result["files"] == "7"
+    assert [item.key for item in recorded] == [target.key for target in targets]
+    assert [item.label.key for item in recorded] == [
+        "role.vocals",
+        "role.instrumental",
+        "role.drums",
+        "role.bass",
+        "role.guitar",
+        "role.piano",
+        "role.other",
+    ]
+    assert {detail for _, _, detail in events} == {
+        "Vocals",
+        "Instrumental",
+        "Drums",
+        "Bass",
+        "Guitar",
+        "Piano",
+        "Other",
+    }
 
 
 def test_batch_progress_carries_the_stage_code_and_target_label_code(

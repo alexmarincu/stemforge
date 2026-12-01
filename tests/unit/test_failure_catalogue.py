@@ -195,7 +195,7 @@ def _worker_crashed(probe: Probe) -> str:
         lambda: engine.separate(
             probe.tmp / "canonical.wav",
             probe.tmp / "stems",
-            model_path=model,
+            model_files=(separation.WeightFile(path=model),),
             expected_duration_s=1.0,
             progress=lambda *args: None,
             cancel=CancelToken(),

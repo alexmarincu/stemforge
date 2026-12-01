@@ -25,7 +25,7 @@ from stemforge.domain.models import (
 from stemforge.domain.workspace import Workspace
 from stemforge.errors import StemForgeError
 from stemforge.jobs.runner import JobRunner
-from stemforge.models import ModelSpec, ModelStore
+from stemforge.models import ModelSpec, ModelStore, ModelWeightFile
 from stemforge.platform.paths import AppPaths
 from stemforge.settings import SettingsStore
 
@@ -42,11 +42,16 @@ def _tiny_spec() -> ModelSpec:
         name="htdemucs",
         repo_id="example/HTDemucs",
         revision="test-revision",
-        filename="test-weights.safetensors",
-        size_bytes=len(PAYLOAD),
-        sha256=PAYLOAD_SHA256,
-        download_url="https://example.invalid/models/test-weights.safetensors",
-        source_url="https://example.invalid/models/test-weights.safetensors",
+        stems=("vocals", "drums", "bass", "other"),
+        files=(
+            ModelWeightFile(
+                filename="test-weights.safetensors",
+                size_bytes=len(PAYLOAD),
+                sha256=PAYLOAD_SHA256,
+                download_url="https://example.invalid/models/test-weights.safetensors",
+                source_url="https://example.invalid/models/test-weights.safetensors",
+            ),
+        ),
         licence="test licence",
         licence_notice="test notice",
         licence_notice_version=1,
@@ -81,11 +86,15 @@ def _commit_source(store: ArtifactStore, source_id: str = SOURCE_ID) -> None:
 
 
 def _commit_separation(
-    store: ArtifactStore, source_id: str = SOURCE_ID, *, version: str = "v1"
+    store: ArtifactStore,
+    source_id: str = SOURCE_ID,
+    *,
+    version: str = "v1",
+    stems: tuple[str, ...] = ("vocals", "drums", "bass", "other"),
 ) -> None:
     staging = store.stage(f"job-stems-{source_id}-{version}")
     files: list[Mapping[str, object]] = []
-    for role in ("vocals", "drums", "bass", "other", "instrumental"):
+    for role in (*stems, "instrumental"):
         data = f"{version}-{role}-audio".encode()
         (staging / f"{role}.wav").write_bytes(data)
         files.append(_file_entry(f"{role}.wav", role, data))
@@ -96,6 +105,7 @@ def _commit_separation(
         "schema_version": 1,
         "kind": "separation",
         "source_id": source_id,
+        "stems": list(stems),
         "files": files,
     }
     store.commit_separation(staging, source_id, manifest)
@@ -122,6 +132,13 @@ class _FakeSeparation:
 
 class _FakeMedia:
     """Only used as an injected placeholder; no Job runs in these tests."""
+
+
+class _SelectableStore(ModelStore):
+    """A test-only store whose pinned model can change between submissions."""
+
+    def select(self, spec: ModelSpec) -> None:
+        self._spec = spec
 
 
 def _service(
@@ -168,6 +185,20 @@ def test_separation_sets_list_the_committed_set_with_ordered_stem_roles(tmp_path
 
 
 @pytest.mark.unit
+def test_the_committed_separation_supplies_its_own_stem_roles(tmp_path: Path) -> None:
+    service, store = _service(tmp_path)
+    _commit_source(store)
+    _commit_separation(
+        store,
+        stems=("vocals", "drums", "bass", "other", "guitar", "piano"),
+    )
+
+    (item,) = service.separation_sets(_track())
+
+    assert item.stem_roles == ("vocals", "drums", "bass", "other", "guitar", "piano")
+
+
+@pytest.mark.unit
 def test_no_separation_yields_no_sets_and_no_preview(tmp_path: Path) -> None:
     service, store = _service(tmp_path)
     _commit_source(store)
@@ -197,6 +228,29 @@ def test_each_stem_and_the_instrumental_have_their_own_preview_target(tmp_path: 
     assert instrumental.label.key == "role.instrumental"
     assert drums is not None
     assert drums.label.key == "role.drums"
+    assert service.separation_preview_target(track, item.set_key, "banjo") is None
+
+
+@pytest.mark.unit
+def test_a_six_stem_separation_previews_every_stem_and_the_instrumental(tmp_path: Path) -> None:
+    service, store = _service(tmp_path)
+    _commit_source(store)
+    _commit_separation(
+        store,
+        stems=("vocals", "drums", "bass", "other", "guitar", "piano"),
+    )
+    track = _track()
+    (item,) = service.separation_sets(track)
+
+    guitar = service.separation_preview_target(track, item.set_key, "guitar")
+    piano = service.separation_preview_target(track, item.set_key, "piano")
+
+    assert guitar is not None
+    assert guitar.url == f"/media/sources/{SOURCE_ID}/stems/guitar_preview.mp3"
+    assert guitar.label.key == "role.guitar"
+    assert piano is not None
+    assert piano.url.endswith("/stems/piano_preview.mp3")
+    assert piano.label.key == "role.piano"
     assert service.separation_preview_target(track, item.set_key, "banjo") is None
 
 
@@ -258,6 +312,43 @@ def test_export_targets_cover_vocals_instrumental_and_the_three_secondary_stems(
     assert all(target.source_id == SOURCE_ID for target in targets)
     assert len({target.key for target in targets}) == 5
     assert item.set_key  # set enumeration and export enumeration agree on the source
+
+
+@pytest.mark.unit
+def test_export_targets_cover_guitar_and_piano_for_a_six_stem_separation(
+    tmp_path: Path,
+) -> None:
+    workspace = Workspace()
+    service, store = _service(tmp_path, workspace=workspace)
+    _commit_source(store)
+    _commit_separation(
+        store,
+        stems=("vocals", "drums", "bass", "other", "guitar", "piano"),
+    )
+    track = _track()
+    workspace.add_track(track)
+
+    targets = [target for target in service.export_targets(track) if target.scope == "separation"]
+
+    assert {target.role for target in targets} == {
+        "vocals",
+        "instrumental",
+        "drums",
+        "bass",
+        "guitar",
+        "piano",
+        "other",
+    }
+    assert {target.role: i18n.t(target.label.key) for target in targets} == {
+        "vocals": "Vocals",
+        "instrumental": "Instrumental",
+        "drums": "Drums",
+        "bass": "Bass",
+        "guitar": "Guitar",
+        "piano": "Piano",
+        "other": "Other",
+    }
+    assert len({target.key for target in targets}) == 7
 
 
 # ---------------------------------------------------------------------------
@@ -322,6 +413,43 @@ def test_separate_with_the_model_installed_submits_one_job_and_never_latches(
     assert jobs[0].kind.value == "separate"
     assert service.pending_separation_track_id() is None
     assert service.separate(track) == job_id
+
+
+@pytest.mark.unit
+def test_switching_the_model_while_a_job_is_queued_submits_a_new_job(tmp_path: Path) -> None:
+    paths = AppPaths.for_home(tmp_path / "home").ensure()
+    models = _SelectableStore(paths, spec=_tiny_spec())
+    models.install_bytes(PAYLOAD)
+    service, store = _service(tmp_path, models=models)
+    _commit_source(store)
+    track = _track()
+
+    standard_job = service.separate(track)
+    models.select(
+        ModelSpec(
+            name="htdemucs_ft",
+            repo_id="example/HTDemucs-ft",
+            revision="ft-revision",
+            stems=("vocals", "drums", "bass", "other"),
+            files=(
+                ModelWeightFile(
+                    filename="ft-weights.safetensors",
+                    size_bytes=len(PAYLOAD),
+                    sha256=PAYLOAD_SHA256,
+                    download_url="https://example.invalid/ft.safetensors",
+                    source_url="https://example.invalid/ft.safetensors",
+                ),
+            ),
+            licence="test licence",
+            licence_notice="test notice",
+        )
+    )
+    models.install_bytes(PAYLOAD)
+
+    fine_tuned_job = service.separate(track)
+
+    assert fine_tuned_job != standard_job
+    assert len(service.runner.jobs()) == 2
 
 
 @pytest.mark.unit

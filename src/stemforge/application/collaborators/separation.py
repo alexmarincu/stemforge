@@ -1,4 +1,10 @@
-"""The Separation feature the UI calls through ``WorkspaceService``."""
+"""The Separation feature the UI calls through ``WorkspaceService``.
+
+A Separation names its model. The preferred model in settings is the default,
+and every explicit request carries the model through the Job's identity and its
+run, so switching models while a Job is queued submits a new Job. The committed
+manifest's model is the only provenance read back after a restart.
+"""
 
 from __future__ import annotations
 
@@ -11,13 +17,13 @@ from stemforge.application.views import SeparationSet
 from stemforge.artifacts import ArtifactStore
 from stemforge.domain.display import SEPARATION_LABEL_KEY, LabelRef
 from stemforge.domain.models import JobKind, Track
-from stemforge.domain.roles import STEM_ROLES
 from stemforge.engines.media import MediaTool
 from stemforge.engines.separation import SeparationEngine
 from stemforge.errors import StemForgeError
 from stemforge.jobs.job import Job, JobContext, JobRun
-from stemforge.models import ModelStore
+from stemforge.models import MODEL_NAME, ModelCatalog, ModelStore
 from stemforge.pipeline.separation_job import run_separation_job
+from stemforge.settings import SettingsStore
 
 
 class SeparationService:
@@ -28,17 +34,19 @@ class SeparationService:
         artifacts: ArtifactStore,
         ledger: JobLedger,
         workspace: WorkspaceState,
-        models: ModelStore,
+        catalog: ModelCatalog,
+        settings: SettingsStore,
         separation: SeparationEngine | None,
         media: MediaTool | None,
     ) -> None:
         self._artifacts = artifacts
         self._ledger = ledger
         self._workspace = workspace
-        self._models = models
+        self._catalog = catalog
+        self._settings = settings
         self._separation = separation
         self._media = media
-        self._pending_track_id: str | None = None
+        self._pending: tuple[str, str] | None = None
 
     def has_separation(self, track: Track) -> bool:
         return self._artifacts.find_separation(track.source_id) is not None
@@ -57,29 +65,42 @@ class SeparationService:
             SeparationSet(
                 set_key=separation_key(artifact),
                 created_at=artifact.created_at,
-                stem_roles=STEM_ROLES,
+                stem_roles=artifact.stem_roles,
                 based_on_earlier_separation=False,
                 label=LabelRef(key=SEPARATION_LABEL_KEY),
             ),
         )
 
-    def separate(self, track: Track) -> str:
-        """Submit one Separation Job, or raise ``separation.model_missing``.
+    def separation_model(self, track: Track) -> str | None:
+        """The model named by the committed manifest, or ``None`` without a set.
+
+        A manifest that records no model is a Standard separation; the field is
+        the only provenance when it is present.
+        """
+        artifact = self._artifacts.find_separation(track.source_id)
+        if artifact is None:
+            return None
+        model = artifact.manifest.get("model")
+        return model if isinstance(model, str) and model else MODEL_NAME
+
+    def separate(self, track: Track, model: str | None = None) -> str:
+        """Submit one Separation Job for ``model``, or raise ``separation.model_missing``.
 
         A missing model never reaches the runner: the card shows the gate and
-        the request is latched so a successful install can resubmit it exactly
-        once. A checksum failure is only discovered by the Job's before-use
-        verification; the page latches that outcome through
+        the request is latched with its model so a successful install can
+        resubmit exactly that request. A checksum failure is only discovered by
+        the Job's before-use verification; the page latches that outcome through
         :meth:`remember_pending_separation`.
         """
+        resolved = self._resolve(model)
         try:
-            return self._submit_separation(track)
+            return self._submit_separation(track, resolved)
         except StemForgeError as error:
             if error.code == errors.SEPARATION_MODEL_MISSING:
-                self.remember_pending_separation(track.track_id)
+                self.remember_pending_separation(track.track_id, resolved)
             raise
 
-    def _submit_separation(self, track: Track) -> str:
+    def _submit_separation(self, track: Track, model: str) -> str:
         separation = self._separation
         media = self._media
         if separation is None or media is None:
@@ -87,7 +108,9 @@ class SeparationService:
                 errors.INTERNAL_UNEXPECTED,
                 "the separation engines are not configured",
             )
-        status = self._models.status()
+        store = self._catalog.store(model)
+        spec = store.spec
+        status = store.status()
         if not status.installed:
             raise StemForgeError(
                 errors.SEPARATION_MODEL_MISSING,
@@ -101,9 +124,16 @@ class SeparationService:
             )
         job = Job(
             kind=JobKind.SEPARATE,
-            identity=(JobKind.SEPARATE.value, track.source_id),
+            # A model switch while the first Job is queued is a different Job,
+            # not a duplicate of the one already waiting.
+            identity=(
+                JobKind.SEPARATE.value,
+                track.source_id,
+                spec.name,
+                spec.revision,
+            ),
             title=track.title,
-            run=self._separation_run(track, separation, media),
+            run=self._separation_run(track, separation, media, store),
         )
         return self._ledger.submit(
             job,
@@ -116,6 +146,7 @@ class SeparationService:
         track: Track,
         separation: SeparationEngine,
         media: MediaTool,
+        store: ModelStore,
     ) -> JobRun:
         def run(ctx: JobContext) -> Mapping[str, str]:
             result = run_separation_job(
@@ -123,27 +154,33 @@ class SeparationService:
                 artifacts=self._artifacts,
                 engine=separation,
                 media=media,
-                models=self._models,
+                models=store,
                 source_id=track.source_id,
                 title=track.title,
             )
             return {
                 "track_id": track.track_id,
                 "set_key": separation_key(result.artifact),
+                "model": store.spec.name,
             }
 
         return run
 
     def pending_separation_track_id(self) -> str | None:
         with self._workspace.lock:
-            return self._pending_track_id
+            return self._pending[0] if self._pending is not None else None
 
-    def remember_pending_separation(self, track_id: str) -> None:
+    def pending_separation_model(self) -> str | None:
+        with self._workspace.lock:
+            return self._pending[1] if self._pending is not None else None
+
+    def remember_pending_separation(self, track_id: str, model: str | None = None) -> None:
         if not track_id:
             raise ValueError("track id must not be empty")
+        resolved = self._resolve(model)
         with self._workspace.lock:
-            if self._pending_track_id is None:
-                self._pending_track_id = track_id
+            if self._pending is None:
+                self._pending = (track_id, resolved)
 
     def resubmit_pending_separation(self, track: Track) -> str | None:
         """Submit the latched Separation exactly once, or ``None``.
@@ -153,7 +190,17 @@ class SeparationService:
         this Track was not the latched one; nothing is submitted.
         """
         with self._workspace.lock:
-            if self._pending_track_id != track.track_id:
+            if self._pending is None or self._pending[0] != track.track_id:
                 return None
-            self._pending_track_id = None
-        return self._submit_separation(track)
+            _, model = self._pending
+            self._pending = None
+        return self._submit_separation(track, model)
+
+    # -- internals ----------------------------------------------------------
+
+    def _resolve(self, model: str | None) -> str:
+        if model is None:
+            return self._settings.separation_model
+        if not self._catalog.has(model):
+            raise ValueError(f"unknown separation model: {model}")
+        return model

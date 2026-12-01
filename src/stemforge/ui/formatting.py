@@ -28,7 +28,7 @@ from stemforge.domain.display import (
 from stemforge.domain.models import OriginKind
 
 if TYPE_CHECKING:
-    from stemforge.application import JobView
+    from stemforge.application import JobView, SeparationModelView
     from stemforge.domain.models import Track
     from stemforge.models.spec import ModelSpec
 
@@ -58,6 +58,7 @@ class ModelLicenceCopy:
     title: str
     summary: str
     identity: str
+    files: str
     notice: str
     accept_label: str
     details_label: str
@@ -91,23 +92,67 @@ REASON_VARIANTS: Final[frozenset[tuple[str, str]]] = frozenset(
 )
 
 
-def model_licence_copy(spec: ModelSpec) -> ModelLicenceCopy:
-    """Return the model-gate copy for one pinned model record."""
-    megabytes = f"{spec.size_bytes / 1_000_000:.0f} MB"
+def model_size(size_bytes: int) -> str:
+    """Format a model download's pinned footprint in decimal megabytes."""
+    return f"{size_bytes / 1_000_000:.0f} MB"
+
+
+def model_licence_copy(spec: ModelSpec, label: str = "") -> ModelLicenceCopy:
+    """Return the model-gate copy for one pinned model and its user label."""
     return ModelLicenceCopy(
         title=i18n.t("separation.model.title"),
-        summary=i18n.t("separation.model.summary", size=megabytes),
+        summary=i18n.t(
+            "separation.model.summary",
+            model=label or spec.name,
+            count=len(spec.files),
+            size=model_size(spec.total_size_bytes),
+        ),
         identity=i18n.t(
             "separation.model.identity",
+            model=spec.name,
             repo=spec.repo_id,
             revision=spec.revision[:8],
-            size=f"{spec.size_bytes:,}",
+            count=len(spec.files),
+            size=f"{spec.total_size_bytes:,}",
+        ),
+        files=i18n.t(
+            "separation.model.files",
+            count=len(spec.files),
+            files=", ".join(file.filename for file in spec.files),
         ),
         notice=i18n.t("separation.model.notice"),
         accept_label=i18n.t("separation.model.accept"),
         details_label=i18n.t("separation.model.details"),
         decline_label=i18n.t("common.cancel"),
     )
+
+
+def separation_model_label(model: SeparationModelView) -> str:
+    """The model's user label, falling back to its pin name."""
+    return label_text(model.label, fallback=model.name)
+
+
+def stems_render_label(semitones: int) -> str:
+    """Name a stems Render set unambiguously in the replacement confirmation."""
+    return i18n.t("pitch.render.stems", semitones=format_semitones(semitones))
+
+
+def separation_model_caption(model: SeparationModelView) -> str:
+    """The selector's secondary line: pin name, Stem count, and size."""
+    key = "separation.model.caption_slow" if model.slow else "separation.model.caption"
+    return i18n.t(
+        key,
+        model=model.name,
+        count=model.stem_count,
+        size=model_size(model.total_size_bytes),
+    )
+
+
+def separation_model_note(model: SeparationModelView) -> str | None:
+    """The model's Stem-set caveat, or ``None`` when its set has none."""
+    if "piano" in model.stems:
+        return i18n.t("separation.model.piano_note")
+    return None
 
 
 def copy_for(

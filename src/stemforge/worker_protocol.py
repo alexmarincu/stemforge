@@ -10,7 +10,8 @@ Event types::
 
     {"v":1,"event":"hello","engine":"demucs","engine_version":"4.1.0",
      "model":"htdemucs","model_revision":"cbc8a9b","device":"cpu",
-     "sample_rate":44100,"threads":8}
+     "sample_rate":44100,"threads":8,
+     "stems":["vocals","drums","bass","other"]}
     {"v":1,"event":"stage","stage":"model_load","state":"start"}
     {"v":1,"event":"stage","stage":"model_load","state":"end","seconds":1.98}
     {"v":1,"event":"progress","stage":"separate","fraction":0.334,
@@ -57,9 +58,14 @@ KNOWN_EVENTS: Final[frozenset[str]] = frozenset(
 )
 
 STEM_NAMES: Final[tuple[str, ...]] = ("vocals", "drums", "bass", "other")
+ALL_STEM_NAMES: Final[tuple[str, ...]] = (*STEM_NAMES, "guitar", "piano")
+KNOWN_STEM_NAMES: Final[frozenset[str]] = frozenset(ALL_STEM_NAMES)
 INSTRUMENTAL_NAME: Final = "instrumental"
 WORKER_OUTPUT_NAMES: Final[tuple[str, ...]] = (*STEM_NAMES, INSTRUMENTAL_NAME)
-WORKER_OUTPUTS: Final[frozenset[str]] = frozenset(WORKER_OUTPUT_NAMES)
+ALL_WORKER_OUTPUT_NAMES: Final[tuple[str, ...]] = (*ALL_STEM_NAMES, INSTRUMENTAL_NAME)
+# The parent accepts either model vocabulary; the Job checks the exact set
+# against the pin's declared Stems.
+WORKER_OUTPUTS: Final[frozenset[str]] = frozenset(ALL_WORKER_OUTPUT_NAMES)
 
 # 0 success, 2 handled failure, 3 model unavailable, 4 invalid input.
 EXIT_OK: Final = 0
@@ -110,6 +116,7 @@ class WorkerEvent:
     retryable: bool = False
     elapsed_seconds: float | None = None
     outputs: tuple[str, ...] = ()
+    stems: tuple[str, ...] = ()
     engine: str | None = None
     engine_version: str | None = None
     model: str | None = None
@@ -197,6 +204,7 @@ def _parse_hello(payload: dict[str, object], line: str) -> WorkerEvent:
     device = _required_text(payload, "device", line)
     sample_rate = _required_int(payload, "sample_rate", line)
     threads = _required_int(payload, "threads", line)
+    stems = _stems(payload, line)
     return WorkerEvent(
         event=EVENT_HELLO,
         engine=engine,
@@ -206,7 +214,23 @@ def _parse_hello(payload: dict[str, object], line: str) -> WorkerEvent:
         device=device,
         sample_rate=sample_rate,
         threads=threads,
+        stems=stems,
     )
+
+
+def _stems(payload: dict[str, object], line: str) -> tuple[str, ...]:
+    raw = payload.get("stems")
+    if not isinstance(raw, list) or not all(isinstance(item, str) for item in raw):
+        raise ProtocolError("hello.stems must be a list of names", line=line)
+    stems = tuple(cast("list[str]", raw))
+    if not stems:
+        raise ProtocolError("hello.stems must not be empty", line=line)
+    unknown = set(stems) - KNOWN_STEM_NAMES
+    if unknown:
+        raise ProtocolError(f"hello.stems has unknown names: {sorted(unknown)}", line=line)
+    if len(set(stems)) != len(stems):
+        raise ProtocolError("hello.stems must not repeat a name", line=line)
+    return stems
 
 
 def _parse_stage(payload: dict[str, object], line: str) -> WorkerEvent:
@@ -275,8 +299,10 @@ def _parse_done(payload: dict[str, object], line: str) -> WorkerEvent:
     unknown = set(outputs) - WORKER_OUTPUTS
     if unknown:
         raise ProtocolError(f"done.outputs has unknown names: {sorted(unknown)}", line=line)
-    if set(outputs) != WORKER_OUTPUTS:
-        raise ProtocolError("done.outputs must name all five outputs", line=line)
+    if len(set(outputs)) != len(outputs):
+        raise ProtocolError("done.outputs must not repeat a name", line=line)
+    if outputs.count(INSTRUMENTAL_NAME) != 1:
+        raise ProtocolError("done.outputs must name instrumental exactly once", line=line)
     return WorkerEvent(event=EVENT_DONE, elapsed_seconds=elapsed, outputs=outputs)
 
 

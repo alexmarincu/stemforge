@@ -8,7 +8,8 @@ the artifact store is real under ``tmp_path`` and no engine runs.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Mapping
+import logging
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from tests.unit.artifact_fixtures import file_entry as _file_entry
 
 from stemforge.application import ServiceEngines, WorkspaceService
 from stemforge.artifacts import ArtifactStore
+from stemforge.domain.cancellation import CancelToken
 from stemforge.domain.models import (
     OriginKind,
     RenderScope,
@@ -51,13 +53,14 @@ def _commit_separation(
     source_id: str = SOURCE_ID,
     *,
     version: str = "v1",
+    stems: tuple[str, ...] = ("vocals", "drums", "bass", "other"),
 ) -> dict[str, str]:
-    """Commit four stems and return their role -> sha256 map."""
+    """Commit the model's stems and return their role -> sha256 map."""
     _commit_source(store, source_id)
     staging = store.stage(f"job-stems-{source_id}-{version}")
     hashes: dict[str, str] = {}
     files: list[Mapping[str, object]] = []
-    for role in ("vocals", "drums", "bass", "other"):
+    for role in stems:
         data = f"{version}-{role}-audio".encode()
         name = f"{role}.wav"
         (staging / name).write_bytes(data)
@@ -71,6 +74,7 @@ def _commit_separation(
         "schema_version": 1,
         "kind": "separation",
         "source_id": source_id,
+        "stems": list(stems),
         "files": files,
     }
     store.commit_separation(staging, source_id, manifest)
@@ -86,6 +90,7 @@ def _commit_render(
     created_at: datetime | None = None,
     inputs: Mapping[str, str] | None = None,
     tag: str | None = None,
+    roles: tuple[str, ...] = ("vocals", "drums", "bass", "other", "instrumental"),
 ) -> str:
     key = f"render-{scope}-{semitones:+d}".replace("+", "p").replace("-", "m")
     if tag is not None:
@@ -100,7 +105,7 @@ def _commit_render(
         (staging / "original_preview.mp3").write_bytes(preview)
         files.append(_file_entry("original_preview.mp3", "original_preview", preview))
     else:
-        for role in ("vocals", "drums", "bass", "other", "instrumental"):
+        for role in roles:
             data = f"render-stems-{semitones}-{role}".encode()
             (staging / f"{role}.wav").write_bytes(data)
             files.append(_file_entry(f"{role}.wav", role, data))
@@ -363,6 +368,61 @@ class _FakePitch:
     version = "4.0.0-test"
 
 
+class _RecordingPitch:
+    """A Render engine that records the files it shifts and sums."""
+
+    version = "4.0.0-test"
+
+    def __init__(self) -> None:
+        self.shifted: list[str] = []
+        self.sums: list[list[str]] = []
+
+    def shift(
+        self,
+        src: Path,
+        dst: Path,
+        *,
+        semitones: int,
+        cancel: CancelToken,
+        log: logging.Logger,
+        progress: Callable[[float, str, str], None] | None = None,
+    ) -> None:
+        del semitones, log, progress
+        cancel.check()
+        self.shifted.append(Path(src).name)
+        Path(dst).write_bytes(b"shifted")
+
+    def sum_stems(
+        self,
+        srcs: Sequence[Path],
+        dst: Path,
+        *,
+        cancel: CancelToken,
+        log: logging.Logger,
+    ) -> None:
+        del log
+        cancel.check()
+        self.sums.append([Path(path).name for path in srcs])
+        Path(dst).write_bytes(b"summed")
+
+    def peak_dbfs(self, path: Path, *, cancel: CancelToken, log: logging.Logger) -> float:
+        del path, log
+        cancel.check()
+        return -3.0
+
+
+class _RenderMedia:
+    """The probe and preview seam a Render Job needs, without FFmpeg."""
+
+    def probe(self, path: Path) -> MediaInfo:
+        del path
+        return MediaInfo("pcm_f32le", 44_100, 2, 60.0, "wav", {})
+
+    def encode_preview(self, src: Path, dst: Path, **kwargs: object) -> None:
+        del src, kwargs
+        Path(dst).write_bytes(b"preview")
+
+
 class _FakeMedia:
     """Only used as an injected placeholder; no Job runs in these tests."""
 
@@ -384,6 +444,54 @@ def test_render_pitch_submits_one_render_job_with_the_requested_scope(
     assert jobs[0].kind.value == "render_pitch"
     assert jobs[0].state.value == "queued"
     assert jobs[0].title == "Song"
+
+
+@pytest.mark.unit
+def test_a_six_stem_render_shifts_six_and_sums_the_five_non_vocal_stems(
+    tmp_path: Path,
+) -> None:
+    pitch = _RecordingPitch()
+    service, store = _service(
+        tmp_path,
+        engines=ServiceEngines(pitch=pitch, media=_RenderMedia()),  # type: ignore[arg-type]
+    )
+    six_stems = ("vocals", "drums", "bass", "other", "guitar", "piano")
+    hashes = _commit_separation(store, stems=six_stems)
+    track = _track()
+    service.runner.start()
+    try:
+        job_id = service.render_pitch(track, 3, RenderScope.STEMS)
+        assert service.runner.wait_idle(timeout=10) is True
+    finally:
+        service.runner.stop(timeout=10)
+
+    assert service.runner.snapshot(job_id).state.value == "succeeded"
+    assert pitch.shifted == [f"{role}.wav" for role in six_stems]
+    assert pitch.sums == [["drums.wav", "bass.wav", "guitar.wav", "piano.wav", "other.wav"]]
+
+    (rendered,) = service.pitch_sets(track)
+    assert rendered.scope is RenderScope.STEMS
+    artifact = store.find_render(rendered.render_key)
+    assert artifact is not None
+    assert artifact.stem_roles == six_stems
+    inputs = artifact.manifest["inputs"]
+    assert isinstance(inputs, list)
+    assert [entry["role"] for entry in inputs] == list(six_stems)
+    masters = [
+        entry.role
+        for entry in artifact.files
+        if entry.role is not None and not entry.role.endswith("_preview")
+    ]
+    assert masters == [
+        "vocals",
+        "drums",
+        "bass",
+        "other",
+        "guitar",
+        "piano",
+        "instrumental",
+    ]
+    assert sorted(hashes) == sorted(six_stems)
 
 
 @pytest.mark.unit

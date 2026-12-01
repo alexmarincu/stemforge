@@ -65,25 +65,27 @@ def _commit_separation(
     store: ArtifactStore,
     *,
     version: str = "v1",
-    preview_roles: Collection[str] = ("vocals", "instrumental", "drums", "bass", "other"),
+    stems: Collection[str] = ("vocals", "drums", "bass", "other"),
+    preview_roles: Collection[str] | None = None,
 ) -> tuple[str, dict[str, str]]:
-    """Commit the five Separation outputs; return the set key and stem hashes."""
+    """Commit the Separation outputs; return the set key and stem hashes."""
+    previews = set(preview_roles) if preview_roles is not None else {*stems, "instrumental"}
     staging = store.stage(f"job-separation-{version}")
     hashes: dict[str, str] = {}
     files: list[Mapping[str, object]] = []
-    for role in ("vocals", "drums", "bass", "other"):
+    for role in stems:
         data = f"{version}-{role}-audio".encode()
         (staging / f"{role}.wav").write_bytes(data)
         hashes[role] = hashlib.sha256(data).hexdigest()
         files.append(_file_entry(f"{role}.wav", role, data))
-        if role in preview_roles:
+        if role in previews:
             preview = f"{version}-{role}-preview".encode()
             (staging / f"{role}_preview.mp3").write_bytes(preview)
             files.append(_file_entry(f"{role}_preview.mp3", f"{role}_preview", preview))
     instrumental = f"{version}-instrumental-audio".encode()
     (staging / "instrumental.wav").write_bytes(instrumental)
     files.append(_file_entry("instrumental.wav", "instrumental", instrumental))
-    if "instrumental" in preview_roles:
+    if "instrumental" in previews:
         instrumental_preview = f"{version}-instrumental-preview".encode()
         (staging / "instrumental_preview.mp3").write_bytes(instrumental_preview)
         files.append(
@@ -100,6 +102,7 @@ def _commit_separation(
             "schema_version": 1,
             "kind": "separation",
             "source_id": SOURCE_ID,
+            "stems": list(stems),
             "files": files,
         },
     )
@@ -114,6 +117,13 @@ def _commit_render(
     created_at: datetime | None = None,
     inputs: Mapping[str, str] | None = None,
     tag: str | None = None,
+    roles: Collection[str] = (
+        "vocals",
+        "instrumental",
+        "drums",
+        "bass",
+        "other",
+    ),
     preview_roles: Collection[str] = (
         "original",
         "vocals",
@@ -137,7 +147,7 @@ def _commit_render(
             (staging / "original_preview.mp3").write_bytes(preview)
             files.append(_file_entry("original_preview.mp3", "original_preview", preview))
     else:
-        for role in ("vocals", "instrumental", "drums", "bass", "other"):
+        for role in roles:
             data = f"render-stems-{semitones}-{role}-{tag}".encode()
             (staging / f"{role}.wav").write_bytes(data)
             files.append(_file_entry(f"{role}.wav", role, data))
@@ -230,6 +240,59 @@ def test_a_separation_adds_five_rows_in_card_order(tmp_path: Path) -> None:
     ]
 
 
+def test_a_six_stem_separation_adds_seven_rows_in_card_order(tmp_path: Path) -> None:
+    service, store, track = _service(tmp_path)
+    set_key, _hashes = _commit_separation(
+        store,
+        stems=("vocals", "drums", "bass", "other", "guitar", "piano"),
+    )
+
+    view = service.track_outputs(track, "original")
+
+    rows = view.active.outputs
+    assert [row.key for row in rows] == [
+        "original",
+        "vocals",
+        "instrumental",
+        "drums",
+        "bass",
+        "guitar",
+        "piano",
+        "other",
+    ]
+    assert [row.primary for row in rows] == [False, True, True, False, False, False, False, False]
+    assert [row.export_key for row in rows] == [
+        "master",
+        "stem:vocals",
+        "instrumental",
+        "stem:drums",
+        "stem:bass",
+        "stem:guitar",
+        "stem:piano",
+        "stem:other",
+    ]
+    assert [row.preview.key if row.preview is not None else None for row in rows] == [
+        "original",
+        f"{set_key}:vocals",
+        f"{set_key}:instrumental",
+        f"{set_key}:drums",
+        f"{set_key}:bass",
+        f"{set_key}:guitar",
+        f"{set_key}:piano",
+        f"{set_key}:other",
+    ]
+    assert [row.label for row in rows] == [
+        LabelRef(key=ORIGINAL_LABEL_KEY),
+        LabelRef(key=role_label_key("vocals")),
+        LabelRef(key=role_label_key("instrumental")),
+        LabelRef(key=role_label_key("drums")),
+        LabelRef(key=role_label_key("bass")),
+        LabelRef(key=role_label_key("guitar")),
+        LabelRef(key=role_label_key("piano")),
+        LabelRef(key=role_label_key("other")),
+    ]
+
+
 def test_a_render_master_is_one_shifted_master_row(tmp_path: Path) -> None:
     service, store, track = _service(tmp_path)
     render_key = _commit_render(store, scope="original", semitones=3)
@@ -294,6 +357,53 @@ def test_a_render_stems_version_orders_its_five_rows(tmp_path: Path) -> None:
         f"render:{render_key}:bass",
         f"render:{render_key}:other",
     ]
+
+
+def test_a_six_stem_render_orders_its_own_roles_even_when_stale(tmp_path: Path) -> None:
+    service, store, track = _service(tmp_path)
+    six_stems = ("vocals", "drums", "bass", "other", "guitar", "piano")
+    _set_key, first_hashes = _commit_separation(store, version="v1", stems=six_stems)
+    render_key = _commit_render(
+        store,
+        scope="stems",
+        semitones=3,
+        inputs=first_hashes,
+        roles=("vocals", "instrumental", "drums", "bass", "guitar", "piano", "other"),
+    )
+    _commit_separation(store, version="v1")
+
+    view = service.track_outputs(track, render_key)
+
+    assert view.active.stale is True
+    assert [row.key for row in view.active.outputs] == [
+        "vocals",
+        "instrumental",
+        "drums",
+        "bass",
+        "guitar",
+        "piano",
+        "other",
+    ]
+
+
+def test_a_four_stem_render_is_stale_against_a_six_stem_separation(tmp_path: Path) -> None:
+    service, store, track = _service(tmp_path)
+    _set_key, first_hashes = _commit_separation(store, version="v1")
+    render_key = _commit_render(
+        store,
+        scope="stems",
+        semitones=3,
+        inputs=first_hashes,
+    )
+    _commit_separation(
+        store,
+        version="v1",
+        stems=("vocals", "drums", "bass", "other", "guitar", "piano"),
+    )
+
+    view = service.track_outputs(track, render_key)
+
+    assert view.active.stale is True
 
 
 def test_render_versions_follow_original_oldest_first(tmp_path: Path) -> None:

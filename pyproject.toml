@@ -181,7 +181,10 @@ layers = [
   "stemforge.ui",
   "stemforge.application | stemforge.integration",
   "stemforge.pipeline",
-  "stemforge.jobs | stemforge.engines | stemforge.artifacts | stemforge.models | stemforge.settings",
+  # Settings validates the persisted Separation model against the pin, so it
+  # sits above the pin while models stay independent of settings.
+  "stemforge.settings",
+  "stemforge.jobs | stemforge.engines | stemforge.artifacts | stemforge.models",
   "stemforge.domain | stemforge.workers",
   "stemforge.worker_protocol",
   "stemforge.platform | stemforge.errors | stemforge.i18n",

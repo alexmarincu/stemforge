@@ -1,15 +1,15 @@
-"""The per-Track Separation card: model gate, Job state, and inline errors.
+"""The per-Track Separation card: model choice, gate, Job state, and errors.
 
-The card owns view state only (the inline failure and the stall acknowledgement).
-Every read and every action goes through ``WorkspaceService``; the Outputs card
-owns every playable artifact and the page owns the single ``<audio>`` player.
-Playback stays enabled while a Job runs; only actions that would submit a second
-Job disable.
+The card owns view state only (the inline failure, the selected download's
+failure, and the stall acknowledgement). Every read and every action goes through
+``WorkspaceService``; the Outputs card owns every playable artifact and the page
+owns the single ``<audio>`` player. Playback stays enabled while a Job runs; only
+actions that would submit a second Job disable.
 
-The model gate is inline and never a modal: size, revision, licence details, and
-the explicit Download consent. A missing model renders the gate and
-``separation.model_missing`` instead of crashing, and a successful install
-resubmits a previously requested Separation exactly once.
+The selector chooses the model for the next Separation and persists it. The gate
+below it describes that model alone, so a corrupt Fine-tuned download never hides
+a verified Standard. A replacement names both models and the Render sets that
+become stale before it submits.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING
 from nicegui import ui
 
 from stemforge import errors, i18n
-from stemforge.domain.models import Track
+from stemforge.domain.models import RenderScope, Track
 from stemforge.errors import StemForgeError
 from stemforge.integration.shell import PathOpener
 from stemforge.ui import formatting
@@ -34,7 +34,7 @@ from stemforge.ui.components.diagnostics import (
 from stemforge.ui.failure import JobFailure
 
 if TYPE_CHECKING:
-    from stemforge.application import JobView, WorkspaceService
+    from stemforge.application import JobView, SeparationModelView, WorkspaceService
 
 JobStarted = Callable[[str, str, str | None], None]
 CancelJob = Callable[[], None]
@@ -69,13 +69,14 @@ class SeparationCard:
         self.clock = clock
         self.stall_seconds = stall_seconds
         self._failures: dict[str, JobFailure] = {}
+        self._download_failures: dict[str, JobFailure] = {}
+        self._installing_model: str | None = None
         self._current_track_id: str | None = None
         self._job: JobView | None = None
         self._job_signature: tuple[str, int, str, str | None] | None = None
         self._last_change_at: float | None = None
         self._stalled = False
         self._stall_ack: tuple[str, int, str, str | None] | None = None
-        self._download_failure: JobFailure | None = None
 
     # -- composition --------------------------------------------------------
 
@@ -83,23 +84,35 @@ class SeparationCard:
     def build(self, track: Track, *, busy: bool) -> None:
         self._current_track_id = track.track_id
         has_stems = self._service.has_separation(track)
-        status = self._service.model_status()
+        models = self._service.separation_models()
+        by_name = {model.name: model for model in models}
+        selected = by_name[self._service.preferred_separation_model()]
         failure = self._failures.get(track.track_id)
-        model_missing = failure is not None and failure.code == errors.SEPARATION_MODEL_MISSING
+        failure_model = _failure_model(failure)
+        model_missing = (
+            failure is not None
+            and failure.code == errors.SEPARATION_MODEL_MISSING
+            and failure_model in {None, selected.name}
+        )
         checksum_failure: JobFailure | None = None
-        for candidate in (failure, self._download_failure):
+        for candidate, model_name in (
+            (failure, failure_model),
+            (self._download_failures.get(selected.name), selected.name),
+        ):
             if (
                 candidate is not None
                 and candidate.code == errors.SEPARATION_MODEL_MISSING
                 and formatting.reason_from_detail(candidate.detail) == "checksum"
+                and model_name in {None, selected.name}
             ):
                 checksum_failure = candidate
                 break
         with ui.element("section").classes("sf-card").mark("separation-card"):
             ui.label(i18n.t("separation.title")).classes("sf-card-title")
-            gate_visible = not status.installed or model_missing
+            self._selector(selected, models, busy=busy)
+            gate_visible = not selected.installed or model_missing
             if gate_visible:
-                self._gate(busy=busy, checksum_failure=checksum_failure)
+                self._gate(selected, busy=busy, checksum_failure=checksum_failure)
             if self._running():
                 self._running_block()
                 if has_stems:
@@ -107,9 +120,9 @@ class SeparationCard:
                         "separation-last-success"
                     )
             elif has_stems:
-                ui.label(i18n.t("separation.done")).classes("sf-separation-status").mark(
-                    "separation-status"
-                )
+                ui.label(self._done_copy(track, by_name, selected)).classes(
+                    "sf-separation-status"
+                ).mark("separation-status")
                 if gate_visible or failure is not None:
                     ui.label(i18n.t("separation.last_success")).classes("sf-fineprint").mark(
                         "separation-last-success"
@@ -117,24 +130,95 @@ class SeparationCard:
                 if not gate_visible:
                     self._primary(track, busy, again=True)
             elif not gate_visible:
-                ui.label(i18n.t("separation.not_separated")).classes("sf-separation-status").mark(
-                    "separation-status"
-                )
-                ui.label(i18n.t("separation.not_separated_hint")).classes("sf-fineprint")
+                ui.label(
+                    i18n.t(
+                        "separation.not_separated",
+                        model=formatting.separation_model_label(selected),
+                    )
+                ).classes("sf-separation-status").mark("separation-status")
+                ui.label(
+                    i18n.t("separation.not_separated_hint", count=selected.stem_count)
+                ).classes("sf-fineprint")
                 self._primary(track, busy, again=False)
             self._error(track, busy)
             if not gate_visible and has_stems:
-                ui.label(i18n.t("separation.primary_note")).classes("sf-fineprint")
+                sets = self._service.separation_sets(track)
+                secondary = (
+                    len(sets[-1].stem_roles) - 1 if sets else max(0, selected.stem_count - 1)
+                )
+                ui.label(i18n.t("separation.primary_note", count=secondary)).classes(
+                    "sf-fineprint"
+                ).mark("separation-primary-note")
+
+    def _done_copy(
+        self,
+        track: Track,
+        by_name: dict[str, SeparationModelView],
+        selected: SeparationModelView,
+    ) -> str:
+        committed = self._service.separation_model(track)
+        model = by_name.get(committed) if committed is not None else None
+        label = (
+            formatting.separation_model_label(model)
+            if model is not None
+            else committed or formatting.separation_model_label(selected)
+        )
+        sets = self._service.separation_sets(track)
+        count = len(sets[-1].stem_roles) if sets else selected.stem_count
+        return i18n.t("separation.done", count=count, model=label)
+
+    # -- model choice -------------------------------------------------------
+
+    def _selector(
+        self,
+        selected: SeparationModelView,
+        models: tuple[SeparationModelView, ...],
+        *,
+        busy: bool,
+    ) -> None:
+        with ui.element("div").classes("sf-model-choice-row").mark("separation-model-selector"):
+            ui.label(i18n.t("separation.model.choose")).classes("sf-fineprint")
+            with ui.element("div").classes("sf-model-choices"):
+                for model in models:
+                    button = (
+                        ui.button(
+                            formatting.separation_model_label(model),
+                            on_click=lambda _=None, name=model.name: self._choose_model(name),
+                            color=None,
+                        )
+                        .props("flat dense no-caps")
+                        .classes(
+                            "sf-control sf-model-choice"
+                            + (" is-active" if model.name == selected.name else "")
+                        )
+                        .mark(f"separation-model-{model.name}")
+                    )
+                    button.set_enabled(not busy)
+        ui.label(formatting.separation_model_caption(selected)).classes("sf-fineprint").mark(
+            "separation-model-caption"
+        )
+        note = formatting.separation_model_note(selected)
+        if note is not None:
+            ui.label(note).classes("sf-fineprint").mark("separation-piano-note")
+
+    def _choose_model(self, name: str) -> None:
+        try:
+            self._service.set_preferred_separation_model(name)
+        except ValueError:
+            return
+        self.build.refresh()
 
     # -- model gate ---------------------------------------------------------
 
     def _gate(
         self,
+        model: SeparationModelView,
         *,
         busy: bool = False,
         checksum_failure: JobFailure | None = None,
     ) -> None:
-        copy = formatting.model_licence_copy(self._service.model_spec())
+        spec = self._service.model_spec(model.name)
+        copy = formatting.model_licence_copy(spec, formatting.separation_model_label(model))
         reason_copy = (
             formatting.copy_for(checksum_failure.code, "checksum")
             if checksum_failure is not None
@@ -146,8 +230,9 @@ class SeparationCard:
                 ui.label(reason_copy.action).classes("sf-gate-summary").mark("model-checksum-hint")
             else:
                 ui.label(copy.title).classes("sf-gate-title")
-                ui.label(copy.summary).classes("sf-gate-summary")
+                ui.label(copy.summary).classes("sf-gate-summary").mark("model-summary")
             ui.label(copy.identity).classes("sf-gate-meta").mark("model-identity")
+            ui.label(copy.files).classes("sf-fineprint").mark("model-files")
             ui.label(copy.details_label).classes("sf-card-title")
             ui.label(copy.notice).classes("sf-gate-notice").mark("model-licence-notice")
             ui.label(i18n.t("separation.model.consent")).classes("sf-fineprint")
@@ -160,9 +245,14 @@ class SeparationCard:
                 clipboard=self._clipboard,
                 open_path=self._open_path,
             )
-            download = self._job is not None and self._job.kind.value == "model_install"
-            if self._download_failure is not None and not download:
-                self._download_error(self._download_failure, busy=busy)
+            download = (
+                self._job is not None
+                and self._job.kind.value == "model_install"
+                and self._installing_model in {None, model.name}
+            )
+            download_failure = self._download_failures.get(model.name)
+            if download_failure is not None and not download:
+                self._download_error(download_failure, model.name, busy=busy)
             elif download:
                 assert self._job is not None
                 percent = round(max(0.0, min(1.0, self._job.progress)) * 100)
@@ -186,12 +276,22 @@ class SeparationCard:
                     .props("flat no-caps size=sm")
                     .mark("model-download-cancel")
                 )
+            elif checksum_failure is not None:
+                retry = (
+                    ui.button(
+                        i18n.t("separation.model.retry"),
+                        on_click=lambda _=None, name=model.name: self._download(name),
+                    )
+                    .props("unelevated no-caps size=sm")
+                    .mark("model-download-retry")
+                )
+                retry.set_enabled(not busy)
             else:
                 button = (
                     ui.button(
                         copy.accept_label,
                         icon="download",
-                        on_click=lambda _=None: self._download(),
+                        on_click=lambda _=None, name=model.name: self._download(name),
                     )
                     .props("unelevated no-caps size=sm")
                     .mark("model-download")
@@ -209,7 +309,7 @@ class SeparationCard:
         if self._on_open_about is not None:
             self._on_open_about()
 
-    def _download_error(self, failure: JobFailure, *, busy: bool = False) -> None:
+    def _download_error(self, failure: JobFailure, model_name: str, *, busy: bool = False) -> None:
         reason = formatting.reason_from_detail(failure.detail)
         copy = formatting.copy_for(failure.code, reason, context=failure.context)
         checksum = failure.code == errors.SEPARATION_MODEL_MISSING and reason == "checksum"
@@ -231,7 +331,7 @@ class SeparationCard:
         retry = (
             ui.button(
                 i18n.t("separation.model.retry"),
-                on_click=lambda _=None: self._download(),
+                on_click=lambda _=None, name=model_name: self._download(name),
             )
             .props("unelevated no-caps size=sm")
             .mark("model-download-retry")
@@ -309,7 +409,11 @@ class SeparationCard:
 
     def _error(self, track: Track, busy: bool) -> None:
         failure = self._failures.get(track.track_id)
-        if failure is None or failure.code == errors.SEPARATION_MODEL_MISSING:
+        if failure is None:
+            return
+        if failure.code == errors.SEPARATION_MODEL_MISSING:
+            # A missing model is the gate's state, not an inline error; another
+            # model's failure never hides the gate for the selected model.
             return
         copy = formatting.copy_for(
             failure.code,
@@ -360,7 +464,7 @@ class SeparationCard:
             ui.button(
                 i18n.t("separation.again") if again else i18n.t("separation.action"),
                 icon="call_split",
-                on_click=lambda _=None: self._submit(track),
+                on_click=lambda _=None: self._request(track, again=again),
             )
             .props("unelevated no-caps")
             .classes("sf-control sf-control--primary")
@@ -370,16 +474,77 @@ class SeparationCard:
 
     def request_separation(self, track: Track) -> None:
         """The Outputs placeholder's Separate button uses the same request path."""
+        self._request(track, again=self._service.has_separation(track))
+
+    def _request(self, track: Track, *, again: bool) -> None:
+        selected = self._service.preferred_separation_model()
+        committed = self._service.separation_model(track) if again else None
+        if committed is not None and committed != selected:
+            self._confirm_replacement(track, committed, selected)
+            return
         self._submit(track)
 
-    def _download(self) -> None:
+    def _confirm_replacement(self, track: Track, current: str, next_model: str) -> None:
+        by_name = {model.name: model for model in self._service.separation_models()}
+        current_view = by_name.get(current)
+        next_view = by_name.get(next_model)
+        current_label = (
+            formatting.separation_model_label(current_view) if current_view is not None else current
+        )
+        next_label = (
+            formatting.separation_model_label(next_view) if next_view is not None else next_model
+        )
+        stale = [
+            formatting.stems_render_label(item.semitones)
+            for item in self._service.pitch_sets(track)
+            if item.scope is RenderScope.STEMS and not item.based_on_earlier_separation
+        ]
+        with (
+            ui.dialog() as dialog,
+            ui.card().classes("sf-card").mark("separation-replace-dialog"),
+        ):
+            ui.label(i18n.t("separation.replace.title")).classes("sf-title")
+            ui.label(
+                i18n.t("separation.replace.body", current=current_label, next=next_label)
+            ).classes("sf-lede").mark("separation-replace-body")
+            if stale:
+                ui.label(i18n.t("separation.replace.stale", sets=", ".join(stale))).classes(
+                    "sf-fineprint"
+                ).mark("separation-replace-stale")
+            else:
+                ui.label(i18n.t("separation.replace.no_stale")).classes("sf-fineprint").mark(
+                    "separation-replace-stale"
+                )
+            with ui.row().classes("w-full justify-end gap-2"):
+                (
+                    ui.button(i18n.t("common.cancel"), on_click=dialog.close, color=None)
+                    .props("flat no-caps")
+                    .mark("separation-replace-cancel")
+                )
+                (
+                    ui.button(
+                        i18n.t("separation.replace.confirm"),
+                        on_click=lambda: self._confirm_replace(track, dialog),
+                    )
+                    .props("unelevated no-caps")
+                    .mark("separation-replace-confirm")
+                )
+        dialog.open()
+
+    def _confirm_replace(self, track: Track, dialog: ui.dialog) -> None:
+        dialog.close()
+        self._submit(track)
+
+    def _download(self, model_name: str) -> None:
+        self._installing_model = model_name
         try:
-            job_id = self._service.install_model(accept_licence=True)
+            job_id = self._service.install_model(model_name, accept_licence=True)
         except StemForgeError as error:
-            self._download_failure = JobFailure.from_error(error)
+            self._download_failures[model_name] = JobFailure.from_error(error)
+            self._installing_model = None
             self.build.refresh()
             return
-        self._download_failure = None
+        self._download_failures.pop(model_name, None)
         self._on_job_started(job_id, "model_install", None)
         self.build.refresh()
 
@@ -451,26 +616,38 @@ class SeparationCard:
             code=failure.code or errors.SEPARATION_ENGINE_ERROR,
         )
         if failure.code == errors.SEPARATION_MODEL_MISSING:
-            self._service.remember_pending_separation(track_id)
+            self._service.remember_pending_separation(track_id, _failure_model(failure))
         if track_id == self._current_track_id:
             self.build.refresh()
 
     def record_model_failure(self, failure: JobFailure) -> None:
-        self._download_failure = replace(
+        model = _failure_model(failure) or self._installing_model
+        if model is None:
+            model = self._service.preferred_separation_model()
+        self._download_failures[model] = replace(
             failure,
             code=failure.code or errors.SEPARATION_MODEL_DOWNLOAD_FAILED,
             retryable=True,
         )
+        self._installing_model = None
         self._job = None
         self._last_change_at = None
         self.build.refresh()
 
-    def model_installed(self) -> None:
-        self._download_failure = None
+    def model_installed(self, model: str | None = None) -> None:
+        name = model or self._installing_model
+        if name is None:
+            self._download_failures.clear()
+        else:
+            self._download_failures.pop(name, None)
+        self._installing_model = None
         self._job = None
         self._last_change_at = None
         for track_id, failure in tuple(self._failures.items()):
-            if failure.code == errors.SEPARATION_MODEL_MISSING:
+            if failure.code != errors.SEPARATION_MODEL_MISSING:
+                continue
+            failure_model = _failure_model(failure)
+            if name is None or failure_model is None or failure_model == name:
                 self._failures.pop(track_id, None)
         self.build.refresh()
 
@@ -491,3 +668,11 @@ class SeparationCard:
     def forget_track(self, track_id: str) -> None:
         """Drop per-Track view state when the Track is removed."""
         self._failures.pop(track_id, None)
+
+
+def _failure_model(failure: JobFailure | None) -> str | None:
+    """The model a coded failure names, when its context carries one."""
+    if failure is None or failure.context is None:
+        return None
+    model = failure.context.get("model")
+    return model if isinstance(model, str) and model else None

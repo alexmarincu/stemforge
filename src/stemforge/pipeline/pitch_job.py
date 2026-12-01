@@ -1,9 +1,10 @@
-"""Pitch Job: render one immutable set from the master or from all four Stems.
+"""Pitch Job: render one immutable set from the master or every committed Stem.
 
 One function, :func:`run_pitch_job`, owns everything a Render action produces:
-the shifted original, or the four shifted Stems plus the summed shifted
-Instrumental. It composes the :class:`~stemforge.engines.pitch.PitchEngine`
-adapter and the :class:`~stemforge.artifacts.ArtifactStore`, writes into
+the shifted original, or each shifted Stem the committed Separation produced
+plus the summed shifted Instrumental. It composes the
+:class:`~stemforge.engines.pitch.PitchEngine` adapter and the
+:class:`~stemforge.artifacts.ArtifactStore`, writes into
 ``staging/<job_id>/``, records one shared presentation gain, encodes the previews
 from the unattenuated float32 masters, writes the manifest last, and promotes the
 directory with one atomic rename. A cancel or failure removes the whole staging
@@ -50,7 +51,7 @@ from stemforge.domain.progress import (
     CodedText,
     context_progress,
 )
-from stemforge.domain.roles import INSTRUMENTAL_ROLE, NON_VOCAL_ROLES, STEM_ROLES
+from stemforge.domain.roles import INSTRUMENTAL_ROLE, non_vocal_roles
 from stemforge.engines.media import CANONICAL_CHANNELS, CANONICAL_SAMPLE_RATE, MediaTool
 from stemforge.engines.pitch import (
     ENGINE_NAME,
@@ -135,10 +136,11 @@ def run_pitch_job(
     """Render one pitch set and return the committed artifact.
 
     ``semitones`` is an integer in ``-12...+12`` excluding ``0``. ``scope`` is
-    ``original`` (the canonical master) or ``stems`` (the four Stems plus the
-    summed shifted Instrumental). Rendering an already-cached key returns the
-    existing set without staging another. A cancel or failure discards
-    ``staging/<job_id>/`` before the exception leaves.
+    ``original`` (the canonical master) or ``stems`` (every Stem the committed
+    Separation produced plus the summed shifted Instrumental). Rendering an
+    already-cached key returns the existing set without staging another. A
+    cancel or failure discards ``staging/<job_id>/`` before the exception
+    leaves.
     """
     shift = validate_semitones(semitones)
     resolved_scope = RenderScope(scope)
@@ -175,9 +177,9 @@ def run_pitch_job(
         )
         return _render_set(existing, resolved_scope, shift, existing.gain_db)
 
-    # One master or five stem outputs (WAV + preview each); the
-    # cache reserves the same estimate before staging the set.
-    expected_outputs = 1 if resolved_scope is RenderScope.ORIGINAL else len(STEM_ROLES) + 1
+    # One master or one WAV plus preview per Separation output; the cache
+    # reserves the same estimate before staging the set.
+    expected_outputs = 1 if resolved_scope is RenderScope.ORIGINAL else len(inputs) + 1
     duration_s = media.probe(canonical).duration_s
     estimate = estimate_render_bytes(duration_s, outputs=expected_outputs)
     require_free_space(artifacts.root, free_space_requirement(estimate))
@@ -224,7 +226,7 @@ def run_pitch_job(
             )
             instrumental = staging / f"{INSTRUMENTAL_ROLE}.wav"
             pitch.sum_stems(
-                [outputs[role] for role in NON_VOCAL_ROLES],
+                [outputs[role] for role in non_vocal_roles(item.role for item in inputs)],
                 instrumental,
                 cancel=cancel,
                 log=log,
@@ -340,7 +342,7 @@ def _resolve_inputs(
     if separation is None:
         raise ValueError(f"stems are not available for this source: {source_id}")
     inputs: list[PitchInput] = []
-    for role in STEM_ROLES:
+    for role in separation.stem_roles:
         path = separation.path_for(role)
         if path is None:
             raise ValueError(f"the separation is missing the {role} stem: {source_id}")

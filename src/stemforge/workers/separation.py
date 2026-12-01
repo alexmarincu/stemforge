@@ -1,4 +1,4 @@
-"""The Separation worker: reads one canonical WAV, writes five outputs as JSONL.
+"""The Separation worker: reads one canonical WAV, writes the model's outputs as JSONL.
 
 Invoked by the frozen binary as ``stemforge --worker separation`` or in
 development as ``python -m stemforge.workers.separation``. Stdout
@@ -10,8 +10,8 @@ The 30-minute source is processed in 8-minute blocks with a 1-second linear
 crossfade (ADR 0008), so peak memory stays bounded independent of
 track length. Blocks use ``shifts=0``: the random equivariant shift is disabled
 in block mode so it cannot change timbre at a block boundary. Instrumental is the
-float32 sum of drums + bass + other, written in the same pass while the stems are
-in memory. Each output is written to ``<role>.partial.wav`` inside
+float32 sum of the model's non-vocal Stems, written in the same pass while the
+Stems are in memory. Each output is written to ``<role>.partial.wav`` inside
 ``--out`` and renamed into place only after every block succeeded; a cancel, an
 error, or a closed stdin removes the partials and leaves no output behind.
 """
@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import IO, Any, Final, NoReturn, TextIO
 
 from stemforge.worker_protocol import (
+    ALL_WORKER_OUTPUT_NAMES,
     CODE_CANCELLED,
     CODE_ENGINE_ERROR,
     CODE_MODEL_MISSING,
@@ -50,8 +51,6 @@ from stemforge.worker_protocol import (
     INSTRUMENTAL_NAME,
     STAGE_END,
     STAGE_START,
-    STEM_NAMES,
-    WORKER_OUTPUT_NAMES,
     block_count,
     format_event,
 )
@@ -62,7 +61,8 @@ DEFAULT_OVERLAP: Final = 0.25
 DEFAULT_SHIFTS: Final = 0
 SAMPLE_RATE: Final = 44_100
 CHANNELS: Final = 2
-NON_VOCAL_STEMS: Final = ("drums", "bass", "other")
+VOCAL_STEM: Final = "vocals"
+DEFAULT_SEGMENT_SECONDS: Final = 10.0
 MAX_DURATION_S: Final = 1800.0
 DURATION_TOLERANCE_S: Final = 0.050
 STDIN_WATCH_ENV: Final = "STEMFORGE_WORKER_STDIN_WATCH"
@@ -134,6 +134,7 @@ def run(argv: Sequence[str] | None = None) -> int:
 
     try:
         args = _parser().parse_args(list(argv) if argv is not None else None)
+        model_paths, model_stems = _weight_arguments(args)
     except _InvalidInput as exc:
         _emit(protocol, EVENT_ERROR, code=CODE_ENGINE_ERROR, detail=str(exc))
         return EXIT_INVALID_INPUT
@@ -146,19 +147,26 @@ def run(argv: Sequence[str] | None = None) -> int:
     import demucs.api as demucs_api
     import numpy as np
     import torch
+    from demucs.apply import BagOfModels
     from demucs.hf import load_safetensors_model
 
     class LocalSeparator(demucs_api.Separator):
-        """A Separator bound to the locally verified safetensors.
+        """A Separator bound to the locally verified safetensors set.
 
         Demucs 4.1.0's ``LocalRepo`` scans only legacy ``*.th`` files, and its
-        Hub path would download. StemForge's model store holds the pinned
-        ``955717e8.safetensors``, so ``_load_model`` is the one seam replaced;
+        Hub path would download. StemForge's model store holds the pinned,
+        verified safetensors files, so ``_load_model`` is the one seam replaced;
         separation, callbacks, and parameter handling stay Demucs' own.
         """
 
         def _load_model(self) -> None:
-            model = load_safetensors_model(args.model_path)
+            model = _load_bag(
+                model_paths,
+                model_stems,
+                loader=load_safetensors_model,
+                bag_factory=BagOfModels,
+                segment=args.segment,
+            )
             self._model = model
             self._audio_channels = model.audio_channels
             self._samplerate = model.samplerate
@@ -173,17 +181,6 @@ def run(argv: Sequence[str] | None = None) -> int:
     try:
         out_dir.mkdir(parents=True, exist_ok=True)
         _remove_partials(out_dir)
-        _emit(
-            protocol,
-            EVENT_HELLO,
-            engine="demucs",
-            engine_version=str(getattr(demucs, "__version__", "")),
-            model=args.model,
-            model_revision=args.model_revision,
-            device=args.device,
-            sample_rate=SAMPLE_RATE,
-            threads=args.threads,
-        )
         started = time.monotonic()
 
         try:
@@ -195,7 +192,7 @@ def run(argv: Sequence[str] | None = None) -> int:
             load_started = time.monotonic()
             try:
                 separator = LocalSeparator(
-                    model="htdemucs",
+                    model=args.model,
                     repo=None,
                     device=args.device,
                     shifts=args.shifts,
@@ -208,10 +205,27 @@ def run(argv: Sequence[str] | None = None) -> int:
                 )
             except Exception as exc:
                 raise _ModelUnavailable(f"{type(exc).__name__}: {exc}") from exc
+            sources = tuple(separator.model.sources)
+            if not sources:
+                raise _ModelUnavailable("the model declares no Stem sources")
             if separator.samplerate != SAMPLE_RATE or separator.audio_channels != CHANNELS:
                 raise _ModelUnavailable(
                     f"model expects {separator.samplerate} Hz / {separator.audio_channels} channels"
                 )
+            # Hello carries the roles the loaded bag actually exposes; the parent
+            # checks them against the pin before it validates any output.
+            _emit(
+                protocol,
+                EVENT_HELLO,
+                engine="demucs",
+                engine_version=str(getattr(demucs, "__version__", "")),
+                model=args.model,
+                model_revision=args.model_revision,
+                device=args.device,
+                sample_rate=SAMPLE_RATE,
+                threads=args.threads,
+                stems=list(sources),
+            )
             _emit(
                 protocol,
                 EVENT_STAGE,
@@ -226,6 +240,7 @@ def run(argv: Sequence[str] | None = None) -> int:
                 args=args,
                 info=info,
                 separator=separator,
+                sources=sources,
                 protocol=protocol,
                 stop=stop,
                 numpy=np,
@@ -272,7 +287,7 @@ def run(argv: Sequence[str] | None = None) -> int:
             protocol,
             EVENT_DONE,
             elapsed_seconds=round(elapsed, 3),
-            outputs=list(WORKER_OUTPUT_NAMES),
+            outputs=[*sources, INSTRUMENTAL_NAME],
         )
         return EXIT_OK
     finally:
@@ -280,18 +295,63 @@ def run(argv: Sequence[str] | None = None) -> int:
         _restore_signal_handlers(installed_handlers)
 
 
+def _weight_arguments(args: argparse.Namespace) -> tuple[tuple[Path, ...], tuple[str, ...]]:
+    """Pair each verified local file with the pin's designated Stem."""
+    paths = tuple(Path(item) for item in args.model_path)
+    stems = tuple(args.model_stem)
+    if not paths:
+        raise _InvalidInput("at least one --model-path is required")
+    if len(stems) not in (0, len(paths)):
+        raise _InvalidInput("--model-stem must repeat once per --model-path")
+    if not stems:
+        stems = ("",) * len(paths)
+    return paths, stems
+
+
+def _bag_weights(sources: Sequence[str], designated: Sequence[str]) -> list[list[float]] | None:
+    """Demucs' bag weights: one-hot per designated Stem in the model's source order.
+
+    A single member needs no weights because Demucs' ``None`` already means one
+    all-ones row. A bag must designate each of the model's sources exactly once;
+    anything else would silently drop or duplicate a Stem.
+    """
+    if len(designated) <= 1:
+        return None
+    if len(designated) != len(sources) or set(designated) != set(sources):
+        raise ValueError("bag files' designated stems must cover the model's sources")
+    return [[1.0 if source == stem else 0.0 for source in sources] for stem in designated]
+
+
+def _load_bag(
+    paths: Sequence[Path],
+    designated: Sequence[str],
+    *,
+    loader: Any,
+    bag_factory: Any,
+    segment: float | None = None,
+) -> Any:
+    """Load verified local files and build Demucs' bag without any network lookup."""
+    if not paths:
+        raise ValueError("a model set needs at least one weight file")
+    models = [loader(path) for path in paths]
+    sources = tuple(models[0].sources)
+    weights = _bag_weights(sources, designated)
+    return bag_factory(models, weights, segment=segment)
+
+
 def _separate(
     *,
     args: argparse.Namespace,
     info: _WavInfo,
     separator: Any,
+    sources: Sequence[str],
     protocol: TextIO,
     stop: _Stop,
     numpy: Any,
     torch: Any,
     started: float,
 ) -> None:
-    """Run the block plan and write all five outputs through partial files."""
+    """Run the block plan and write exactly the loaded model's outputs."""
     block_frames = max(1, round(float(args.block_seconds) * info.sample_rate))
     fade_frames = max(0, round(float(args.crossfade_seconds) * info.sample_rate))
     if fade_frames >= block_frames:
@@ -300,9 +360,13 @@ def _separate(
     segment_frames = _segment_frames(separator)
     total_segments = max(1, math.ceil(info.frames / max(1, segment_frames)))
     total_audio_seconds = info.frames / info.sample_rate
+    outputs = (*sources, INSTRUMENTAL_NAME)
+    non_vocal = tuple(role for role in sources if role != VOCAL_STEM)
+    if not non_vocal:
+        raise _InvalidInput("the model declares no non-vocal Stem to sum an Instrumental from")
     writers = {
         role: _FloatWavWriter(Path(args.out) / f"{role}.partial.wav", sample_rate=info.sample_rate)
-        for role in WORKER_OUTPUT_NAMES
+        for role in outputs
     }
     tail: dict[str, Any] | None = None
     try:
@@ -347,13 +411,14 @@ def _separate(
                     if stop.requested:
                         raise _StopRequested() from None
                     raise _InvalidInput(f"{type(exc).__name__}: {exc}") from exc
-                current = _block_stems(numpy, separated, block.length)
+                current = _block_stems(numpy, separated, block.length, sources)
                 del separated
-                current[INSTRUMENTAL_NAME] = _instrumental(numpy, current)
+                current[INSTRUMENTAL_NAME] = _instrumental(numpy, current, non_vocal)
                 is_last = block.index == len(blocks) - 1
                 _write_block(
                     numpy,
                     writers,
+                    outputs,
                     current,
                     tail,
                     fade_frames=fade_frames,
@@ -361,7 +426,7 @@ def _separate(
                     is_last=is_last,
                 )
                 if not is_last and fade_frames > 0:
-                    tail = {role: current[role][-fade_frames:] for role in WORKER_OUTPUT_NAMES}
+                    tail = {role: current[role][-fade_frames:] for role in outputs}
                 else:
                     tail = None
                 del current
@@ -371,7 +436,7 @@ def _separate(
                     raise _StopRequested()
         for writer in writers.values():
             writer.close()
-        for role in WORKER_OUTPUT_NAMES:
+        for role in outputs:
             partial = Path(args.out) / f"{role}.partial.wav"
             os.replace(partial, Path(args.out) / f"{role}.wav")
             _emit(
@@ -390,10 +455,10 @@ def _separate(
         raise
 
 
-def _instrumental(numpy: Any, current: dict[str, Any]) -> Any:
-    """The float32 sum of drums, bass, and other, computed while in memory."""
-    total = current[NON_VOCAL_STEMS[0]].astype("float32", copy=True)
-    for role in NON_VOCAL_STEMS[1:]:
+def _instrumental(numpy: Any, current: dict[str, Any], non_vocal: Sequence[str]) -> Any:
+    """The float32 sum of the model's non-vocal Stems, computed while in memory."""
+    total = current[non_vocal[0]].astype("float32", copy=True)
+    for role in non_vocal[1:]:
         total += current[role]
     return numpy.ascontiguousarray(total, dtype="float32")
 
@@ -405,9 +470,9 @@ def _eta_seconds(started: float, fraction: float) -> float:
     return round(max(0.0, elapsed * (1.0 - fraction) / fraction), 3)
 
 
-def _block_stems(numpy: Any, separated: Any, length: int) -> dict[str, Any]:
+def _block_stems(numpy: Any, separated: Any, length: int, sources: Sequence[str]) -> dict[str, Any]:
     stems: dict[str, Any] = {}
-    for stem in STEM_NAMES:
+    for stem in sources:
         tensor = separated[stem]
         array = tensor.detach().cpu().numpy().astype("float32", copy=False)[:, :length].T
         stems[stem] = numpy.ascontiguousarray(array)
@@ -417,6 +482,7 @@ def _block_stems(numpy: Any, separated: Any, length: int) -> dict[str, Any]:
 def _write_block(
     numpy: Any,
     writers: dict[str, _FloatWavWriter],
+    outputs: Sequence[str],
     current: dict[str, Any],
     tail: dict[str, Any] | None,
     *,
@@ -424,9 +490,9 @@ def _write_block(
     is_first: bool,
     is_last: bool,
 ) -> None:
-    fade = max(0, min(fade_frames, current[WORKER_OUTPUT_NAMES[0]].shape[0]))
+    fade = max(0, min(fade_frames, current[outputs[0]].shape[0]))
     if is_first:
-        for stem in WORKER_OUTPUT_NAMES:
+        for stem in outputs:
             array = current[stem]
             if is_last or fade == 0:
                 writers[stem].write(array)
@@ -436,13 +502,13 @@ def _write_block(
     if tail is None:
         raise RuntimeError("missing crossfade tail")
     if fade == 0:
-        for stem in WORKER_OUTPUT_NAMES:
+        for stem in outputs:
             writers[stem].write(current[stem])
         return
     weights = numpy.arange(1, fade + 1, dtype="float32") / fade
     fade_out = (1.0 - weights)[:, None]
     fade_in = weights[:, None]
-    for stem in WORKER_OUTPUT_NAMES:
+    for stem in outputs:
         previous = tail[stem][-fade:]
         array = current[stem]
         blended = previous * fade_out + array[:fade] * fade_in
@@ -475,7 +541,14 @@ def _progress_callback(
             offset = 0
         length = payload.get("audio_length")
         total = length if isinstance(length, int) and length > 0 else audio_length
-        local = min(1.0, (offset + max(1, segment_frames)) / max(1, total))
+        member = payload.get("model_idx_in_bag")
+        members = payload.get("models")
+        member_index = member if isinstance(member, int) and member >= 0 else 0
+        member_count = members if isinstance(members, int) and members > 0 else 1
+        segment_done = min(1.0, (offset + max(1, segment_frames)) / max(1, total))
+        # Every bag member runs every segment; mapping only the segment would
+        # sweep 0..1 once per member and look stalled on a four-member bag.
+        local = min(1.0, (member_index + segment_done) / member_count)
         overall = min(1.0, (block.index + local) / blocks)
         done = min(
             total_audio_seconds,
@@ -503,11 +576,19 @@ def _progress_callback(
 def _segment_frames(separator: object) -> int:
     model = getattr(separator, "model", None)
     segment = getattr(model, "segment", None)
+    if segment is None:
+        # A BagOfModels has no ``segment``; its members' smallest segment is the
+        # largest one Demucs will actually use.
+        segment = getattr(model, "max_allowed_segment", None)
+    if segment is None or (isinstance(segment, float) and not math.isfinite(segment)):
+        segment = DEFAULT_SEGMENT_SECONDS
     samplerate = int(getattr(separator, "samplerate", SAMPLE_RATE))
     try:
-        seconds = float(segment) if segment is not None else 10.0
+        seconds = float(segment)
     except TypeError, ValueError:
-        seconds = 10.0
+        seconds = DEFAULT_SEGMENT_SECONDS
+    if seconds <= 0:
+        seconds = DEFAULT_SEGMENT_SECONDS
     return max(1, round(seconds * samplerate))
 
 
@@ -682,10 +763,11 @@ def _configure_torch(torch: Any, threads: int) -> None:
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = _Parser(prog="stemforge --worker separation", add_help=True)
+    parser = _Parser(prog="stemforge --worker separation", add_help=True, allow_abbrev=False)
     parser.add_argument("--model", default="htdemucs")
     parser.add_argument("--model-revision", default="")
-    parser.add_argument("--model-path", required=True, type=Path)
+    parser.add_argument("--model-path", required=True, action="append", type=Path)
+    parser.add_argument("--model-stem", action="append", default=[])
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--input", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
@@ -762,7 +844,7 @@ def _pipe_stream(fd: int) -> TextIO | None:
 
 
 def _remove_partials(out_dir: Path) -> None:
-    for role in WORKER_OUTPUT_NAMES:
+    for role in ALL_WORKER_OUTPUT_NAMES:
         with contextlib.suppress(FileNotFoundError, OSError):
             (out_dir / f"{role}.partial.wav").unlink()
 

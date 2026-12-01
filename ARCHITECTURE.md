@@ -1,8 +1,8 @@
 # StemForge architecture
 
-StemForge is a desktop application that separates a Track into four Stems and an
-Instrumental, shifts pitch without changing tempo, and exports the result through a
-native save dialog. It runs entirely on the user's machine: a NiceGUI page in a pywebview
+StemForge is a desktop application that separates a Track into the Stems its
+Separation model declares and one Instrumental, shifts pitch without changing tempo, and
+exports the result through a native save dialog. It runs entirely on the user's machine: a NiceGUI page in a pywebview
 window, one serial Job queue, and a crash-isolated Demucs worker.
 
 This document describes the system as it is. The [README](README.md) tells the product
@@ -98,7 +98,7 @@ weights, and the user's filesystem are external.
 | FFmpeg and ffprobe | Out | Probe, decode canonical WAV, encode MP3 previews and exports, measure peaks. | Coded `media.*` errors; a missing vendor binary is `preflight.bundle_damaged` (exit 8). |
 | Rubber Band | Out | Pitch shift the Track or each Stem with formants preserved. | `pitch.engine_missing` or `pitch.render_failed`; the Job leaves no partial output. |
 | Deno and yt-dlp | Out | Extract and download one YouTube audio stream in-process. | Classified `import.youtube_*`, `import.network`, and extractor-drift errors. |
-| Pinned `htdemucs` weights | In | The separation model, downloaded once from Hugging Face after consent. | `separation.model_missing` or `separation.model_download_failed`; SHA-256 is verified again before every Separation. |
+| Pinned Separation models | In | `htdemucs`, `htdemucs_ft`, and `htdemucs_6s`, each downloaded per model from Hugging Face after one consent. | `separation.model_missing` or `separation.model_download_failed`; every weight file's SHA-256 is verified again before every Separation. |
 | GTK 3, WebKitGTK 4.1, Soup 3 | In | Native window on Linux. | Missing window stack is fatal for native mode (exit 3), but `run.sh` retries in browser mode. |
 | GStreamer | In | In-app Preview on Linux. | A missing element is a degraded mode (exit 4), announced in the UI. |
 | WebView2 and .NET 4.8 | In | Native window on Windows. | Fatal (exit 5); the portable ZIP carries the offline bootstrapper. |
@@ -222,8 +222,8 @@ contract.
 | `jobs` (package) | Job values, the runner thread, immutable snapshots, cancellation. | `job.py`, `runner.py`, `models.py` | `domain`, `platform`, `errors` |
 | `engines` (package) | Adapters for FFmpeg/ffprobe, Rubber Band, the Separation worker, and yt-dlp. | `media.py`, `pitch.py`, `separation.py`, `youtube.py` | `domain`, `worker_protocol`, `platform`, `errors` |
 | `artifacts.py` (module) | The cache layout, manifest parsing, staging, promotion, lookup, and LRU eviction. | `ArtifactStore` | `platform`, `errors` |
-| `models` (package) | The pinned model record and the durable weights store. | `spec.py`, `store.py`, `models.lock.json` | `domain`, `platform`, `errors` |
-| `settings.py` (module) | The one persisted JSON document: recent files, cache cap, consents, export directory, Interface language. | `SettingsStore` | `domain`, `platform`, `errors`, `i18n` |
+| `models` (package) | The pinned model records, the catalog of per-model stores, and the durable weights store. | `spec.py`, `catalog.py`, `store.py`, `models.lock.json` | `domain`, `platform`, `errors` |
+| `settings.py` (module) | The one persisted JSON document: recent files, cache cap, consents, export directory, Interface language, preferred Separation model. | `SettingsStore` | `models`, `domain`, `platform`, `errors`, `i18n` |
 | `domain` (package) | Immutable domain values and pure aggregates: Source, Track, Workspace, roles, cancellation. | `models.py`, `workspace.py`, `roles.py`, `cancellation.py` | `errors` |
 | `workers` (package) | The executable worker entry point; the only place torch and Demucs are imported. | `__init__.py` (`dispatch`), `separation.py` | `worker_protocol`, `platform`, `errors` |
 | `worker_protocol.py` (module) | The JSONL event names, parser, exit codes, and block arithmetic shared across the process boundary. | `parse_event`, `format_event` | Standard library only |
@@ -248,9 +248,10 @@ outside the layer contract:
 | `JobRunner` | `jobs/runner.py` | Owns the FIFO queue, the single active Job, dedupe by `Job.identity`, cancellation, and immutable `JobSnapshot` publication. |
 | `Job`, `JobContext` | `jobs/job.py` | A `Job` is a kind, a non-empty identity tuple, a title, and a callable. `JobContext` is the pipeline-facing seam: progress, cancel token, and a Job-scoped logger. |
 | `ArtifactStore` | `artifacts.py` | The only writer of artifact files. It owns `sources/`, `renders/`, `staging/`, manifests, promotion, lookup, and LRU eviction. |
+| `ModelCatalog` | `models/catalog.py` | Every pinned model in pin order, each with its spec, its own store, and a cheap status. The preferred model resolves against it; the card's selector offers every pinned model. |
 | `Workspace` | `domain/workspace.py` | The ordered, session-scoped set of Tracks; one Track per Source; snapshots are immutable. It is pure: the service owns locking. |
 | `Track`, `Source` | `domain/models.py` | Immutable identity and on-disk locations. `Track` is the session handle; `Source` is the imported audio record. |
-| `SettingsStore` | `settings.py` | Reads and writes one JSON document atomically; recent files, cache cap, export directory, Interface language, model consent, and YouTube consent. |
+| `SettingsStore` | `settings.py` | Reads and writes one JSON document atomically; recent files, cache cap, export directory, Interface language, preferred Separation model, model consent, and YouTube consent. |
 | `AppPaths` | `platform/paths.py` | The six writable roots: `data`, `cache`, `logs`, `models`, `config`, `webview`; construction never touches disk. |
 | `PreflightReport` | `platform/preflight.py` | The six startup checks, exit-code mapping, degraded/fatal state, and JSON/human rendering. |
 | `worker_protocol` | `worker_protocol.py` | Event names, `parse_event`/`format_event`, exit codes, output-name validation, and `block_count`. |
@@ -260,7 +261,7 @@ outside the layer contract:
 | `CodedText` | `domain/progress.py` | English text plus a stable stage/detail code and template context. It stays a `str` for logs and the headless CLI; `.text` is the plain form and `.code`/`.context` drive rendering. |
 
 The application facade is also the composition root: it constructs `WorkspaceState`,
-`JobLedger`, `ArtifactStore`, `ModelStore`, and the nine collaborators. A collaborator
+`JobLedger`, `ArtifactStore`, `ModelCatalog`, and the nine collaborators. A collaborator
 receives explicit dependencies and never holds the facade.
 
 ### 5.4 Where changes belong
@@ -270,7 +271,7 @@ receives explicit dependencies and never holds the facade.
 | Add a Job kind | `domain/models.py` (`JobKind`), a new or extended `pipeline/` function, the owning `application/collaborators/` module, a stage/detail code in `domain/progress.py` plus English copy, and `ui/page.py` if it needs a new failure surface. | A Job must return a mapping of string result keys or `None`; its `identity` must be stable while active; it must honour `ctx.cancel` at every checkpoint before the manifest write. |
 | Add an engine adapter | A protocol and implementation under `engines/`, a field in `application.ServiceEngines`, wiring in `__main__._run_ui`, and a fake in tests. | The adapter must not import `jobs` or `pipeline`; take `CancelToken` from `domain.cancellation`; raise `StemForgeError` with an existing code; leave partials cleaned up. |
 | Add an export format | `engines/media.py` (`ExportFormat`, codec/format maps, suffix), `pipeline/export_names.py`, `integration/dialogs.py` filters, and the Export card copy. | Export applies the set's recorded gain once, writes through a destination `.partial`, verifies tags before promotion, and never overwrites the source or an existing file. |
-| Add or reorder an Output | `domain/roles.py` (`PRESENTATION_OUTPUT_ROLES`), `application/outputs.py`, `application/views.py`, and the card's copy. | The card and batch Export read the same order; the page renders the joined view and never re-derives preview or export keys. |
+| Add or reorder an Output | `domain/roles.py` (`presentation_roles`, `non_vocal_roles`), `application/outputs.py`, `application/views.py`, and the card's copy. | The card and batch Export read the committed or rendered artifact's own Stem roles through `presentation_roles`; the page renders the joined view and never re-derives preview or export keys. |
 | Add a UI card | `ui/components/<name>.py`, composition in `ui/page.py`, matching copy keys in `i18n/catalogs/en.json` and `ro.json`, formatting in `ui/formatting.py`, and calls on `WorkspaceService`. | The UI may import only `application`, `integration`, `domain`, `errors`, and `i18n`; it must render from snapshots and never mutate a store directly. |
 | Change the cache policy | `platform/storage.py` (`DEFAULT_CACHE_CAP_BYTES`), `artifacts.py` (`plan_evictions`, `enforce_cap`, `sweep_stale`), `settings.py` (`cache_cap_bytes`), and Settings copy. | Eviction is whole-set, oldest-first, and never touches a live Source or its renders. Only Remove, LRU under the cap, and Clear cache delete cached audio. |
 | Add a platform check | `platform/preflight.py` (`CHECK_*`, `CheckResult`, `run_preflight`, `_exit_code_for`), `platform/binaries.py` or `resources.py` if it tests a file, `run.sh` fallback if it is non-fatal, and packaging notes. | Resource warnings never block launch; a fatal check maps to a stable exit code and a fatal message; a degraded capability is announced. |
@@ -330,18 +331,19 @@ Every mode returns a process exit code and never opens the workspace window.
 |---|---|---|
 | `--preflight` | Runs the six checks and prints or writes the report. | `--json`, `--quiet`, and `--report PATH` apply. Exit codes: 0 ok, 3 window, 4 Preview degraded, 5 WebView2, 6 storage, 7 platform, 8 Bundle. |
 | `--import PATH` | Runs one local import Job synchronously on a started runner, waits for idle, then prints a one-line result. | Uses the same `WorkspaceService` and pipeline as the UI; no NiceGUI import. |
-| `--install-model` | Runs the model install Job. | Requires `--accept-model-licence` when stdin is not a terminal; an accepted licence or an installed model skips the prompt. |
+| `--install-model [NAME]` | Runs the model install Job for a pinned model (default the preferred model in settings). | Requires `--accept-model-licence` when stdin is not a terminal; an accepted licence or an installed model skips the prompt. One consent record covers every pinned model at the shared notice version. |
 | `--diagnostics` | Prints the copy-only diagnostics report. | `--report PATH` selects the diagnostics writer when no other mode is present. |
 | `--self-test` | Checks the runtime, data roots, Bundle roots, assets, vendor binaries, and CPU torch build. | Emits a JSON report; `stemforge --self-test` is part of `scripts/check.sh`. |
 | `--smoke-test` | Runs the self-test, then boots the local server headlessly and polls `/` for HTTP 200. | Used by the frozen-bundle CI gate. |
-| `--smoke-separation` | Runs a one-second synthetic WAV through the real worker with the installed weights. | Never downloads; also asserts the worker's RSS ceiling. |
+| `--smoke-separation [--model NAME]` | Runs a one-second synthetic WAV through the real worker with the named model's installed weights. | Never downloads; also asserts the worker's RSS ceiling. |
 | `--smoke-pipeline` | Decodes a synthetic tone with FFmpeg, shifts it one semitone with Rubber Band, and exports it with FFmpeg. | Needs no weights and no network; both frozen-bundle smoke scripts run it. |
 | `--worker separation` | Internal dispatch to `workers.separation.run`. | Scanned before argparse, environment setup, and the instance lock, so a second process can still run the bundled worker. |
 
-The model-install Job precedes Separation: it verifies installed weights first (an
-idempotent, offline success), otherwise requires current consent, resumes the `.partial`
-with `Range`, hashes while writing, and promotes only on a size and SHA-256 match. The
-page latches one Separation request so a successful install can resubmit it once.
+The model-install Job precedes Separation: it verifies every installed file first (an
+idempotent, offline success), otherwise requires current consent, resumes each file's
+`.partial` with `Range`, hashes while writing, and promotes a file only on a size and
+SHA-256 match. The marker is written once, after every file verifies. The page latches
+one Separation request so a successful install can resubmit it once.
 
 ### 6.3 Import
 
@@ -397,10 +399,34 @@ and a surviving native file repairs the canonical and preview locally without th
 
 ### 6.4 Separation
 
-Separation crosses a process boundary. The parent pipeline verifies the model, plans the
-blocks, spawns the worker, validates every output, measures one gain, encodes previews,
-writes the manifest, and promotes the set. The worker imports torch and Demucs and
-writes five WAVs.
+The Separation card selects Standard, Fine-tuned, or Six stems and persists that
+choice as the preferred model for the next Track. The gate describes the selected
+model alone — its file count, size, Hugging Face repository, the shared licence
+notice, and the one consent record — and its download installs that model. A
+checksum failure leaves the other models verified.
+
+A Separation's Stem set comes from its model: Standard and Fine-tuned produce the
+standard four (Vocals, Drums, Bass, Other), and Six stems adds Guitar and Piano.
+`domain/roles.py` keeps the standard four, the extended six, and their union.
+Consumers do not hold a fixed five-output tuple: the committed `SeparationArtifact`
+reads its roles from the manifest's `stems` (legacy manifests fall back to the
+standard four), and a `RenderArtifact` reads its own recorded input roles. The
+Outputs card and Batch export order the set with Vocals and Instrumental first,
+Drums, Bass, then Guitar and Piano when present, and Other last. The Instrumental
+is the float32 sum of that model's non-vocal Stems — three for Standard, five for
+Six stems.
+
+Separation crosses a process boundary. The parent pipeline verifies the selected model's
+files, plans the blocks, spawns the worker, validates exactly the outputs the pin declares,
+measures one gain, encodes previews, writes the manifest, and promotes the set. The
+worker imports torch and Demucs, builds its bag from the verified local files, and writes
+the model's Stems plus the Instrumental. The Job identity includes the model name and
+revision, so switching models while a Separation is queued submits a new Job; the Job run
+uses that model's store. The manifest records the model and revision, and the card reads
+the committed set's model back from it after a restart. "Separate again" with a different
+model confirms first, naming both models and the stems Render sets that become stale; the
+old sets stay on disk and are marked stale through the existing manifest comparison (ADR
+[0021](docs/adr/0021-one-source-keeps-one-separation-tagged-with-its-model.md)).
 
 ```mermaid
 sequenceDiagram
@@ -413,29 +439,30 @@ sequenceDiagram
     participant Store as ArtifactStore
 
     Job->>Models: require_verified()
-    Models->>Models: re-hash 84 MB weights
-    Models-->>Job: verified status or separation.model_missing
+    Models->>Models: re-hash every weight file
+    Models-->>Job: verified file set or separation.model_missing
     Job->>Media: probe(canonical.wav)
     Job->>Job: check free space and cache cap
     Job->>Job: block_plan(duration, block, crossfade, model, source hash)
     Job->>Store: stage(job_id)
-    Job->>Engine: separate(canonical, staging, model_path, ...)
+    Job->>Engine: separate(canonical, staging, model_files, expected_stems)
     Engine->>Worker: spawn sys.executable --worker separation
-    Worker-->>Engine: hello
+    Worker->>Worker: load each verified safetensors, build BagOfModels
+    Worker-->>Engine: hello (model, loaded Stem roles)
     Worker-->>Engine: stage model_load start/end
     loop each 8-minute block with 1-second crossfade
-        Worker->>Worker: separate block with htdemucs, shifts=0
+        Worker->>Worker: run every bag member over the segment, shifts=0
         Worker-->>Engine: progress (fraction, segment, eta)
     end
-    Worker->>Worker: sum drums + bass + other -> instrumental.wav
+    Worker->>Worker: sum the non-vocal Stems -> instrumental.wav
     Worker->>Worker: rename every .partial.wav
-    Worker-->>Engine: output x5
+    Worker-->>Engine: output x (Stems + Instrumental)
     Worker-->>Engine: done
-    Engine-->>Job: five output paths
+    Engine-->>Job: the declared output paths
     Job->>Media: probe and validate each output
     Job->>Media: peak_dbfs each master
     Job->>Job: presentation_gain(peaks)
-    Job->>Media: encode five previews with gain
+    Job->>Media: encode one preview per output
     Job->>Store: commit_separation(manifest written last)
     Store->>Store: atomic rename staging -> sources/<id>/stems
 ```
@@ -446,10 +473,14 @@ human log only. The event types are `hello`, `stage`, `progress`, `output`, `don
 breaking an older parent. Separate reader threads pump stdout and stderr so a large
 Demucs log cannot block progress parsing.
 
-The worker's argv carries the model name, path, revision, device (`cpu`), canonical
-input, output directory, threads, expected duration, and the block plan. Block mode uses
-`shifts=0` and Demucs' own `overlap=0.25`; `htdemucs` still sees its internal 7.8-second
-segments, and the only new edge is the one-second linear crossfade at each boundary.
+The worker's argv carries the model name, revision, one `--model-path` and
+`--model-stem` pair per verified file, device (`cpu`), canonical input, output directory,
+threads, expected duration, and the block plan. A multi-file model becomes Demucs'
+`BagOfModels` with one-hot weights in the loaded model's own `sources` order; Standard
+and Six stems are one-member bags. Block mode uses `shifts=0` and Demucs' own
+`overlap=0.25`; each bag member still sees its internal 7.8-second segments, and the only
+new edge is the one-second linear crossfade at each boundary. Progress advances per bag
+member and per segment.
 Exit codes are part of the contract: `0` success, `2` handled failure with an `error`
 event, `3` model unavailable, `4` invalid input. A hard timeout reports
 `separation.engine_error` with `reason=timeout`.
@@ -460,11 +491,13 @@ the rest. The UI shows the stage label and, for a YouTube import, the byte detai
 ### 6.5 Pitch Render
 
 A Render is an explicit action, not an automatic consequence of Separation. It reads
-either the original Track's canonical WAV or all four committed Stems.
+either the original Track's canonical WAV or every Stem the committed Separation
+produced.
 
 - `scope=original` shifts the canonical master into one output.
-- `scope=stems` shifts each of vocals, drums, bass, and other, then sums drums + bass +
-  other in float32 to produce a shifted Instrumental.
+- `scope=stems` shifts each committed Stem, then sums that set's non-vocal Stems in
+  float32 to produce a shifted Instrumental: three for a four-Stem Separation, five
+  for Six stems.
 - Semitones are integers in `-12..+12`, excluding zero. Rubber Band runs as
   `rubberband -3 -F -p <n> --ignore-clipping`, which selects R3, preserves formants, and
   keeps the relative level of the Stems. The engine validates the output before renaming
@@ -512,9 +545,11 @@ never the Original — in one format and to one existing folder. It is **one `EX
 Job**, not N Export Jobs (ADR 0016), so the Job bar shows aggregate progress, Cancel stops
 the whole batch, and the runner records one identity and one history entry.
 
-1. `WorkspaceService.export_batch_targets` plans the active version in card order: Vocals,
-   Instrumental, Drums, Bass, Other. A two-output Separation exports two files; a stems
-   Render exports five; the master and other versions are never mixed in.
+1. `WorkspaceService.export_batch_targets` plans the active version in card order:
+   Vocals, Instrumental, Drums, Bass, Guitar and Piano when the set has them, Other.
+   A two-output Separation exports two files; a four-Stem set exports five; a
+   Six stems set exports seven; a stems Render exports every member its manifest
+   recorded. The master and other versions are never mixed in.
 2. `NativeFolderDialog` returns a trusted absolute existing directory. The sheet shows it
    with a "Choose folder…" action and remembers it as the preferred export directory; the
    Job still never creates a directory.
@@ -680,18 +715,21 @@ rather than a vendor binary, and its notice is generated with the Python package
 
 ### 7.4 Model weights
 
-`htdemucs` is a separate download, not part of any Bundle (ADR
+The Separation models are separate downloads, not part of any Bundle (ADR
 [0009](docs/adr/0009-demucs-weights-are-downloaded-not-bundled.md)). The pin lives in
-`src/stemforge/models/models.lock.json`: repository, revision, filename, size, SHA-256,
-download URL, source URL, licence, and notice version.
+`src/stemforge/models/models.lock.json`, schema 2: each model declares its Stem roles and
+one or more weight files, and every file carries a bare filename, size, SHA-256, download
+URL, source URL, and — for a bag member — the Stem it is designated to produce. A model's
+total size is the sum of its files.
 
-The durable layout under the data root is `<data>/models/htdemucs/<filename>`, its
-`<filename>.partial`, and the marker `<data>/models/installed/htdemucs.json`. The install
-Job appends to the partial with a `Range: bytes=<size>-` request when a previous attempt
-left data, hashes while streaming, requires the pinned size and SHA-256, and promotes
-with one `os.replace` followed by the marker. A short partial stays for the next attempt;
-a complete-but-wrong file is discarded. Before every Separation the store re-hashes the
-weights; a mismatch deletes the weights and marker so the UI can offer a fresh download.
+The durable layout under the data root is `<data>/models/<model>/<filename>` with one
+`<filename>.partial` per file, and the marker `<data>/models/installed/<model>.json`.
+The install Job appends to each partial with a `Range: bytes=<size>-` request when a
+previous attempt left data, hashes while streaming, requires the pinned size and SHA-256,
+and promotes each file with one `os.replace`. The marker is written once, after every
+file verifies, and records every file's hash. A short partial stays for the next attempt;
+a complete-but-wrong file is discarded. Before every Separation the store re-hashes every
+file; a mismatch deletes that file and the model's marker, leaving other models verified.
 
 ### 7.5 Host dependencies and fallback
 
@@ -811,8 +849,9 @@ the newest 20 and seven days on runner start. Uvicorn loggers stay at warning.
 The diagnostics report is copy-only: version, Bundle kind, OS, Python, CPU, cores,
 threads, RAM, free disk, the preflight summary, every writable path, cache usage and cap,
 source and render counts, seven-day evictions, settings, the resolved Interface language
-and its `system`/`override` source, model state, the ten newest Jobs, the last 200 app-log
-lines, and the last 100 lines of one Job log. The report body stays English. It never zips,
+and its `system`/`override` source, each pinned model's name, size, and verification
+state, the ten newest Jobs, the last 200 app-log lines, and the last 100 lines of one Job
+log. The report body stays English. It never zips,
 uploads, or writes itself; `--report PATH` is the only writer.
 
 ### 8.4 Settings and state
@@ -823,10 +862,11 @@ aside as `settings.corrupt-<stamp>.json` and defaults are recreated. The schema 
 versioned.
 
 The document holds the ten-entry MRU recent list, the last export directory, the
-first-run flag, the Interface language preference, the cache cap, the model consent (with
-its notice version), the YouTube toggle, and the YouTube notice acknowledgement. A consent
-older than the bundled notice version is treated as absent. An unknown or wrong-typed
-language value falls back to `system` without moving the document aside.
+first-run flag, the Interface language preference, the cache cap, the preferred
+Separation model, the model consent (with its notice version), the YouTube toggle, and the
+YouTube notice acknowledgement. A consent older than the bundled notice version is treated
+as absent. An unknown or wrong-typed language value falls back to `system` without moving
+the document aside; an unknown preferred model falls back to Standard the same way.
 
 Settings are separate from the Workspace: the Workspace holds Tracks for this session
 only, while settings, cache, and model store survive restarts.

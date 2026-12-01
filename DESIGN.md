@@ -226,16 +226,17 @@ a primary action is acceptable because it repeats the same request; a third ambe
 px radius, and `muted` text. A chip in the signal path carries an icon, a label, and a value.
 `is-done` switches the border to `good-line` and the text to `good`. `sf-version-tab` is a flat,
 dense button with a pill radius; the active tab adds `accent-soft`, `accent-line`, and `accent`.
-`sf-stem-badge` is the compact uppercase Artifact badge at 9 px; `sf-level-badge` is the 10 px dim
-note for an adjusted presentation level.
+`sf-model-choice` reuses that pill for the Separation model selector, with `is-active` marking the
+persisted choice. `sf-stem-badge` is the compact uppercase Artifact badge at 9 px; `sf-level-badge`
+is the 10 px dim note for an adjusted presentation level.
 
 **States.** A version tab is default, hover (Quasar's flat hover moves the text toward `text`),
 active, stale, and stale-active. Stale means the Render was built from an earlier Separation: the
 border turns dashed and the text `warn`. When a stale tab is also active, the accent owns the border
 colour and text, and the dashed outline plus the appended label still carry the warning.
 
-**Classes.** `sf-chip`, `sf-chip-label`, `is-done`; `sf-version-tab`, `sf-tabs`, `is-active`,
-`is-stale`; `sf-stem-badge`, `sf-level-badge`.
+**Classes.** `sf-chip`, `sf-chip-label`, `is-done`; `sf-version-tab`, `sf-tabs`, `sf-model-choice`,
+`sf-model-choices`, `is-active`, `is-stale`; `sf-stem-badge`, `sf-level-badge`.
 
 **Do.** Keep the pill vocabulary for short status nouns and version labels. Let the label carry the
 state in words as well as colour.

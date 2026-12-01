@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from stemforge.domain.models import OriginKind
+from stemforge.platform import resources
 from stemforge.platform.paths import AppPaths
 from stemforge.settings import MAX_RECENT_FILES, SettingsStore
 
@@ -198,6 +199,25 @@ def test_an_invalid_persisted_language_falls_back_to_system_without_corrupt_reco
 
 
 @pytest.mark.unit
+def test_an_unreadable_model_pin_falls_back_to_standard_without_corrupt_recovery(
+    paths: AppPaths, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (paths.config / "settings.json").write_text(
+        json.dumps({"schema_version": 1, "models": {"separation_model": "htdemucs_ft"}}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        resources, "models_lock_path", lambda: paths.data / "models" / "unreadable.lock.json"
+    )
+
+    store = SettingsStore(paths)
+
+    assert store.separation_model == "htdemucs"
+    assert store.path.is_file()
+    assert not list(paths.config.glob("settings.corrupt-*.json"))
+
+
+@pytest.mark.unit
 def test_a_missing_language_defaults_to_system(paths: AppPaths) -> None:
     (paths.config / "settings.json").write_text(
         json.dumps({"schema_version": 1, "first_run": False}),
@@ -225,7 +245,7 @@ def test_save_writes_valid_json(paths: AppPaths) -> None:
         "first_run": True,
         "language": "system",
         "cache_cap_bytes": 8 * 1024**3,
-        "models": {"consent": None},
+        "models": {"consent": None, "separation_model": "htdemucs"},
         "youtube_enabled": True,
         "youtube_notice_acknowledged": False,
         "youtube_notice_version": 0,
@@ -256,7 +276,8 @@ def test_accept_model_licence_persists_the_acknowledgment(paths: AppPaths) -> No
             "version": 1,
             "acknowledged": True,
             "accepted_at": accepted_at.isoformat(),
-        }
+        },
+        "separation_model": "htdemucs",
     }
     reloaded = SettingsStore(paths)
     assert reloaded.model_consent() == consent
