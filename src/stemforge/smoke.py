@@ -40,7 +40,7 @@ from typing import Any, Final
 
 from stemforge import __version__
 from stemforge.models.spec import MODEL_NAME
-from stemforge.platform import binaries, resources
+from stemforge.platform import binaries, process, resources
 from stemforge.platform.environment import configure
 from stemforge.platform.paths import AppPaths
 
@@ -229,6 +229,7 @@ def _check_bundle_root(checks: list[Check], *, require_vendor: bool) -> None:
                 timeout=30,
                 check=False,
                 env=binaries.tool_environment(path),
+                creationflags=process.creation_flags(),
             )
         except (OSError, subprocess.SubprocessError) as exc:
             _check(

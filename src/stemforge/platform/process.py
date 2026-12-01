@@ -15,6 +15,7 @@ import contextlib
 import os
 import signal
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -23,6 +24,12 @@ from typing import IO, Final
 
 POLL_INTERVAL_S: Final = 0.05
 TERMINATE_GRACE_S: Final = 5.0
+
+# A windowed StemForge.exe has no console. A console-subsystem child that is
+# given no console of its own allocates one, so every FFmpeg, ffprobe, Rubber
+# Band, Deno, worker, and taskkill launch otherwise flashes a command window.
+CREATE_NO_WINDOW: Final = 0x08000000
+CREATE_NEW_PROCESS_GROUP: Final = 0x00000200
 
 PathArg = str | os.PathLike[str]
 CancelCheck = Callable[[], None]
@@ -43,6 +50,21 @@ class CapturedRun:
         return self.returncode == 0
 
 
+def creation_flags(*, new_process_group: bool = False, system: str | None = None) -> int:
+    """``subprocess`` creation flags that keep a console child off-screen.
+
+    ``system`` lets tests exercise the Windows branch on another host, as
+    :func:`stemforge.platform.binaries.vendor_path` does. Off Windows the flags
+    are zero.
+    """
+    if not (sys.platform if system is None else system).startswith("win"):
+        return 0
+    flags = CREATE_NO_WINDOW
+    if new_process_group:
+        flags |= CREATE_NEW_PROCESS_GROUP
+    return flags
+
+
 def spawn(
     argv: Sequence[PathArg],
     *,
@@ -52,7 +74,7 @@ def spawn(
     cwd: PathArg | None = None,
     env: Mapping[str, str] | None = None,
 ) -> subprocess.Popen[str]:
-    """Start a child in its own process group with text pipes and no shell."""
+    """Start a child in its own process group with text pipes, no shell, no window."""
     if not argv:
         raise ValueError("argv must contain at least one element")
     return subprocess.Popen(
@@ -67,7 +89,7 @@ def spawn(
         errors="replace",
         bufsize=1,
         start_new_session=os.name != "nt",
-        creationflags=_creation_flags(),
+        creationflags=creation_flags(new_process_group=True),
     )
 
 
@@ -93,6 +115,7 @@ def terminate_tree(
             check=False,
             capture_output=True,
             text=True,
+            creationflags=creation_flags(),
         )
     else:
         _signal_group(proc.pid, signal.SIGTERM)
@@ -186,9 +209,3 @@ def _signal_group(pid: int, sig: int) -> None:
         return
     with contextlib.suppress(ProcessLookupError):
         os.killpg(process_group, sig)
-
-
-def _creation_flags() -> int:
-    if os.name != "nt":
-        return 0
-    return int(getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))

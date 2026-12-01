@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final, Literal, Protocol, Self
 
-from . import binaries
+from . import binaries, process
 
 REPORT_VERSION: Final = 1
 
@@ -884,6 +884,7 @@ def _probe_preview() -> PreviewProbe:
                 capture_output=True,
                 check=False,
                 timeout=10,
+                creationflags=process.creation_flags(),
             )
         except OSError, subprocess.TimeoutExpired:
             return PreviewProbe(method="unknown")
@@ -1036,6 +1037,7 @@ def _tool_version(path: Path, tool: str) -> str | None:
             errors="replace",
             timeout=10,
             env=binaries.tool_environment(path),
+            creationflags=process.creation_flags(),
         )
     except OSError, subprocess.TimeoutExpired:
         return None
