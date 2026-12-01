@@ -934,9 +934,23 @@ def test_release_notes_name_the_shipped_yt_dlp_and_unsigned_caveat() -> None:
 def test_release_notes_name_the_headline_capabilities() -> None:
     text = release_notes.render(REPO_ROOT)
 
-    assert "**Batch export:**" in text
-    assert "**Save original:**" in text
-    assert "Română" in text
+    assert "**Separation model:**" in text
+    assert "**Six stems:**" in text
+    assert "**Output versions:**" in text
+    assert "**Model replacement:**" in text
+    assert "Standard" in text
+    assert "Fine-tuned" in text
+
+
+def test_release_notes_name_every_pinned_model_download() -> None:
+    text = release_notes.render(REPO_ROOT)
+
+    assert "`htdemucs`" in text
+    assert "`htdemucs_ft`" in text
+    assert "`htdemucs_6s`" in text
+    assert "about 84 MB" in text
+    assert "about 336 MB" in text
+    assert "about 55 MB" in text
 
 
 def test_release_notes_name_the_frozen_cpython_minor() -> None:
