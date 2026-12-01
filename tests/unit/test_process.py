@@ -2,15 +2,21 @@
 
 from __future__ import annotations
 
+import ast
 import sys
 import time
+from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 
+import stemforge
 from stemforge.domain.cancellation import CancelToken
 from stemforge.platform import process
 
 pytestmark = pytest.mark.unit
+
+_SUBPROCESS_FUNCTIONS = frozenset({"Popen", "call", "check_call", "check_output", "run"})
 
 
 def _python(code: str) -> list[str]:
@@ -94,3 +100,46 @@ def test_terminate_tree_is_idempotent_after_exit() -> None:
 
     process.terminate_tree(proc)
     process.terminate_tree(proc)
+
+
+def test_creation_flags_hide_the_console_on_windows() -> None:
+    flags = process.creation_flags(system="win32")
+
+    assert flags & process.CREATE_NO_WINDOW
+    assert not flags & process.CREATE_NEW_PROCESS_GROUP
+
+
+def test_creation_flags_add_the_process_group_on_windows() -> None:
+    flags = process.creation_flags(new_process_group=True, system="win32")
+
+    assert flags & process.CREATE_NO_WINDOW
+    assert flags & process.CREATE_NEW_PROCESS_GROUP
+
+
+def test_creation_flags_are_empty_off_windows() -> None:
+    assert process.creation_flags(system="linux") == 0
+    assert process.creation_flags(new_process_group=True, system="linux") == 0
+
+
+def _subprocess_calls(tree: ast.AST) -> Iterator[ast.Call]:
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == "subprocess"
+            and node.func.attr in _SUBPROCESS_FUNCTIONS
+        ):
+            yield node
+
+
+def test_every_console_child_asks_windows_to_hide_its_window() -> None:
+    root = Path(stemforge.__file__).resolve().parent
+    missing: list[str] = []
+    for path in sorted(root.rglob("*.py")):
+        relative = path.relative_to(root)
+        for call in _subprocess_calls(ast.parse(path.read_text(encoding="utf-8"))):
+            if not any(keyword.arg == "creationflags" for keyword in call.keywords):
+                missing.append(f"{relative.as_posix()}:{call.lineno}")
+
+    assert not missing, "console children without hidden-window flags: " + ", ".join(missing)

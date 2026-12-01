@@ -21,6 +21,7 @@ from typing import Final, Protocol
 
 from stemforge import errors
 from stemforge.errors import StemForgeError
+from stemforge.platform import process
 
 _DEVNULL: Final = subprocess.DEVNULL
 
@@ -60,6 +61,7 @@ class SystemPathOpener:
                 stderr=_DEVNULL,
                 close_fds=True,
                 start_new_session=True,
+                creationflags=process.creation_flags(),
             )
         except OSError as exc:
             raise StemForgeError(

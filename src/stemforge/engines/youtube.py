@@ -41,7 +41,7 @@ from stemforge.domain.progress import (
     CodedText,
 )
 from stemforge.errors import StemForgeError
-from stemforge.platform import binaries
+from stemforge.platform import binaries, process
 
 __all__ = [
     "DENO_PINNED_VERSION",
@@ -505,6 +505,7 @@ class YtDlpImporter:
                 text=True,
                 timeout=10,
                 check=False,
+                creationflags=process.creation_flags(),
             )
         except OSError, subprocess.SubprocessError, StemForgeError:
             return DENO_PINNED_VERSION
