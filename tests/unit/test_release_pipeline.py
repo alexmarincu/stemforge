@@ -934,12 +934,13 @@ def test_release_notes_name_the_shipped_yt_dlp_and_unsigned_caveat() -> None:
 def test_release_notes_name_the_headline_capabilities() -> None:
     text = release_notes.render(REPO_ROOT)
 
-    assert "**Separation model:**" in text
-    assert "**Six stems:**" in text
-    assert "**Output versions:**" in text
-    assert "**Model replacement:**" in text
+    assert "**No console windows on Windows:**" in text
+    assert "**A sharp Windows icon:**" in text
+    assert "**Everything from 0.3.0 carries forward:**" in text
+    assert "`CREATE_NO_WINDOW`" in text
     assert "Standard" in text
     assert "Fine-tuned" in text
+    assert "Six stems" in text
 
 
 def test_release_notes_name_every_pinned_model_download() -> None:
