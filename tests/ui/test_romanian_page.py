@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Iterator, Sequence
+import hashlib
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -41,6 +43,7 @@ class Harness:
     paths: AppPaths = field(init=False)
     settings: SettingsStore = field(init=False)
     runner: JobRunner = field(init=False)
+    artifacts: ArtifactStore = field(init=False)
     service: WorkspaceService = field(init=False)
     media: FakeMedia = field(default_factory=FakeMedia)
     dialog: FakeDialog = field(default_factory=FakeDialog)
@@ -50,10 +53,11 @@ class Harness:
         self.paths = AppPaths.for_home(self.root / "home").ensure()
         self.settings = SettingsStore(self.paths)
         self.runner = JobRunner(paths=self.paths)
+        self.artifacts = ArtifactStore(self.paths)
         self.service = WorkspaceService(
             self.settings,
             paths=self.paths,
-            artifacts=ArtifactStore(self.paths),
+            artifacts=self.artifacts,
             runner=self.runner,
             engines=ServiceEngines(media=self.media),
         )
@@ -66,6 +70,42 @@ class Harness:
         path = self.root / name
         path.write_bytes(b"fake audio for " + name.encode())
         return path
+
+    def add_render(
+        self,
+        source_id: str,
+        *,
+        semitones: int = 3,
+        speed_percent: int = 100,
+    ) -> str:
+        """Commit a real master Render so its Romanian labels are rendered."""
+        key = f"ro-render-{source_id[:8]}-{semitones}"
+        if speed_percent != 100:
+            key += f"-s{speed_percent}"
+        staging = self.artifacts.stage("ro-render")
+        payload = b"render preview bytes"
+        (staging / "original_preview.mp3").write_bytes(payload)
+        manifest: Mapping[str, object] = {
+            "schema_version": 1,
+            "kind": "render",
+            "render_key": key,
+            "source_id": source_id,
+            "created_at": datetime.now(UTC).isoformat(),
+            "semitones": semitones,
+            "speed_percent": speed_percent,
+            "scope": "original",
+            "gain_db": 0.0,
+            "files": [
+                {
+                    "path": "original_preview.mp3",
+                    "role": "original_preview",
+                    "size": len(payload),
+                    "sha256": hashlib.sha256(payload).hexdigest(),
+                }
+            ],
+        }
+        self.artifacts.commit_render(staging, key, manifest)
+        return key
 
 
 @pytest.fixture
@@ -221,3 +261,42 @@ async def test_the_romanian_page_covers_the_main_screen_about_and_export(
         ):
             await user.should_see(label)
         assert _only(user, "export-source-label").text == "Original"
+
+
+async def test_the_romanian_render_versions_compose_their_pair_labels(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(i18n, "system_locale", lambda: "ro_RO.UTF-8")
+    assert i18n.set_language("system", system_locale="ro_RO.UTF-8") == "ro"
+    app.config.language = i18n.framework_language(i18n.language())
+
+    async for user, workspace_page in _open_page(harness):
+        harness.dialog._selections = [(str(harness.source_file("Song.wav")),)]
+        user.find(marker="add-audio").click()
+        await _finish_jobs(harness, user, workspace_page)
+        track = harness.service.snapshot().tracks[0]
+
+        pitched = harness.add_render(track.source_id, semitones=3, speed_percent=90)
+        slowed = harness.add_render(track.source_id, semitones=0, speed_percent=90)
+        with user:
+            workspace_page.poll()
+        await user.should_see(marker=f"track-row-{track.track_id}")
+        user.find(marker=f"track-row-{track.track_id}").click()
+        await user.should_see(marker=f"output-tab-{slowed}")
+
+        assert _only(user, f"output-tab-{pitched}").text == "+3 · 90%"
+        assert _only(user, f"output-tab-{slowed}").text == "90%"
+
+        user.find(marker=f"output-tab-{pitched}").click()
+        await asyncio.sleep(0)
+        assert _only(user, "now-playing").text == "Master · +3 · 90%"
+        assert _only(user, "output-label-master").text == "Master"
+        assert {item.text for item in user.find(marker="output-badge-master").elements} == {
+            "+3",
+            "90%",
+        }
+
+        user.find(marker=f"output-tab-{slowed}").click()
+        await asyncio.sleep(0)
+        assert _only(user, "now-playing").text == "Master · 90%"
+        assert {item.text for item in user.find(marker="output-badge-master").elements} == {"90%"}

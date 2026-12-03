@@ -17,6 +17,8 @@ from stemforge.artifacts import ArtifactStore
 from stemforge.domain.display import (
     ORIGINAL_LABEL_KEY,
     RENDER_LABEL_KEY,
+    RENDER_SHIFT_SPEED_LABEL_KEY,
+    RENDER_SPEED_LABEL_KEY,
     SHIFTED_MASTER_LABEL_KEY,
     LabelRef,
     role_label_key,
@@ -323,6 +325,46 @@ def test_a_render_master_is_one_shifted_master_row(tmp_path: Path) -> None:
     assert row.preview is not None
     assert row.preview.key == f"render:{render_key}:original"
     assert row.export_key == f"render:{render_key}:original"
+
+
+def test_render_version_labels_distinguish_three_pairs_and_the_original(tmp_path: Path) -> None:
+    service, store, track = _service(tmp_path)
+    pitched = _commit_render(store, scope="original", semitones=3)
+    pitched_slowed = _commit_render(
+        store,
+        scope="original",
+        semitones=3,
+        speed_percent=90,
+        duration_s=200.0,
+    )
+    slowed = _commit_render(
+        store,
+        scope="original",
+        semitones=0,
+        speed_percent=90,
+        duration_s=200.0,
+    )
+
+    view = service.track_outputs(track, "original")
+
+    assert [version.key for version in view.versions] == [
+        "original",
+        pitched,
+        pitched_slowed,
+        slowed,
+    ]
+    assert [version.label.key for version in view.versions] == [
+        ORIGINAL_LABEL_KEY,
+        RENDER_LABEL_KEY,
+        RENDER_SHIFT_SPEED_LABEL_KEY,
+        RENDER_SPEED_LABEL_KEY,
+    ]
+    assert [(version.semitones, version.speed_percent) for version in view.versions] == [
+        (0, 100),
+        (3, 100),
+        (3, 90),
+        (0, 90),
+    ]
 
 
 def test_a_speed_version_carries_its_pair_and_rendered_duration(tmp_path: Path) -> None:

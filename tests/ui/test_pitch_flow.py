@@ -448,7 +448,7 @@ async def test_a_zero_semitone_speed_render_becomes_a_speed_tab(
         assert (rendered.semitones, rendered.speed_percent) == (0, 90)
         assert _only(user, f"output-tab-{rendered.render_key}").text == "90%"
         assert "100%" not in _only(user, f"output-tab-{rendered.render_key}").text
-        assert _only(user, "now-playing").text == "Shifted master · 90%"
+        assert _only(user, "now-playing").text == "Master · 90%"
         target = harness.service.pitch_render_preview_target(track, rendered.render_key, "original")
         assert target is not None
         assert _only(user, "player").props["src"] == target.url
@@ -459,7 +459,7 @@ async def test_a_zero_semitone_speed_render_becomes_a_speed_tab(
         user.find(marker="pitch-speed-preset-100").click()
         await asyncio.sleep(0)
         await _step(user, 3)
-        assert _only(user, "now-playing").text == "Shifted master · 90%"
+        assert _only(user, "now-playing").text == "Master · 90%"
         assert _only(user, f"output-tab-{rendered.render_key}").text == "90%"
         assert _only(user, "pitch-semitones").text == "+3"
 
@@ -487,6 +487,10 @@ async def test_a_speed_only_render_with_a_separation_renders_stems_and_plays_row
         )
         assert _only(user, f"output-tab-{rendered.render_key}").text == "90%"
         assert _only(user, "now-playing").text == "Vocals · 90%"
+        assert {item.text for item in user.find(marker="output-badge-vocals").elements} == {
+            "primary",
+            "90%",
+        }
         await user.should_see(marker="output-row-vocals")
         await user.should_see(marker="output-row-instrumental")
 
@@ -526,7 +530,7 @@ async def test_stepper_does_not_change_the_view_until_render_succeeds(
         gate.set()
         await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
-        assert _only(user, "now-playing").text == "Shifted master · +3"
+        assert _only(user, "now-playing").text == "Master · +3"
         track = harness.service.snapshot().tracks[0]
         key = harness.service.pitch_sets(track)[0].render_key
         assert _only(user, f"output-tab-{key}").text == "+3"
@@ -599,7 +603,7 @@ async def test_a_cached_speed_only_pair_offers_open(harness: Harness) -> None:
 
         user.find(marker="pitch-open").click()
         await asyncio.sleep(0)
-        assert _only(user, "now-playing").text == "Shifted master · 90%"
+        assert _only(user, "now-playing").text == "Master · 90%"
         assert _only(user, "pitch-passive").text == (
             "Viewing this render. Change Pitch or Speed to render another set."
         )
@@ -690,6 +694,31 @@ async def test_ab_flips_original_and_the_selected_set_without_a_second_player(
         assert len(user.find(marker="player").elements) == 1
 
 
+async def test_the_card_names_a_cached_master_and_stems_set_by_its_resolved_label(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        await _import(harness, user, workspace_page)
+        source_id = harness.service.snapshot().tracks[0].source_id
+        harness.add_separation(source_id)
+        harness.add_render(source_id, semitones=3, speed_percent=90, scope="original")
+        stems = harness.add_render(source_id, semitones=3, speed_percent=90, scope="stems")
+        await _refresh(harness, user, expect=f"output-tab-{stems}")
+
+        await _step(user, 3)
+        user.find(marker="pitch-speed-preset-90").click()
+        await asyncio.sleep(0)
+
+        assert _only(user, "pitch-status").text == (
+            "+3 · 90% stems is already cached — open it, or change Pitch or Speed."
+        )
+        assert _only(user, "pitch-open").text == "Open +3 · 90% stems version"
+
+        user.find(marker="pitch-open").click()
+        await asyncio.sleep(0)
+        assert _only(user, "now-playing").text == "Vocals · +3 · 90% stems"
+
+
 async def test_the_stems_scope_is_offered_only_after_a_separation_and_renders_stems(
     harness: Harness,
 ) -> None:
@@ -746,7 +775,7 @@ async def test_a_failed_render_is_inline_coded_and_retry_resubmits_the_request(
         await _finish_jobs(harness, user, workspace_page, expected_jobs=3)
 
         await user.should_not_see(marker="pitch-error")
-        assert _only(user, "now-playing").text == "Shifted master · +3"
+        assert _only(user, "now-playing").text == "Master · +3"
         assert _only(user, "pitch-semitones").text == "+3"
         jobs = harness.runner.jobs()
         assert [job.kind.value for job in jobs if job.kind.value == "render_pitch"] == [
@@ -785,7 +814,7 @@ async def test_a_failed_speed_render_retries_the_same_pitch_and_speed_pair(
         assert _only(
             user, f"output-tab-{harness.service.pitch_sets(track)[0].render_key}"
         ).text == ("+3 · 90%")
-        assert _only(user, "now-playing").text == "Shifted master · +3 · 90%"
+        assert _only(user, "now-playing").text == "Master · +3 · 90%"
 
 
 async def test_a_non_retryable_render_failure_has_no_retry(harness: Harness) -> None:
@@ -849,6 +878,35 @@ async def test_old_stems_sets_stay_selectable_and_labelled_after_a_reseparation(
         assert player.props["src"] == new_target.url
         assert player.props["src"] != old_target.url
         assert len(user.find(marker="player").elements) == 1
+
+
+async def test_a_stale_slowed_stems_set_is_marked_with_its_full_pair(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        await _import(harness, user, workspace_page)
+        source_id = harness.service.snapshot().tracks[0].source_id
+        first = harness.add_separation(source_id, version="v1")
+        master = harness.add_render(source_id, semitones=3, speed_percent=90)
+        old = harness.add_render(
+            source_id,
+            semitones=3,
+            speed_percent=90,
+            scope="stems",
+            inputs=first,
+            tag="old",
+        )
+        await _refresh(harness, user, expect=f"output-tab-{old}")
+        assert _only(user, f"output-tab-{master}").text == "+3 · 90% master"
+        assert _only(user, f"output-tab-{old}").text == "+3 · 90% stems"
+
+        harness.add_separation(source_id, version="v2")
+        await _refresh(harness, user, expect=f"output-tab-{old}")
+
+        assert _only(user, f"output-tab-{old}").text == (
+            "+3 · 90% stems · based on an earlier separation"
+        )
+        assert _only(user, f"output-tab-{master}").text == "+3 · 90% master"
 
 
 async def test_a_removed_active_render_heals_the_selection_to_original(
@@ -933,7 +991,7 @@ async def test_degraded_preview_keeps_the_pitch_card_usable_but_silent(
             user.find(marker="pitch-render").click()
             await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
-            assert _only(user, "now-playing").text == "Shifted master · +3"
+            assert _only(user, "now-playing").text == "Master · +3"
             key = harness.service.pitch_sets(harness.service.snapshot().tracks[0])[0].render_key
             assert len(user.find(marker=f"output-tab-{key}").elements) == 1
             player = _only(user, "player")

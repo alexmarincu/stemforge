@@ -1059,11 +1059,16 @@ class WorkspacePage:
             self._active_key[track.track_id] = view.active.key
         return view
 
-    def _badges_for(self, row: OutputRowView, *, shift: str | None = None) -> tuple[str, ...]:
+    def _badges_for(self, row: OutputRowView, version: OutputVersion) -> tuple[str, ...]:
         if row.key == "original":
             return (i18n.t("page.badge_source"),)
+        pair: list[str] = []
+        if version.semitones != 0:
+            pair.append(formatting.format_semitones(version.semitones))
+        if version.speed_percent != 100:
+            pair.append(formatting.format_speed(version.speed_percent))
         if row.key == "master":
-            return (shift,) if shift is not None else ()
+            return tuple(pair)
         badges: list[str] = []
         if row.primary:
             badges.append(i18n.t("page.badge_primary"))
@@ -1071,8 +1076,7 @@ class WorkspacePage:
             badges.append(i18n.t("page.badge_sum"))
         if row.role in ALL_STEM_ROLES and not row.primary:
             badges.append(i18n.t("page.badge_stem"))
-        if shift is not None:
-            badges.append(shift)
+        badges.extend(pair)
         return tuple(badges)
 
     def _pitch_card(self, track: Track, active_key: str) -> None:
@@ -1329,9 +1333,6 @@ class WorkspacePage:
             classes += " is-playing"
         if unavailable:
             classes += " is-unavailable"
-        shift = (
-            formatting.format_semitones(version.semitones) if version.scope is not None else None
-        )
         with ui.element("div").classes(classes).mark("output-row", f"output-row-{row.key}"):
             play = (
                 ui.button(
@@ -1345,12 +1346,16 @@ class WorkspacePage:
             )
             self._apply_play_enabled(play, available=not unavailable)
             with ui.element("div").classes("sf-output-main"):
-                ui.label(formatting.label_text(row.label)).classes("sf-output-name")
-                badges = self._badges_for(row, shift=shift)
+                ui.label(formatting.label_text(row.label)).classes("sf-output-name").mark(
+                    "output-label", f"output-label-{row.key}"
+                )
+                badges = self._badges_for(row, version)
                 if badges:
                     with ui.element("div").classes("sf-output-badges"):
                         for badge in badges:
-                            ui.label(badge).classes("sf-stem-badge")
+                            ui.label(badge).classes("sf-stem-badge").mark(
+                                "output-badge", f"output-badge-{row.key}"
+                            )
                         if row.preview is not None and (
                             level_adjusted := formatting.level_adjusted_label(row.preview.gain_db)
                         ):

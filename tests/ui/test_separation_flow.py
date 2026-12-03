@@ -407,10 +407,13 @@ class Harness:
         source_id: str,
         *,
         semitones: int = 3,
+        speed_percent: int = 100,
         tag: str = "stems",
         inputs: Mapping[str, str] | None = None,
     ) -> str:
         key = f"ui-render-stems-{semitones:+d}-{tag}".replace("+", "p")
+        if speed_percent != 100:
+            key += f"-s{speed_percent}"
         staging = self.artifacts.stage(f"ui-render-job-{key}")
         files: list[Mapping[str, object]] = []
         for role in (*FOUR_STEMS, "instrumental"):
@@ -424,6 +427,7 @@ class Harness:
             "source_id": source_id,
             "scope": "stems",
             "semitones": semitones,
+            "speed_percent": speed_percent,
             "gain_db": 0.0,
             "files": files,
         }
@@ -1350,6 +1354,13 @@ async def test_a_different_model_confirms_and_names_the_stale_render_sets(
             track = harness.service.snapshot().tracks[0]
             inputs = harness.add_separation(track.source_id, model="htdemucs")
             harness.add_stems_render(track.source_id, inputs=inputs)
+            harness.add_stems_render(
+                track.source_id,
+                semitones=3,
+                speed_percent=90,
+                tag="slow",
+                inputs=inputs,
+            )
             with user:
                 workspace_page.poll()
             await asyncio.sleep(0)
@@ -1360,7 +1371,9 @@ async def test_a_different_model_confirms_and_names_the_stale_render_sets(
             await user.should_see(marker="separation-replace-dialog")
             assert "Standard" in _only(user, "separation-replace-body").text
             assert "Fine-tuned" in _only(user, "separation-replace-body").text
-            assert "+3 stems" in _only(user, "separation-replace-stale").text
+            stale = _only(user, "separation-replace-stale").text
+            assert "+3 stems" in stale
+            assert "+3 · 90% stems" in stale
             assert _only(user, "separation-status").text == ("4 stems ready · Standard · CPU")
 
             user.find(marker="separation-replace-cancel").click()

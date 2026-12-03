@@ -209,6 +209,24 @@ def test_the_unknown_code_falls_back_to_the_romanian_internal_row(
     assert fallback.headline == ROMANIAN["error.internal.unexpected.headline"]
 
 
+def test_the_render_pair_templates_compose_in_romanian() -> None:
+    translator = _roman_translator()
+
+    assert translator.t("output.shifted_master") == "Master"
+    assert translator.t("pitch.render.shift_speed", semitones="+3", speed="90%") == "+3 · 90%"
+    assert translator.t("pitch.render.speed", speed="90%") == "90%"
+    assert translator.t("pitch.render.speed_master", speed="90%") == "90% master"
+    assert translator.t("pitch.render.speed_stems", speed="90%") == "90% stemuri"
+    assert (
+        translator.t("pitch.render.shift_speed_master", semitones="+3", speed="90%")
+        == "+3 · 90% master"
+    )
+    assert (
+        translator.t("pitch.render.shift_speed_stems", semitones="+3", speed="90%")
+        == "+3 · 90% stemuri"
+    )
+
+
 def test_every_job_and_display_code_resolves_in_romanian() -> None:
     translator = _roman_translator()
     codes = (

@@ -432,6 +432,12 @@ def test_a_job_stage_prefers_its_code_and_falls_back_to_the_english_text() -> No
     assert formatting.job_detail(unknown) == "future detail"
 
 
+def test_stems_render_labels_name_the_full_pair() -> None:
+    assert formatting.stems_render_label(3) == "+3 stems"
+    assert formatting.stems_render_label(0, 90) == "90% stems"
+    assert formatting.stems_render_label(3, 90) == "+3 · 90% stems"
+
+
 def test_display_labels_resolve_roles_shifts_and_batch_labels() -> None:
     assert formatting.label_text(LabelRef(key="role.vocals")) == "Vocals"
     assert formatting.display_label("role.vocals") == "Vocals"

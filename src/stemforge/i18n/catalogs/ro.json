@@ -274,7 +274,7 @@
   "job.stage.youtube.decoding": "Se decodează audio",
   "job.stage.youtube.downloading": "Se descarcă audio",
   "job.stage.youtube.finishing": "Se finalizează",
-  "output.shifted_master": "Master transpus",
+  "output.shifted_master": "Master",
   "page.ab_label": "A/B",
   "page.ab_latest_fallback": "Ultima randare",
   "page.add_busy_hint": "Așteaptă terminarea sarcinii curente.",
