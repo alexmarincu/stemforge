@@ -25,21 +25,23 @@ definition, the definition wins and this table changes.
 | Interface language | **limba interfeței** | The setting label is **Limbă**. |
 | Job | **sarcină** | UI only. Logs and the diagnostics report keep **job**. |
 | Local file | **fișier local** | A Source origin, not a Track. |
+| Master | **master** | The Render set's master row; the pair badges carry Pitch and Speed. |
 | Native file | **fișier importat** | The UI calls it the Imported file; never **fișier brut** or **fișier sursă**. |
 | Original | **original** | The unshifted master in Outputs and A/B. Not the Native file. |
 | Outputs | **Rezultate** | The Outputs card. |
 | Partial | **parțial** | Only if a partial file is named. |
-| Pitch shift | **transpunere** | The Pitch card is **Transpunere**; the engine is **motor de transpunere**. |
+| Pitch shift | **transpunere** | The Pitch & Speed card is **Transpunere și viteză**; the engine is **motor de transpunere**. |
 | Playback | **redare** | |
 | Preview | **previzualizare** | |
 | Recent | **recente** | |
 | Render | **randare** | Verb **a randa**, button **Randează**. |
+| Render set | **set de randare** | The Outputs version one Render produces. Already used in the Separation replacement dialog. |
 | Save original | **Salvează fișierul importat…** | Translated by its object, never **Salvează originalul**, which collides with Original. |
 | Semitone | **semiton** | Plural **seminotonuri**. |
 | Separation | **separare** | Verb **Separă**. |
 | Separation model | **model de separare** | Chosen per Separation and recorded with it. The user labels are **Standard**, **Fine-tuned**, and **Șase stemuri**; the technical name (`htdemucs`, `htdemucs_ft`, `htdemucs_6s`) is secondary text. Never **motor**, **algoritm**, or **separator**. |
-| Shifted master | **master transpus** | Audio jargon kept. |
 | Source | **sursă** | A Track's origin or the signal-path input. |
+| Speed | **viteză** | The control is **Viteză**; the card is **Transpunere și viteză**. Never **tempo** or **viteză de redare**. |
 | Stem | **stem** | Kept. Plural **stemuri**. Never **pistă**. |
 | Track | **piesă** | A single audio item. Never **pistă**; **pistă audio** is an audio stream, not a Track. |
 | Workspace | **spațiu de lucru** | Only if the session collection is named in the UI. |

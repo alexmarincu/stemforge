@@ -422,7 +422,7 @@
   "pitch.render.stems": "{semitones} stemuri",
   "pitch.render_action": "Randează {label}",
   "pitch.semitones": "seminotonuri",
-  "pitch.tempo_note": "Tempo păstrat (Rubber Band R3 + formant). Randările nu modifică niciodată originalul.",
+  "pitch.tempo_note": "Viteza păstrează înălțimea; transpunerea păstrează durata (Rubber Band R3 + formant). Randările nu modifică niciodată originalul.",
   "pitch.title": "Transpunere",
   "pitch.viewing": "Vizualizezi această randare. Schimbă semitonurile pentru a randa alt set.",
   "pitch.viewing_status": "{label} randat · A/B îl compară cu originalul.",

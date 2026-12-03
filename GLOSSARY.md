@@ -4,11 +4,11 @@ The shared vocabulary for StemForge. Definitions are conceptual; implementation 
 
 ## Artifact
 
-A rendered audio output derived from a Track: a pitch-shifted version, a Stem, or an export candidate. An Artifact never overwrites the Track's original audio.
+A rendered audio output derived from a Track: a version shifted in pitch, Speed, or both, a Stem, or an export candidate. An Artifact never overwrites the Track's original audio.
 
 ## Artifact set
 
-The group of Artifacts one Job produces, sharing provenance and one presentation gain: a Source's canonical audio and preview, a Separation's Stems, Instrumental, and previews, or a Render's shifted masters and previews.
+The group of Artifacts one Job produces, sharing provenance and one presentation gain: a Source's canonical audio and preview, a Separation's Stems, Instrumental, and previews, or a Render set's outputs and previews.
 
 ## Batch export
 
@@ -58,7 +58,7 @@ _Avoid_: UI language, language pack.
 
 ## Job
 
-A long-running local operation with observable progress and cancellation: import, download, decode, pitch render, Separation, or Export.
+A long-running local operation with observable progress and cancellation: import, download, decode, Render, Separation, or Export.
 
 ## Model weights
 
@@ -72,7 +72,7 @@ _Avoid_: Raw file, source file; "original" alone, which names the Outputs card's
 
 ## Original
 
-The unshifted master Artifact of a Track, presented first in Outputs. It is the canonical audio, not the Native file.
+The unshifted master Artifact of a Track, presented first in Outputs. It is the canonical audio at 0 semitones and 100% Speed, not the Native file.
 
 _Avoid_: Source file, raw file.
 
@@ -88,7 +88,7 @@ A file that is still being written and has not been promoted to an Artifact. Par
 
 ## Pitch shift
 
-A transformed version of a Track or Stem shifted by an integer number of semitones while preserving tempo.
+A transformed version of a Track or Stem shifted by an integer number of semitones while preserving Speed.
 
 ## Portable build
 
@@ -104,7 +104,11 @@ In-app playback of a Track or Artifact before Export.
 
 ## Render
 
-The explicit action that produces a Pitch shift Artifact set from a Track's original audio or from all of its Stems. A Render never modifies its inputs, does not imply a Separation, and leaves earlier sets cached as independent Artifacts.
+The explicit action that produces one Render set from a Track's original audio or from all of its Stems, for one pitch and Speed pair. A Render never modifies its inputs, does not imply a Separation, and leaves earlier sets cached as independent Artifacts.
+
+## Render set
+
+The Artifact set one Render produces for one pitch and Speed pair: the master, or every Stem plus the Instrumental, each transformed by that pair, with one shared presentation gain. The Outputs card shows it as one Output version.
 
 ## Renderer guard
 
@@ -135,6 +139,12 @@ Where a Track came from: a local audio file or a YouTube URL.
 ## Source offer
 
 The shipped statement that identifies where Corresponding Source can be obtained and how to request it. It accompanies every binary artifact, not just the repository.
+
+## Speed
+
+How fast an Artifact plays relative to its input, as a percentage, with pitch and formants unchanged. 100% is the Original's Speed. A Render fixes one Speed for its whole Render set.
+
+_Avoid_: tempo, rate, time-stretch, playback speed.
 
 ## Stem
 

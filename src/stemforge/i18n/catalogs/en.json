@@ -412,7 +412,7 @@
   "pitch.render.stems": "{semitones} stems",
   "pitch.render_action": "Render {label}",
   "pitch.semitones": "semitones",
-  "pitch.tempo_note": "Tempo preserved (Rubber Band R3 + formant). Renders never modify the original.",
+  "pitch.tempo_note": "Speed keeps the pitch; pitch keeps the duration (Rubber Band R3 + formant). Renders never modify the original.",
   "pitch.title": "Pitch",
   "pitch.viewing": "Viewing this render. Step semitones to render another set.",
   "pitch.viewing_status": "{label} rendered · A/B compares it with Original.",
