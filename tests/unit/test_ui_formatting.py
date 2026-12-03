@@ -450,6 +450,20 @@ def test_display_labels_resolve_roles_shifts_and_batch_labels() -> None:
         )
         == "Vocals \u22122 st"
     )
+    assert (
+        formatting.display_label(
+            "export.target.speed",
+            {"role": "original", "speed": 90},
+        )
+        == "Original \u00b7 90%"
+    )
+    assert (
+        formatting.display_label(
+            "export.target.shifted_speed",
+            {"role": "vocals", "semitones": 3, "speed": 90},
+        )
+        == "Vocals +3 st \u00b7 90%"
+    )
     assert formatting.display_label("role.no_such_role", fallback="Banjo") == "Banjo"
 
 

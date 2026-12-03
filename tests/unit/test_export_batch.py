@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -41,6 +41,8 @@ def _target(
     *,
     scope: str = "separation",
     render_key: str | None = None,
+    speed_percent: int = 100,
+    duration_s: float | None = None,
 ) -> ExportTarget:
     return ExportTarget(
         source_id=SOURCE_ID,
@@ -52,6 +54,8 @@ def _target(
         scope=scope,
         render_key=render_key,
         title="Song",
+        speed_percent=speed_percent,
+        duration_s=duration_s,
         label=LabelRef(key=f"role.{role}"),
     )
 
@@ -139,9 +143,16 @@ def test_a_missing_role_is_simply_absent() -> None:
 class ProbeMedia:
     """A probe-only adapter; the encoder is monkeypatched out per test."""
 
-    def __init__(self, *, duration_s: float = 60.0, fail: Sequence[str] = ()) -> None:
+    def __init__(
+        self,
+        *,
+        duration_s: float = 60.0,
+        fail: Sequence[str] = (),
+        durations: Mapping[str, float] | None = None,
+    ) -> None:
         self.duration_s = duration_s
         self.fail = set(fail)
+        self.durations = dict(durations or {})
         self.probed: list[Path] = []
 
     def probe(self, path: Path) -> MediaInfo:
@@ -152,7 +163,7 @@ class ProbeMedia:
             codec="pcm_s24le",
             sample_rate=44_100,
             channels=2,
-            duration_s=self.duration_s,
+            duration_s=self.durations.get(path.name, self.duration_s),
             format="wav",
             tags={},
             bit_depth=24,
@@ -432,6 +443,47 @@ def test_the_up_front_space_check_sums_the_set_once_before_any_item(
     assert len(requested) == 1
     assert requested[0] == export_batch_job.required_export_space(300.0)
     assert all(item.state is ExportBatchItemState.WRITTEN for item in recorded)
+
+
+def test_the_space_check_uses_each_slowed_files_rendered_duration(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    targets = tuple(
+        replace(target, speed_percent=90, duration_s=300.0)
+        for target in batch_targets(_full_targets(), version_key="original")
+    )
+    rendered = {target.path.name: 90.0 for target in targets}
+    requested: list[int] = []
+
+    def require_space(path: Path, needed: int, *, floor: int = 0) -> None:
+        del path, floor
+        requested.append(needed)
+
+    monkeypatch.setattr(export_batch_job, "require_free_space", require_space)
+
+    _result, _recorded, error = _run(
+        monkeypatch,
+        targets,
+        media=ProbeMedia(durations=rendered),
+    )
+
+    assert error is None
+    assert requested == [export_batch_job.required_export_space(450.0)]
+
+
+def test_a_slowed_batch_records_each_items_rendered_duration(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    targets = tuple(
+        replace(target, speed_percent=90, duration_s=200.0)
+        for target in batch_targets(_full_targets(), version_key="original")
+    )
+    media = ProbeMedia(durations={target.path.name: 200.0 for target in targets})
+
+    _result, recorded, error = _run(monkeypatch, targets, media=media)
+
+    assert error is None
+    assert [item.duration_s for item in recorded] == [200.0] * 5
 
 
 def test_a_full_destination_records_nothing_written_and_marks_everything_not_exported(

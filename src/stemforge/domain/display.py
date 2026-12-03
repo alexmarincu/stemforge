@@ -15,6 +15,8 @@ from typing import Final
 __all__ = [
     "DISPLAY_CODES",
     "EXPORT_SHIFTED_LABEL_KEY",
+    "EXPORT_SHIFTED_SPEED_LABEL_KEY",
+    "EXPORT_SPEED_LABEL_KEY",
     "ORIGINAL_LABEL_KEY",
     "RENDER_LABEL_KEY",
     "RENDER_MASTER_LABEL_KEY",
@@ -53,6 +55,8 @@ RENDER_SPEED_STEMS_LABEL_KEY: Final = "pitch.render.speed_stems"
 RENDER_SHIFT_SPEED_MASTER_LABEL_KEY: Final = "pitch.render.shift_speed_master"
 RENDER_SHIFT_SPEED_STEMS_LABEL_KEY: Final = "pitch.render.shift_speed_stems"
 EXPORT_SHIFTED_LABEL_KEY: Final = "export.target.shifted"
+EXPORT_SPEED_LABEL_KEY: Final = "export.target.speed"
+EXPORT_SHIFTED_SPEED_LABEL_KEY: Final = "export.target.shifted_speed"
 SEPARATION_LABEL_KEY: Final = "separation.title"
 SHIFTED_MASTER_LABEL_KEY: Final = "output.shifted_master"
 _ROLE_PREFIX: Final = "role."
@@ -115,6 +119,8 @@ DISPLAY_CODES: Final[frozenset[str]] = frozenset(
         RENDER_SHIFT_SPEED_MASTER_LABEL_KEY,
         RENDER_SHIFT_SPEED_STEMS_LABEL_KEY,
         EXPORT_SHIFTED_LABEL_KEY,
+        EXPORT_SPEED_LABEL_KEY,
+        EXPORT_SHIFTED_SPEED_LABEL_KEY,
         SEPARATION_LABEL_KEY,
         SHIFTED_MASTER_LABEL_KEY,
         *_SEPARATION_MODEL_LABEL_KEYS.values(),
