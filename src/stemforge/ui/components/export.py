@@ -1067,7 +1067,13 @@ class ExportBatchStatusBar:
                 ui.icon("remove", size="xs").classes("sf-exportbar-item-icon")
                 detail = i18n.t("export.not_exported")
             with ui.element("div").classes("sf-exportbar-item-main"):
-                ui.label(formatting.label_text(item.label)).classes("sf-exportbar-item-label")
+                label = formatting.label_text(item.label)
+                if item.duration_s is not None:
+                    label = f"{label} \u00b7 {formatting.format_duration(item.duration_s)}"
+                ui.label(label).classes("sf-exportbar-item-label").mark(
+                    "export-batch-item-label",
+                    f"export-batch-item-label-{item.key}",
+                )
                 ui.label(detail).classes("sf-exportbar-item-detail")
                 if item.state is ExportBatchItemState.FAILED:
                     ui.label(item.error_code or errors.INTERNAL_UNEXPECTED).classes(

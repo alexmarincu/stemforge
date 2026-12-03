@@ -198,6 +198,8 @@
   "export.save_original_action": "Salvează fișierul importat…",
   "export.source": "Sursă",
   "export.target.shifted": "{role} {semitones} st",
+  "export.target.shifted_speed": "{role} {semitones} st · {speed}",
+  "export.target.speed": "{role} · {speed}",
   "export.title": "Export",
   "job.detail.export.checking_destination": "se verifică destinația",
   "job.detail.export.verifying_tags": "se verifică etichetele și coperta",
