@@ -255,7 +255,7 @@ def test_a_valid_manifest_is_inspectable_json(tmp_path: Path) -> None:
 
     payload = json.loads((paths.cache / "sources" / "abc123" / "source.json").read_text())
 
-    assert payload["schema_version"] == 1
+    assert payload["schema_version"] == 2
     assert payload["kind"] == "source"
     assert payload["files"][0]["path"] == "canonical.wav"
     assert not any(str(path).startswith("/") for path in payload["files"][0].values())
