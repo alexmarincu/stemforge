@@ -29,6 +29,7 @@ from stemforge.domain.display import (
     RENDER_SPEED_STEMS_LABEL_KEY,
     RENDER_STEMS_LABEL_KEY,
     LabelRef,
+    render_label_key,
     role_label_key,
 )
 from stemforge.domain.models import OriginKind
@@ -138,9 +139,18 @@ def separation_model_label(model: SeparationModelView) -> str:
     return label_text(model.label, fallback=model.name)
 
 
-def stems_render_label(semitones: int) -> str:
-    """Name a stems Render set unambiguously in the replacement confirmation."""
-    return i18n.t("pitch.render.stems", semitones=format_semitones(semitones))
+def stems_render_label(semitones: int, speed_percent: int = 100) -> str:
+    """Name a stems Render set by its pair in the replacement confirmation."""
+    key = render_label_key(
+        scope="stems",
+        collision=True,
+        semitones=semitones,
+        speed_percent=speed_percent,
+    )
+    context: dict[str, object] = {"semitones": semitones}
+    if speed_percent != 100:
+        context["speed"] = speed_percent
+    return display_label(key, context)
 
 
 def separation_model_caption(model: SeparationModelView) -> str:

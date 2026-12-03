@@ -244,6 +244,37 @@ def test_a_non_neutral_speed_label_names_only_the_transformed_dimensions(
 
 
 @pytest.mark.unit
+def test_three_pairs_and_the_original_are_four_distinct_labels(tmp_path: Path) -> None:
+    service, store = _service(tmp_path)
+    _commit_source(store)
+    _commit_render(store, SOURCE_ID, semitones=3, scope="original")
+    _commit_render(store, SOURCE_ID, semitones=3, scope="original", speed_percent=90)
+    _commit_render(store, SOURCE_ID, semitones=0, scope="original", speed_percent=90)
+
+    labels = [formatting.label_text(item.label) for item in service.pitch_sets(_track())]
+
+    assert labels == ["+3", "+3 · 90%", "90%"]
+    assert len(set(labels)) == len(labels)
+    assert formatting.display_label("common.original") == "Original"
+    assert "Original" not in labels
+
+
+@pytest.mark.unit
+def test_a_different_speed_at_one_semitone_does_not_force_a_scope_qualifier(
+    tmp_path: Path,
+) -> None:
+    service, store = _service(tmp_path)
+    _commit_source(store)
+    _commit_separation(store)
+    _commit_render(store, SOURCE_ID, semitones=3, scope="original")
+    _commit_render(store, SOURCE_ID, semitones=3, scope="stems", speed_percent=90)
+
+    labels = [formatting.label_text(item.label) for item in service.pitch_sets(_track())]
+
+    assert labels == ["+3", "+3 · 90%"]
+
+
+@pytest.mark.unit
 def test_a_speed_collision_keeps_the_master_and_stems_qualifier(tmp_path: Path) -> None:
     service, store = _service(tmp_path)
     _commit_source(store)

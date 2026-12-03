@@ -495,7 +495,7 @@ class SeparationCard:
             formatting.separation_model_label(next_view) if next_view is not None else next_model
         )
         stale = [
-            formatting.stems_render_label(item.semitones)
+            formatting.stems_render_label(item.semitones, item.speed_percent)
             for item in self._service.pitch_sets(track)
             if item.scope is RenderScope.STEMS and not item.based_on_earlier_separation
         ]

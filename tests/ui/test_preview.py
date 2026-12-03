@@ -362,6 +362,44 @@ async def test_a_slowed_render_uses_its_rendered_length_for_transport_rows_and_s
         assert seeks == [rendered_s]
 
 
+async def test_each_render_version_names_its_pair_in_its_tab_transport_and_badges(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        (track_id,) = await _import(harness, user, workspace_page, "Song.wav")
+        track = harness.service.snapshot().tracks[0]
+        pitched = harness.add_render(track.source_id, semitones=3)
+        pitched_slowed = harness.add_render(track.source_id, semitones=3, speed_percent=90)
+        slowed = harness.add_render(track.source_id, semitones=0, speed_percent=90)
+        with user:
+            workspace_page.poll()
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker=f"output-tab-{slowed}")
+
+        assert _only(user, "output-tab-original").text == "Original"
+        assert _only(user, f"output-tab-{pitched}").text == "+3"
+        assert _only(user, f"output-tab-{pitched_slowed}").text == "+3 · 90%"
+        assert _only(user, f"output-tab-{slowed}").text == "90%"
+
+        for key, tab, now, badges in (
+            (pitched, "+3", "Master · +3", {"+3"}),
+            (pitched_slowed, "+3 · 90%", "Master · +3 · 90%", {"+3", "90%"}),
+            (slowed, "90%", "Master · 90%", {"90%"}),
+        ):
+            user.find(marker=f"output-tab-{key}").click()
+            await asyncio.sleep(0)
+            assert _only(user, f"output-tab-{key}").text == tab
+            assert _only(user, "now-playing").text == now
+            assert _only(user, "output-label-master").text == "Master"
+            assert {
+                item.text for item in user.find(marker="output-badge-master").elements
+            } == badges
+
+        user.find(marker="output-tab-original").click()
+        await asyncio.sleep(0)
+        assert _only(user, "now-playing").text == "Original"
+
+
 async def test_the_playback_clock_updates_the_seek_bar_without_seeking(
     harness: Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
