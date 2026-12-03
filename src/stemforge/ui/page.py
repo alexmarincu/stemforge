@@ -312,6 +312,16 @@ SHELL_CSS: Final = (
 .sf-semi-unit { font-size: 9.5px; color: var(--dim); text-transform: uppercase;
   letter-spacing: 0.08em; }
 .sf-pitch-status { font-size: 11.5px; color: var(--muted); margin: 8px 0 2px; }
+.sf-speed { display: flex; flex-direction: column; gap: 2px; margin-top: 10px; }
+.sf-speed-head { display: flex; align-items: baseline; justify-content: space-between;
+  gap: 8px; }
+.sf-speed-value { font-family: var(--mono); font-size: 12.5px; font-weight: 600; }
+.sf-speed-slider { margin: 0 0 2px; }
+.sf-speed-presets { display: flex; flex-wrap: wrap; gap: 4px; }
+.q-btn.sf-speed-preset { height: 20px; min-height: 20px; padding: 0 6px;
+  font-size: 10px; line-height: 1; color: var(--dim); }
+.q-btn.sf-speed-preset.is-active { background: var(--accent-soft);
+  border: 1px solid var(--accent-line); color: var(--accent); }
 .sf-versions { display: flex; flex-direction: column; gap: 5px; margin-top: 12px; }
 .sf-versions-label { font-size: 10px; color: var(--dim); text-transform: uppercase;
   letter-spacing: 0.08em; font-weight: 600; }
@@ -454,6 +464,7 @@ class PitchJobSpec:
     track_id: str
     semitones: int
     scope: RenderScope
+    speed_percent: int = 100
 
 
 @dataclass(frozen=True, slots=True)
@@ -1074,7 +1085,10 @@ class WorkspacePage:
         rows = view.active.outputs
         current = self._current_row(track, rows)
         playing = self._loaded_track_id == track.track_id and self._is_playing
-        duration = track.duration_s or 0.0
+        duration = (
+            view.active.duration_s if view.active.duration_s is not None else track.duration_s
+        )
+        duration = duration or 0.0
         position = self._position_s if self._loaded_track_id == track.track_id else 0.0
         slider_max = duration if duration > 0 else 0.1
         self._seek_max = slider_max
@@ -1118,12 +1132,16 @@ class WorkspacePage:
                             .classes("sf-time-part")
                             .mark("elapsed")
                         )
-                        ui.label(
-                            i18n.t(
-                                "page.transport_duration",
-                                duration=formatting.format_duration(track.duration_s),
+                        (
+                            ui.label(
+                                i18n.t(
+                                    "page.transport_duration",
+                                    duration=formatting.format_duration(duration),
+                                )
                             )
-                        ).classes("sf-time-part")
+                            .classes("sf-time-part")
+                            .mark("transport-duration")
+                        )
                 self._seek_slider = (
                     ui.slider(
                         min=0.0,
@@ -1341,7 +1359,14 @@ class WorkspacePage:
                             )
                 if unavailable:
                     self._repair_action(track, row, version)
-            ui.label(formatting.format_duration(track.duration_s)).classes("sf-output-duration")
+            row_duration = (
+                version.duration_s if version.duration_s is not None else track.duration_s
+            )
+            (
+                ui.label(formatting.format_duration(row_duration))
+                .classes("sf-output-duration")
+                .mark("output-duration", f"output-duration-{row.key}")
+            )
             export = (
                 ui.button(
                     icon="file_download",
@@ -1403,18 +1428,30 @@ class WorkspacePage:
         if version.scope is None or self._busy():
             return
         try:
-            job_id = self.service.render_pitch(track, version.semitones, version.scope)
+            job_id = self.service.render_pitch(
+                track,
+                version.semitones,
+                version.scope,
+                speed_percent=version.speed_percent,
+            )
         except StemForgeError as error:
             self._pitch.record_failure(
                 track.track_id,
                 JobFailure.from_error(error),
                 version.semitones,
                 version.scope,
+                version.speed_percent,
             )
             return
         except ValueError:
             return
-        self._pitch_job_started(job_id, track.track_id, version.semitones, version.scope)
+        self._pitch_job_started(
+            job_id,
+            track.track_id,
+            version.semitones,
+            version.scope,
+            version.speed_percent,
+        )
 
     def _outputs_placeholder(self, track: Track, *, running: bool) -> None:
         with ui.element("div").classes("sf-placeholder").mark("outputs-placeholder"):
@@ -1940,12 +1977,14 @@ class WorkspacePage:
         track_id: str,
         semitones: int,
         scope: RenderScope,
+        speed_percent: int = 100,
     ) -> None:
         """Record which Track and request a Render Job belongs to."""
         self._pitch_jobs[job_id] = PitchJobSpec(
             track_id=track_id,
             semitones=semitones,
             scope=scope,
+            speed_percent=speed_percent,
         )
         self._pitch.clear_failure(track_id)
         self._watch_job(job_id)
@@ -2479,6 +2518,7 @@ class WorkspacePage:
                 ),
                 spec.semitones,
                 spec.scope,
+                spec.speed_percent,
             )
             self._refresh_all()
             return

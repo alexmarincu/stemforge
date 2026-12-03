@@ -187,8 +187,18 @@ class Harness:
             },
         )
 
-    def add_render(self, source_id: str, *, semitones: int = 3, stems: bool = False) -> str:
+    def add_render(
+        self,
+        source_id: str,
+        *,
+        semitones: int = 3,
+        speed_percent: int = 100,
+        duration_s: float | None = None,
+        stems: bool = False,
+    ) -> str:
         key = f"render-{'stems' if stems else 'original'}-{semitones}"
+        if speed_percent != 100:
+            key += f"-s{speed_percent}"
         staging = self.artifacts.stage(f"ui-export-{key}")
         roles = ("original",) if not stems else ("vocals", "drums", "bass", "other", "instrumental")
         files: list[Mapping[str, object]] = []
@@ -211,6 +221,8 @@ class Harness:
                 "created_at": datetime.now(UTC).isoformat(),
                 "scope": "stems" if stems else "original",
                 "semitones": semitones,
+                "speed_percent": speed_percent,
+                "duration_s": duration_s,
                 "gain_db": 0.0,
                 "files": files,
             },
@@ -375,6 +387,64 @@ async def test_the_sheet_is_format_only_and_keeps_the_entry_point_source(
         assert _only(user, "imported-file-meta").text.startswith("WAV · ")
         assert _only(user, "export-confirm").text == i18n.t("common.export")
         assert _count(user, "export-batch-source") == 0
+
+
+async def test_a_speed_only_render_export_uses_the_rendered_name_and_duration(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        source_id = harness.service.snapshot().tracks[0].source_id
+        rendered_s = DURATION_S * 100 / 90
+        render_key = harness.add_render(
+            source_id,
+            semitones=0,
+            speed_percent=90,
+            duration_s=rendered_s,
+        )
+        with user:
+            workspace_page.poll()
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker=f"output-tab-{render_key}")
+        assert _only(user, f"output-tab-{render_key}").text == "90%"
+
+        user.find(marker=f"output-tab-{render_key}").click()
+        await asyncio.sleep(0)
+        user.find(marker="output-export-master").click()
+        await user.should_see(marker="export-sheet")
+
+        assert _only(user, "export-default-name").text == "Song 90pct.wav"
+        with user.scope(marker="export-format-wav24"):
+            await user.should_see(i18n.t("export.estimate", size="12.4"))
+
+
+async def test_a_shifted_speed_stem_export_names_the_role_pitch_and_speed(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        source_id = harness.service.snapshot().tracks[0].source_id
+        harness.add_separation(source_id)
+        render_key = harness.add_render(
+            source_id,
+            semitones=3,
+            speed_percent=90,
+            duration_s=DURATION_S * 100 / 90,
+            stems=True,
+        )
+        with user:
+            workspace_page.poll()
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker=f"output-tab-{render_key}")
+        assert _only(user, f"output-tab-{render_key}").text == "+3 · 90%"
+
+        user.find(marker=f"output-tab-{render_key}").click()
+        await asyncio.sleep(0)
+        user.find(marker="output-export-vocals").click()
+        await user.should_see(marker="export-sheet")
+        user.find(marker="export-format-flac24").click()
+        await asyncio.sleep(0)
+        assert _only(user, "export-default-name").text == "Song - Vocals +3st 90pct.flac"
 
 
 async def test_the_chosen_format_row_is_the_only_active_row(harness: Harness) -> None:

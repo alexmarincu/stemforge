@@ -199,6 +199,16 @@ async def test_the_romanian_page_covers_the_main_screen_about_and_export(
         track = harness.service.snapshot().tracks[0]
         await user.should_see(marker=f"track-row-{track.track_id}")
         user.find(marker=f"track-row-{track.track_id}").click()
+        await user.should_see("Transpunere și viteză")
+        assert _only(user, "pitch-speed-label").text == "Viteză"
+        assert _only(user, "pitch-speed-value").text == "100%"
+        await user.should_see("Setează transpunerea sau viteza pentru a randa un set nou.")
+        user.find(marker="pitch-speed-preset-90").click()
+        await asyncio.sleep(0)
+        assert _only(user, "pitch-speed-value").text == "90%"
+        assert _only(user, "pitch-primary").text == "Randează 90%"
+        user.find(marker="pitch-speed-preset-100").click()
+        await asyncio.sleep(0)
         user.find(marker="export-action").click()
 
         await user.should_see(marker="export-sheet")

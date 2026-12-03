@@ -88,9 +88,19 @@ class Harness:
         path.write_bytes(b"fake source bytes for " + name.encode())
         return path
 
-    def add_render(self, source_id: str, *, semitones: int = 3, gain_db: float = 0.0) -> str:
+    def add_render(
+        self,
+        source_id: str,
+        *,
+        semitones: int = 3,
+        speed_percent: int = 100,
+        duration_s: float | None = None,
+        gain_db: float = 0.0,
+    ) -> str:
         """Commit a real render artifact so the A/B hook sees a newest preview."""
         key = f"render-{source_id[:8]}-{semitones}"
+        if speed_percent != 100:
+            key += f"-s{speed_percent}"
         staging = self.artifacts.stage("preview-ui-test")
         payload = b"render preview bytes"
         (staging / "original_preview.mp3").write_bytes(payload)
@@ -101,6 +111,8 @@ class Harness:
             "source_id": source_id,
             "created_at": datetime.now(UTC).isoformat(),
             "semitones": semitones,
+            "speed_percent": speed_percent,
+            "duration_s": duration_s,
             "scope": "original",
             "gain_db": gain_db,
             "files": [
@@ -115,9 +127,18 @@ class Harness:
         self.artifacts.commit_render(staging, key, manifest)
         return key
 
-    def add_stems_render(self, source_id: str, *, semitones: int = 3) -> str:
+    def add_stems_render(
+        self,
+        source_id: str,
+        *,
+        semitones: int = 3,
+        speed_percent: int = 100,
+        duration_s: float | None = None,
+    ) -> str:
         """Commit a real stems Render so a version tab offers member previews."""
         key = f"render-{source_id[:8]}-stems-{semitones}"
+        if speed_percent != 100:
+            key += f"-s{speed_percent}"
         staging = self.artifacts.stage("preview-ui-stems-render")
         manifest = {
             "schema_version": 1,
@@ -126,6 +147,8 @@ class Harness:
             "source_id": source_id,
             "created_at": datetime.now(UTC).isoformat(),
             "semitones": semitones,
+            "speed_percent": speed_percent,
+            "duration_s": duration_s,
             "scope": "stems",
             "gain_db": 0.0,
             "files": self._preview_entries(staging, "render"),
@@ -298,6 +321,45 @@ async def test_transport_and_output_rows_drive_the_same_single_player(harness: H
         user.find(marker="player").trigger("timeupdate", 42.0)
         assert _only(user, "elapsed").text == "0:42"
         assert float(_only(user, "seek").value) == 42.0
+
+
+async def test_a_slowed_render_uses_its_rendered_length_for_transport_rows_and_seek(
+    harness: Harness,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        (track_id,) = await _import(harness, user, workspace_page, "Song.wav")
+        track = harness.service.snapshot().tracks[0]
+        rendered_s = DURATION_S * 100 / 90
+        render_key = harness.add_render(
+            track.source_id,
+            semitones=0,
+            speed_percent=90,
+            duration_s=rendered_s,
+        )
+        with user:
+            workspace_page.poll()
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker=f"output-tab-{render_key}")
+        assert _only(user, f"output-tab-{render_key}").text == "90%"
+
+        user.find(marker=f"output-tab-{render_key}").click()
+        await asyncio.sleep(0)
+        assert float(_only(user, "seek").props["max"]) == rendered_s
+        assert _only(user, "transport-duration").text == "/ 3:28"
+        assert _only(user, "output-duration-master").text == "3:28"
+
+        target = harness.service.pitch_render_preview_target(track, render_key, "original")
+        assert target is not None
+        assert _only(user, "player").props["src"] == target.url
+
+        user.find(marker="output-play-master").click()
+        player = _only(user, "player")
+        assert player.props["src"] == target.url
+        seeks: list[float] = []
+        monkeypatch.setattr(player, "seek", seeks.append)
+        _only(user, "seek").set_value(rendered_s)
+        assert seeks == [rendered_s]
 
 
 async def test_the_playback_clock_updates_the_seek_bar_without_seeking(
