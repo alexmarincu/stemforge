@@ -233,7 +233,7 @@ def test_newer_schema_manifest_is_ignored_but_left_untouched(
         "future",
         [_file_entry("canonical.wav", b"future-audio", "canonical")],
     )
-    payload["schema_version"] = 2
+    payload["schema_version"] = 3
     (source_dir / "source.json").write_text(json.dumps(payload), encoding="utf-8")
 
     assert store.find_source("future") is None
@@ -435,6 +435,28 @@ def test_commit_separation_requires_a_committed_source(store: ArtifactStore) -> 
 
     with pytest.raises(ValueError, match="source is not committed"):
         store.commit_separation(staging, "missing", manifest)
+
+
+@pytest.mark.unit
+def test_every_manifest_kind_is_written_as_schema_version_2(store: ArtifactStore) -> None:
+    source = _commit_source(store, "abc123")
+    staging = store.stage("job-sep-schema")
+    (staging / "vocals.wav").write_bytes(b"vocals")
+    separation = store.commit_separation(
+        staging,
+        "abc123",
+        {
+            "schema_version": 1,
+            "kind": "separation",
+            "source_id": "abc123",
+            "files": [_file_entry("vocals.wav", b"vocals", "vocals")],
+        },
+    )
+    render = _commit_render(store, "render123")
+
+    for artifact in (source, separation, render):
+        payload = json.loads(artifact.manifest_path.read_text(encoding="utf-8"))
+        assert payload["schema_version"] == 2
 
 
 @pytest.mark.unit
@@ -843,7 +865,7 @@ def test_a_newer_schema_entry_is_ignored_by_lookup_but_eligible_for_lru(
         "future",
         [_file_entry("canonical.wav", b"future", "canonical")],
     )
-    payload["schema_version"] = 2
+    payload["schema_version"] = 3
     (future / "source.json").write_text(json.dumps(payload), encoding="utf-8")
     valid = _commit_source(store, "valid")
     store = ArtifactStore(store.paths, cap_bytes=_dir_size(valid.directory))
@@ -1053,7 +1075,7 @@ def test_newer_schema_render_is_left_untouched_by_the_sweep(store: ArtifactStore
     (render_dir / "manifest.json").write_text(
         json.dumps(
             {
-                "schema_version": 2,
+                "schema_version": 3,
                 "kind": "render",
                 "render_key": "future",
                 "source_id": "abc123",
@@ -1069,3 +1091,167 @@ def test_newer_schema_render_is_left_untouched_by_the_sweep(store: ArtifactStore
     assert render_dir.is_dir()
     assert report.deleted_anything is False
     assert store.find_render("future") is None
+
+
+def _rewrite_manifest(path: Path, version: int, **fields: object) -> None:
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload["schema_version"] = version
+    payload.update(fields)
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+
+@pytest.mark.unit
+def test_a_version_1_source_is_still_discovered_and_readable(store: ArtifactStore) -> None:
+    source = _commit_source(store, "legacy")
+    _rewrite_manifest(source.manifest_path, 1)
+
+    found = store.find_source("legacy")
+
+    assert found is not None
+    assert found.canonical_path == source.canonical_path
+    assert [item.source_id for item in store.iter_sources()] == ["legacy"]
+
+
+@pytest.mark.unit
+def test_a_version_1_separation_is_still_discovered_and_readable(store: ArtifactStore) -> None:
+    _commit_source(store, "abc123")
+    staging = store.stage("job-sep-legacy")
+    (staging / "vocals.wav").write_bytes(b"vocals")
+    separation = store.commit_separation(
+        staging,
+        "abc123",
+        {
+            "schema_version": 2,
+            "kind": "separation",
+            "source_id": "abc123",
+            "stems": ["vocals"],
+            "files": [_file_entry("vocals.wav", b"vocals", "vocals")],
+        },
+    )
+    _rewrite_manifest(separation.manifest_path, 1)
+
+    found = store.find_separation("abc123")
+
+    assert found is not None
+    assert found.stem_roles == ("vocals",)
+    assert found.path_for("vocals") == separation.directory / "vocals.wav"
+
+
+@pytest.mark.unit
+def test_a_version_1_render_reads_as_100_percent_speed_without_duration(
+    store: ArtifactStore,
+) -> None:
+    render = _commit_render(store, "legacy-render")
+    _rewrite_manifest(render.manifest_path, 1)
+
+    found = store.find_render("legacy-render")
+
+    assert found is not None
+    assert found.speed_percent == 100
+    assert found.duration_s is None
+
+
+@pytest.mark.unit
+def test_a_version_2_render_exposes_its_recorded_speed_and_duration(
+    store: ArtifactStore,
+) -> None:
+    render = _commit_render(store, "render123")
+    _rewrite_manifest(render.manifest_path, 2, speed_percent=92, duration_s=314.25)
+
+    found = store.find_render("render123")
+
+    assert found is not None
+    assert found.speed_percent == 92
+    assert found.duration_s == pytest.approx(314.25)
+
+
+@pytest.mark.unit
+def test_a_version_2_render_without_recorded_speed_remains_the_100_percent_path(
+    store: ArtifactStore,
+) -> None:
+    render = _commit_render(store, "render123")
+
+    payload = json.loads(render.manifest_path.read_text(encoding="utf-8"))
+    found = store.find_render("render123")
+
+    assert payload["schema_version"] == 2
+    assert "speed_percent" not in payload
+    assert "duration_s" not in payload
+    assert found is not None
+    assert found.speed_percent == 100
+    assert found.duration_s is None
+
+
+@pytest.mark.unit
+def test_a_newer_schema_manifest_is_ignored_by_lookup_and_left_by_the_sweep(
+    store: ArtifactStore,
+) -> None:
+    future_source = _commit_source(store, "future-source")
+    _rewrite_manifest(future_source.manifest_path, 3)
+    _commit_source(store, "valid-source")
+    _commit_source(store, "future-separation")
+    staging = store.stage("job-sep-future")
+    (staging / "vocals.wav").write_bytes(b"vocals")
+    future_separation = store.commit_separation(
+        staging,
+        "future-separation",
+        {
+            "schema_version": 2,
+            "kind": "separation",
+            "source_id": "future-separation",
+            "files": [_file_entry("vocals.wav", b"vocals", "vocals")],
+        },
+    )
+    _rewrite_manifest(future_separation.manifest_path, 3)
+    future_render = _commit_render(store, "future-render")
+    _rewrite_manifest(future_render.manifest_path, 3)
+
+    assert store.find_source("future-source") is None
+    assert store.find_separation("future-separation") is None
+    assert store.find_render("future-render") is None
+    assert [item.source_id for item in store.iter_sources()] == [
+        "future-separation",
+        "valid-source",
+    ]
+    assert list(store.iter_renders()) == []
+
+    report = store.sweep_stale()
+
+    assert report.deleted_anything is False
+    assert future_source.directory.is_dir()
+    assert future_separation.directory.is_dir()
+    assert future_render.directory.is_dir()
+
+
+@pytest.mark.unit
+def test_a_newer_schema_manifest_stays_eligible_for_lru_eviction(store: ArtifactStore) -> None:
+    future_source = _commit_source(store, "future-source")
+    _rewrite_manifest(future_source.manifest_path, 3)
+    _commit_source(store, "future-separation")
+    staging = store.stage("job-sep-future-lru")
+    (staging / "vocals.wav").write_bytes(b"vocals")
+    future_separation = store.commit_separation(
+        staging,
+        "future-separation",
+        {
+            "schema_version": 2,
+            "kind": "separation",
+            "source_id": "future-separation",
+            "files": [_file_entry("vocals.wav", b"vocals", "vocals")],
+        },
+    )
+    _rewrite_manifest(future_separation.manifest_path, 3)
+    future_render = _commit_render(store, "future-render")
+    _rewrite_manifest(future_render.manifest_path, 3)
+    capped = ArtifactStore(store.paths, cap_bytes=0)
+
+    report = capped.enforce_cap()
+
+    assert {entry.key for entry in report.evicted} == {
+        "future-source",
+        "future-separation",
+        "future-render",
+    }
+    assert not future_source.directory.exists()
+    assert not future_separation.directory.exists()
+    assert not future_render.directory.exists()
