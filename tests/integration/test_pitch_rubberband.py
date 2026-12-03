@@ -586,6 +586,12 @@ def test_master_and_stems_renders_have_distinct_keys_and_never_cross_satisfy(
     )
     assert master.artifact.manifest["scope"] == "original"
     assert master.artifact.manifest["semitones"] == 3
+    assert master.artifact.manifest["speed_percent"] == 100
+    assert master.artifact.manifest["duration_s"] == pytest.approx(
+        TONE_DURATION_S, abs=DURATION_TOLERANCE_S
+    )
+    assert master.speed_percent == 100
+    assert master.duration_s == pytest.approx(TONE_DURATION_S, abs=DURATION_TOLERANCE_S)
     assert stems.artifact.manifest["scope"] == "stems"
     assert sorted(master.masters) == ["original"]
     assert sorted(stems.masters) == ["bass", "drums", "instrumental", "other", "vocals"]
@@ -647,10 +653,15 @@ def test_a_job_renders_a_zero_semitone_speed_pair_and_keys_it_by_the_pair(
     info = media.probe(rendered.masters["original"])
     expected_duration = TONE_DURATION_S * 100.0 / 90.0
     assert abs(info.duration_s - expected_duration) <= DURATION_TOLERANCE_S
+    assert rendered.semitones == 0
+    assert rendered.speed_percent == 90
+    assert rendered.duration_s == pytest.approx(expected_duration, abs=DURATION_TOLERANCE_S)
+    assert rendered.artifact.manifest["schema_version"] == 2
     assert rendered.artifact.manifest["semitones"] == 0
-    # Speed and duration belong to the manifest schema ticket, not this one.
-    assert "speed_percent" not in rendered.artifact.manifest
-    assert "duration_s" not in rendered.artifact.manifest
+    assert rendered.artifact.manifest["speed_percent"] == 90
+    assert rendered.artifact.manifest["duration_s"] == pytest.approx(
+        expected_duration, abs=DURATION_TOLERANCE_S
+    )
 
     repeated = render(
         store,

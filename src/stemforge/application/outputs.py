@@ -106,6 +106,8 @@ def _original_version(
         scope=None,
         semitones=0,
         outputs=tuple(rows),
+        speed_percent=100,
+        duration_s=track.duration_s,
         label=LabelRef(key=ORIGINAL_LABEL_KEY),
     )
 
@@ -118,7 +120,7 @@ def _render_versions(
     export_keys: dict[_ExportKey, str],
 ) -> tuple[OutputVersion, ...]:
     return tuple(
-        _render_version(view, preview=preview, export_keys=export_keys)
+        _render_version(view, track=track, preview=preview, export_keys=export_keys)
         for view in render_views(artifacts, track.source_id)
     )
 
@@ -126,6 +128,7 @@ def _render_versions(
 def _render_version(
     view: RenderView,
     *,
+    track: Track,
     preview: PreviewService,
     export_keys: dict[_ExportKey, str],
 ) -> OutputVersion:
@@ -162,6 +165,8 @@ def _render_version(
         scope=view.scope,
         semitones=view.semitones,
         outputs=rows,
+        speed_percent=view.speed_percent,
+        duration_s=view.duration_s if view.duration_s is not None else track.duration_s,
         label=view.label,
     )
 

@@ -87,41 +87,49 @@ def _commit_render(
     *,
     semitones: int,
     scope: str,
+    speed_percent: int = 100,
+    duration_s: float | None = None,
+    schema_version: int = 2,
     created_at: datetime | None = None,
     inputs: Mapping[str, str] | None = None,
     tag: str | None = None,
     roles: tuple[str, ...] = ("vocals", "drums", "bass", "other", "instrumental"),
 ) -> str:
     key = f"render-{scope}-{semitones:+d}".replace("+", "p").replace("-", "m")
+    if speed_percent != 100:
+        key += f"-s{speed_percent}"
     if tag is not None:
         key += f"-{tag}"
     staging = store.stage(f"job-render-{key}")
     files: list[Mapping[str, object]] = []
     if scope == "original":
-        data = f"render-master-{semitones}".encode()
+        data = f"render-master-{semitones}-{speed_percent}".encode()
         (staging / "original.wav").write_bytes(data)
         files.append(_file_entry("original.wav", "original", data))
-        preview = f"render-master-preview-{semitones}".encode()
+        preview = f"render-master-preview-{semitones}-{speed_percent}".encode()
         (staging / "original_preview.mp3").write_bytes(preview)
         files.append(_file_entry("original_preview.mp3", "original_preview", preview))
     else:
         for role in roles:
-            data = f"render-stems-{semitones}-{role}".encode()
+            data = f"render-stems-{semitones}-{speed_percent}-{role}".encode()
             (staging / f"{role}.wav").write_bytes(data)
             files.append(_file_entry(f"{role}.wav", role, data))
-            preview = f"render-stems-preview-{semitones}-{role}".encode()
+            preview = f"render-stems-preview-{semitones}-{speed_percent}-{role}".encode()
             (staging / f"{role}_preview.mp3").write_bytes(preview)
             files.append(_file_entry(f"{role}_preview.mp3", f"{role}_preview", preview))
     manifest: dict[str, object] = {
-        "schema_version": 1,
+        "schema_version": schema_version,
         "kind": "render",
         "render_key": key,
         "source_id": source_id,
         "scope": scope,
         "semitones": semitones,
+        "speed_percent": speed_percent,
         "gain_db": 0.0,
         "files": files,
     }
+    if duration_s is not None:
+        manifest["duration_s"] = duration_s
     if created_at is not None:
         manifest["created_at"] = created_at.isoformat()
         manifest["semitones"] = semitones
@@ -219,6 +227,36 @@ def test_a_single_scope_label_stays_bare_and_a_collision_adds_master_and_stems(
 
 
 @pytest.mark.unit
+def test_a_non_neutral_speed_label_names_only_the_transformed_dimensions(
+    tmp_path: Path,
+) -> None:
+    service, store = _service(tmp_path)
+    _commit_source(store)
+    _commit_render(store, SOURCE_ID, semitones=0, scope="original", speed_percent=90)
+    _commit_render(store, SOURCE_ID, semitones=3, scope="original", speed_percent=90)
+
+    labels = [item.label for item in service.pitch_sets(_track())]
+
+    assert [formatting.label_text(item) for item in labels] == ["90%", "+3 · 90%"]
+    assert [item.key for item in labels] == ["pitch.render.speed", "pitch.render.shift_speed"]
+    assert dict(labels[0].context) == {"semitones": 0, "speed": 90}
+    assert dict(labels[1].context) == {"semitones": 3, "speed": 90}
+
+
+@pytest.mark.unit
+def test_a_speed_collision_keeps_the_master_and_stems_qualifier(tmp_path: Path) -> None:
+    service, store = _service(tmp_path)
+    _commit_source(store)
+    _commit_separation(store)
+    _commit_render(store, SOURCE_ID, semitones=0, scope="original", speed_percent=90)
+    _commit_render(store, SOURCE_ID, semitones=0, scope="stems", speed_percent=90)
+
+    labels = [formatting.label_text(item.label) for item in service.pitch_sets(_track())]
+
+    assert labels == ["90% master", "90% stems"]
+
+
+@pytest.mark.unit
 def test_a_non_colliding_stems_set_is_not_relabelled(tmp_path: Path) -> None:
     service, store = _service(tmp_path)
     _commit_source(store)
@@ -257,6 +295,55 @@ def test_scope_lookup_never_returns_the_other_scope_at_the_same_semitone(
     assert stems_set.render_key == stems
     assert master_set.render_key != stems_set.render_key
     assert service.pitch_set(_track(), 4, RenderScope.ORIGINAL) is None
+
+
+@pytest.mark.unit
+def test_pitch_lookup_distinguishes_the_speed_at_one_semitone_and_scope(
+    tmp_path: Path,
+) -> None:
+    service, store = _service(tmp_path)
+    _commit_source(store)
+    neutral = _commit_render(store, SOURCE_ID, semitones=3, scope="original")
+    slowed = _commit_render(
+        store,
+        SOURCE_ID,
+        semitones=3,
+        scope="original",
+        speed_percent=90,
+        duration_s=200.0,
+    )
+
+    default_set = service.pitch_set(_track(), 3, RenderScope.ORIGINAL)
+    slowed_set = service.pitch_set(_track(), 3, RenderScope.ORIGINAL, speed_percent=90)
+
+    assert default_set is not None
+    assert default_set.render_key == neutral
+    assert default_set.speed_percent == 100
+    assert slowed_set is not None
+    assert slowed_set.render_key == slowed
+    assert slowed_set.speed_percent == 90
+    assert slowed_set.duration_s == 200.0
+    assert service.pitch_set(_track(), 3, RenderScope.ORIGINAL, speed_percent=95) is None
+
+
+@pytest.mark.unit
+def test_zero_semitones_is_a_render_at_a_non_neutral_speed_only(tmp_path: Path) -> None:
+    service, store = _service(tmp_path)
+    _commit_source(store)
+    slowed = _commit_render(
+        store,
+        SOURCE_ID,
+        semitones=0,
+        scope="original",
+        speed_percent=90,
+        duration_s=200.0,
+    )
+
+    found = service.pitch_set(_track(), 0, RenderScope.ORIGINAL, speed_percent=90)
+
+    assert found is not None
+    assert found.render_key == slowed
+    assert service.pitch_set(_track(), 0, RenderScope.ORIGINAL) is None
 
 
 @pytest.mark.unit
@@ -376,6 +463,7 @@ class _RecordingPitch:
     def __init__(self) -> None:
         self.shifted: list[str] = []
         self.sums: list[list[str]] = []
+        self.pairs: list[tuple[int, int]] = []
 
     def shift(
         self,
@@ -388,9 +476,10 @@ class _RecordingPitch:
         log: logging.Logger,
         progress: Callable[[float, str, str], None] | None = None,
     ) -> None:
-        del semitones, speed_percent, log, progress
+        del log, progress
         cancel.check()
         self.shifted.append(Path(src).name)
+        self.pairs.append((semitones, speed_percent))
         Path(dst).write_bytes(b"shifted")
 
     def sum_stems(
@@ -424,6 +513,38 @@ class _RenderMedia:
         Path(dst).write_bytes(b"preview")
 
 
+class _FailingOncePitch(_RecordingPitch):
+    """Fails the first Render so a retry must submit the same pair again."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.fail = True
+
+    def shift(
+        self,
+        src: Path,
+        dst: Path,
+        *,
+        semitones: int,
+        speed_percent: int = 100,
+        cancel: CancelToken,
+        log: logging.Logger,
+        progress: Callable[[float, str, str], None] | None = None,
+    ) -> None:
+        if self.fail:
+            self.fail = False
+            raise RuntimeError("the render engine failed once")
+        super().shift(
+            src,
+            dst,
+            semitones=semitones,
+            speed_percent=speed_percent,
+            cancel=cancel,
+            log=log,
+            progress=progress,
+        )
+
+
 class _FakeMedia:
     """Only used as an injected placeholder; no Job runs in these tests."""
 
@@ -445,6 +566,123 @@ def test_render_pitch_submits_one_render_job_with_the_requested_scope(
     assert jobs[0].kind.value == "render_pitch"
     assert jobs[0].state.value == "queued"
     assert jobs[0].title == "Song"
+
+
+@pytest.mark.unit
+def test_render_pitch_queues_one_job_per_pair_and_reuses_an_active_pair(
+    tmp_path: Path,
+) -> None:
+    service, store = _service(
+        tmp_path, engines=ServiceEngines(pitch=_FakePitch(), media=_FakeMedia())
+    )
+    _commit_source(store)
+
+    first = service.render_pitch(_track(), 0, RenderScope.ORIGINAL, speed_percent=90)
+    same = service.render_pitch(_track(), 0, RenderScope.ORIGINAL, speed_percent=90)
+    other = service.render_pitch(_track(), 0, RenderScope.ORIGINAL, speed_percent=95)
+
+    assert same == first
+    assert other != first
+    assert {job.job_id for job in service.runner.jobs()} == {first, other}
+
+
+@pytest.mark.unit
+def test_a_retry_resubmits_the_failed_pair(tmp_path: Path) -> None:
+    pitch = _FailingOncePitch()
+    service, store = _service(
+        tmp_path,
+        engines=ServiceEngines(pitch=pitch, media=_RenderMedia()),  # type: ignore[arg-type]
+    )
+    _commit_source(store)
+    track = _track()
+    service.runner.start()
+    try:
+        failed_id = service.render_pitch(track, 0, RenderScope.ORIGINAL, speed_percent=90)
+        assert service.runner.wait_idle(timeout=10) is True
+        assert service.runner.snapshot(failed_id).state.value == "failed"
+        assert service.pitch_sets(track) == ()
+
+        retried_id = service.render_pitch(track, 0, RenderScope.ORIGINAL, speed_percent=90)
+        assert service.runner.wait_idle(timeout=10) is True
+    finally:
+        service.runner.stop(timeout=10)
+
+    assert retried_id != failed_id
+    assert service.runner.snapshot(retried_id).state.value == "succeeded"
+    (rendered,) = service.pitch_sets(track)
+    assert rendered.semitones == 0
+    assert rendered.speed_percent == 90
+
+
+@pytest.mark.unit
+def test_a_zero_semitone_speed_render_runs_through_the_application_facade(
+    tmp_path: Path,
+) -> None:
+    pitch = _RecordingPitch()
+    workspace = Workspace()
+    service, store = _service(
+        tmp_path,
+        engines=ServiceEngines(pitch=pitch, media=_RenderMedia()),  # type: ignore[arg-type]
+        workspace=workspace,
+    )
+    _commit_source(store)
+    track = _track()
+    workspace.add_track(track)
+    service.runner.start()
+    try:
+        job_id = service.render_pitch(track, 0, RenderScope.ORIGINAL, speed_percent=90)
+        assert service.runner.wait_idle(timeout=10) is True
+    finally:
+        service.runner.stop(timeout=10)
+
+    snapshot = service.runner.snapshot(job_id)
+    assert snapshot.state.value == "succeeded"
+    assert snapshot.result_keys["speed_percent"] == "90"
+    assert float(snapshot.result_keys["duration_s"]) == pytest.approx(60.0 * 100 / 90)
+    assert pitch.pairs == [(0, 90)]
+
+    (rendered,) = service.pitch_sets(track)
+    assert rendered.semitones == 0
+    assert rendered.speed_percent == 90
+    assert rendered.duration_s == pytest.approx(60.0 * 100 / 90)
+    assert formatting.label_text(rendered.label) == "90%"
+
+    manifest = store.find_render(rendered.render_key).manifest
+    assert manifest["speed_percent"] == 90
+    assert manifest["duration_s"] == pytest.approx(60.0 * 100 / 90)
+
+    found = service.pitch_set(track, 0, RenderScope.ORIGINAL, speed_percent=90)
+    assert found is not None
+    assert found.render_key == rendered.render_key
+    assert service.pitch_set(track, 0, RenderScope.ORIGINAL) is None
+
+    preview = service.pitch_preview_target(track, rendered.render_key)
+    assert preview is not None
+    assert preview.url == f"/media/renders/{rendered.render_key}/original.mp3"
+    assert service.preview_available(track.track_id, rendered.render_key) is True
+
+    target = next(
+        item
+        for item in service.export_targets(track)
+        if item.key == f"render:{rendered.render_key}:original"
+    )
+    assert target.speed_percent == 90
+    assert target.duration_s == pytest.approx(60.0 * 100 / 90)
+    assert target.base_name == "Song 90pct"
+
+    service.runner.start()
+    try:
+        cached_id = service.render_pitch(track, 0, RenderScope.ORIGINAL, speed_percent=90)
+        assert service.runner.wait_idle(timeout=10) is True
+        other_id = service.render_pitch(track, 0, RenderScope.ORIGINAL, speed_percent=95)
+        assert service.runner.wait_idle(timeout=10) is True
+    finally:
+        service.runner.stop(timeout=10)
+
+    assert service.runner.snapshot(cached_id).result_keys["render_key"] == rendered.render_key
+    assert pitch.pairs == [(0, 90), (0, 95)]
+    assert [item.speed_percent for item in service.pitch_sets(track)] == [90, 95]
+    assert service.runner.snapshot(other_id).result_keys["render_key"] != rendered.render_key
 
 
 @pytest.mark.unit

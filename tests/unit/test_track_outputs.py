@@ -114,6 +114,9 @@ def _commit_render(
     *,
     scope: str,
     semitones: int,
+    speed_percent: int = 100,
+    duration_s: float | None = None,
+    schema_version: int = 2,
     created_at: datetime | None = None,
     inputs: Mapping[str, str] | None = None,
     tag: str | None = None,
@@ -134,6 +137,8 @@ def _commit_render(
     ),
 ) -> str:
     key = f"render-{scope}-{semitones:+d}".replace("+", "p").replace("-", "m")
+    if speed_percent != 100:
+        key += f"-s{speed_percent}"
     if tag is not None:
         key += f"-{tag}"
     staging = store.stage(f"job-render-{key}")
@@ -156,15 +161,18 @@ def _commit_render(
                 (staging / f"{role}_preview.mp3").write_bytes(preview)
                 files.append(_file_entry(f"{role}_preview.mp3", f"{role}_preview", preview))
     manifest: dict[str, object] = {
-        "schema_version": 1,
+        "schema_version": schema_version,
         "kind": "render",
         "render_key": key,
         "source_id": SOURCE_ID,
         "scope": scope,
         "semitones": semitones,
+        "speed_percent": speed_percent,
         "gain_db": 0.0,
         "files": files,
     }
+    if duration_s is not None:
+        manifest["duration_s"] = duration_s
     if created_at is not None:
         manifest["created_at"] = created_at.isoformat()
     if inputs is not None:
@@ -315,6 +323,39 @@ def test_a_render_master_is_one_shifted_master_row(tmp_path: Path) -> None:
     assert row.preview is not None
     assert row.preview.key == f"render:{render_key}:original"
     assert row.export_key == f"render:{render_key}:original"
+
+
+def test_a_speed_version_carries_its_pair_and_rendered_duration(tmp_path: Path) -> None:
+    service, store, track = _service(tmp_path)
+    render_key = _commit_render(
+        store,
+        scope="original",
+        semitones=0,
+        speed_percent=90,
+        duration_s=200.0,
+    )
+
+    view = service.track_outputs(track, render_key)
+
+    assert view.active.speed_percent == 90
+    assert view.active.duration_s == 200.0
+    assert view.versions[0].speed_percent == 100
+    assert view.versions[0].duration_s == 180.0
+
+
+def test_a_version_one_render_uses_the_original_pair_and_track_duration(tmp_path: Path) -> None:
+    service, store, track = _service(tmp_path)
+    render_key = _commit_render(
+        store,
+        scope="original",
+        semitones=3,
+        schema_version=1,
+    )
+
+    view = service.track_outputs(track, render_key)
+
+    assert view.active.speed_percent == 100
+    assert view.active.duration_s == 180.0
 
 
 def test_a_render_stems_version_orders_its_five_rows(tmp_path: Path) -> None:

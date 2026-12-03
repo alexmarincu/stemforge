@@ -142,6 +142,9 @@ def _commit_render(
     roles: tuple[str, ...],
     gain_db: float,
     minute: int,
+    speed_percent: int = 100,
+    duration_s: float | None = None,
+    schema_version: int = 2,
 ) -> str:
     staging = store.stage(f"render-job-{key}")
     files = []
@@ -149,21 +152,21 @@ def _commit_render(
         path = staging / f"{role}.wav"
         path.write_bytes(f"fake render {role}".encode())
         files.append(_entry(path, role))
-    store.commit_render(
-        staging,
-        key,
-        {
-            "schema_version": 1,
-            "kind": "render",
-            "source_id": SOURCE_ID,
-            "render_key": key,
-            "created_at": datetime(2026, 11, 16, 10, minute, tzinfo=UTC).isoformat(),
-            "scope": scope,
-            "semitones": semitones,
-            "gain_db": gain_db,
-            "files": files,
-        },
-    )
+    manifest: dict[str, object] = {
+        "schema_version": schema_version,
+        "kind": "render",
+        "source_id": SOURCE_ID,
+        "render_key": key,
+        "created_at": datetime(2026, 11, 16, 10, minute, tzinfo=UTC).isoformat(),
+        "scope": scope,
+        "semitones": semitones,
+        "speed_percent": speed_percent,
+        "gain_db": gain_db,
+        "files": files,
+    }
+    if duration_s is not None:
+        manifest["duration_s"] = duration_s
+    store.commit_render(staging, key, manifest)
     return key
 
 
@@ -345,6 +348,54 @@ def test_export_targets_adds_every_member_of_a_pitch_set(tmp_path: Path) -> None
         "render:render-stems:other",
         "render:render-stems:instrumental",
     ]
+
+
+def test_a_speed_render_target_carries_the_pair_duration_and_name(tmp_path: Path) -> None:
+    service, store, _, workspace = _service(tmp_path)
+    _commit_source(store)
+    _commit_render(
+        store,
+        "render-speed",
+        scope="original",
+        semitones=0,
+        roles=("original",),
+        gain_db=0.0,
+        minute=1,
+        speed_percent=90,
+        duration_s=200.0,
+    )
+    track = _add_track(store, workspace)
+
+    by_key = {target.key: target for target in service.export_targets(track)}
+    target = by_key["render:render-speed:original"]
+
+    assert target.speed_percent == 90
+    assert target.duration_s == 200.0
+    assert target.base_name == f"{TITLE} 90pct"
+    assert target.semitones == 0
+
+
+def test_a_version_one_render_target_uses_the_original_pair(tmp_path: Path) -> None:
+    service, store, _, workspace = _service(tmp_path)
+    _commit_source(store)
+    _commit_render(
+        store,
+        "render-legacy",
+        scope="original",
+        semitones=3,
+        roles=("original",),
+        gain_db=0.0,
+        minute=1,
+        schema_version=1,
+    )
+    track = _add_track(store, workspace)
+
+    by_key = {target.key: target for target in service.export_targets(track)}
+    target = by_key["render:render-legacy:original"]
+
+    assert target.speed_percent == 100
+    assert target.duration_s is None
+    assert target.base_name == f"{TITLE} +3st"
 
 
 def test_export_targets_ignores_an_invalid_or_missing_render(tmp_path: Path) -> None:

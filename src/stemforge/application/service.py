@@ -345,18 +345,20 @@ class WorkspaceService:
         track: Track,
         semitones: int,
         scope: RenderScope | str,
+        speed_percent: int = 100,
     ) -> PitchSet | None:
-        """The set that satisfies a Render request for ``(semitones, scope)``."""
-        return self._pitch.pitch_set(track, semitones, scope)
+        """The set that satisfies a Render request for ``(pair, scope)``."""
+        return self._pitch.pitch_set(track, semitones, scope, speed_percent)
 
     def render_pitch(
         self,
         track: Track,
         semitones: int,
         scope: RenderScope | str,
+        speed_percent: int = 100,
     ) -> str:
         """Submit one Pitch Render Job and return its id."""
-        return self._pitch.render_pitch(track, semitones, scope)
+        return self._pitch.render_pitch(track, semitones, scope, speed_percent)
 
     # -- Separation --------------------------------------------------------
 
