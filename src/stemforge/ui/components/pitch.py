@@ -1,7 +1,7 @@
-"""The per-Track Pitch card: request stepper and one scoped Render action.
+"""The per-Track Pitch & Speed card: one pair request and one scoped Render.
 
-The stepper is a request, not a view: stepping only changes what a
-later Render would ask for. Version tabs live in the Outputs card; nothing in
+The controls are a request, not a view: changing Pitch or Speed only changes what
+a later Render would ask for. Version tabs live in the Outputs card; nothing in
 this module touches an artifact, a manifest, or an engine. Every read and every
 Render goes through ``WorkspaceService``.
 
@@ -17,9 +17,10 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from nicegui import ui
+from nicegui import events, ui
 
 from stemforge import errors, i18n
+from stemforge.domain.display import render_label_key
 from stemforge.domain.models import RenderScope, Track
 from stemforge.errors import StemForgeError
 from stemforge.integration.shell import PathOpener
@@ -36,9 +37,26 @@ if TYPE_CHECKING:
 
 MIN_SEMITONES = -12
 MAX_SEMITONES = 12
+MIN_SPEED_PERCENT = 50
+MAX_SPEED_PERCENT = 150
+NEUTRAL_SPEED_PERCENT = 100
+SPEED_PRESETS = (50, 75, 90, 100, 110, 125, 150)
 
 SelectCallback = Callable[[str, str], None]
-JobCallback = Callable[[str, str, int, RenderScope], None]
+JobCallback = Callable[[str, str, int, RenderScope, int], None]
+
+
+@dataclass(frozen=True, slots=True)
+class PitchRequest:
+    """One Track's requested pair, independent of the selected Output version."""
+
+    semitones: int = 0
+    speed_percent: int = NEUTRAL_SPEED_PERCENT
+
+    @property
+    def neutral(self) -> bool:
+        """Whether the pair is the Original rather than a Render request."""
+        return self.semitones == 0 and self.speed_percent == NEUTRAL_SPEED_PERCENT
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,6 +66,7 @@ class PitchFailure:
     job_failure: JobFailure
     semitones: int
     scope: RenderScope
+    speed_percent: int = NEUTRAL_SPEED_PERCENT
 
 
 class PitchCard:
@@ -71,26 +90,52 @@ class PitchCard:
         self._diagnostics = diagnostics
         self._clipboard = clipboard
         self._open_path = open_path
-        self._requested: dict[str, int] = {}
+        self._requested: dict[str, PitchRequest] = {}
         self._failures: dict[str, PitchFailure] = {}
         self._current_track_id: str | None = None
+        self._speed_value_label: ui.label | None = None
 
     @ui.refreshable_method
     def build(self, track: Track, *, active_key: str, busy: bool) -> None:
         self._current_track_id = track.track_id
-        semitones = self._requested.get(track.track_id, 0)
-        scope = self._current_scope(track)
-        existing = self._service.pitch_set(track, semitones, scope) if semitones != 0 else None
+        request = self._request(track.track_id)
         with ui.element("section").classes("sf-card").mark("pitch-card"):
             ui.label(i18n.t("pitch.title")).classes("sf-card-title")
-            self._stepper(track, semitones)
-            self._status(track, semitones, active_key, existing)
-            with ui.element("div").classes("sf-actions"):
-                self._primary(track, semitones, active_key, existing, busy)
+            self._stepper(track, request.semitones)
+            self._speed_control(track, request.speed_percent)
+            self._request_state(track, active_key, busy)
             self._error(track, busy)
             ui.label(i18n.t("pitch.tempo_note")).classes("sf-fineprint")
 
+    @ui.refreshable_method
+    def _request_state(self, track: Track, active_key: str, busy: bool) -> None:
+        """The status and action for the current pair, refreshed without the slider."""
+        request = self._request(track.track_id)
+        scope = self._current_scope(track)
+        existing = self._existing(track, request, scope)
+        self._status(track, request, active_key, existing)
+        with ui.element("div").classes("sf-actions"):
+            self._primary(track, request, active_key, existing, busy)
+
     # -- pieces -------------------------------------------------------------
+
+    def _request(self, track_id: str) -> PitchRequest:
+        return self._requested.get(track_id, PitchRequest())
+
+    def _existing(
+        self,
+        track: Track,
+        request: PitchRequest,
+        scope: RenderScope,
+    ) -> PitchSet | None:
+        if request.neutral:
+            return None
+        return self._service.pitch_set(
+            track,
+            request.semitones,
+            scope,
+            speed_percent=request.speed_percent,
+        )
 
     def _current_scope(self, track: Track) -> RenderScope:
         """Stems when Separation is cached, otherwise the source master."""
@@ -118,15 +163,50 @@ class PitchCard:
                 .set_enabled(semitones < MAX_SEMITONES)
             )
 
+    def _speed_control(self, track: Track, speed_percent: int) -> None:
+        with ui.element("div").classes("sf-speed"):
+            with ui.element("div").classes("sf-speed-head"):
+                ui.label(i18n.t("pitch.speed")).classes("sf-semi-unit").mark("pitch-speed-label")
+                self._speed_value_label = (
+                    ui.label(formatting.format_speed(speed_percent))
+                    .classes("sf-speed-value")
+                    .mark("pitch-speed-value")
+                )
+            (
+                ui.slider(
+                    min=MIN_SPEED_PERCENT,
+                    max=MAX_SPEED_PERCENT,
+                    step=1,
+                    value=speed_percent,
+                    on_change=lambda event: self._slide_speed(track, event),
+                )
+                .props(f"dense track-size=5px thumb-size=0px aria-label={i18n.t('pitch.speed')}")
+                .classes("sf-progress sf-speed-slider")
+                .mark("pitch-speed")
+            )
+            with ui.element("div").classes("sf-speed-presets"):
+                for preset in SPEED_PRESETS:
+                    active = " is-active" if preset == speed_percent else ""
+                    (
+                        ui.button(
+                            formatting.format_speed(preset),
+                            on_click=lambda _=None, value=preset: self._choose_speed(track, value),
+                            color=None,
+                        )
+                        .props("flat dense no-caps")
+                        .classes(f"sf-speed-preset{active}")
+                        .mark("pitch-speed-preset", f"pitch-speed-preset-{preset}")
+                    )
+
     def _status(
         self,
         track: Track,
-        semitones: int,
+        request: PitchRequest,
         active_key: str,
         existing: PitchSet | None,
     ) -> None:
         label = formatting.label_text(existing.label) if existing is not None else ""
-        if semitones == 0:
+        if request.neutral:
             text = i18n.t("pitch.neutral_hint")
         elif existing is not None and existing.render_key == active_key:
             text = i18n.t("pitch.viewing_status", label=label)
@@ -135,20 +215,20 @@ class PitchCard:
         else:
             text = i18n.t(
                 "pitch.not_rendered",
-                label=formatting.format_semitones(semitones),
+                label=self._pair_label(track, request),
             )
         ui.label(text).classes("sf-pitch-status").mark("pitch-status")
 
     def _primary(
         self,
         track: Track,
-        semitones: int,
+        request: PitchRequest,
         active_key: str,
         existing: PitchSet | None,
         busy: bool,
     ) -> None:
         """The action slot: Render is primary-sized; Open is compact navigation."""
-        if semitones == 0:
+        if request.neutral:
             (
                 ui.button(i18n.t("pitch.render"))
                 .props("unelevated no-caps")
@@ -173,17 +253,29 @@ class PitchCard:
                 .mark("pitch-primary", "pitch-open")
             )
             return
-        rendered = formatting.format_semitones(semitones)
         button = (
             ui.button(
-                i18n.t("pitch.render_action", label=rendered),
-                on_click=lambda _=None: self._submit(track, semitones, self._current_scope(track)),
+                i18n.t("pitch.render_action", label=self._pair_label(track, request)),
+                on_click=lambda _=None: self._submit(track, request, self._current_scope(track)),
             )
             .props("unelevated no-caps")
             .classes("sf-control sf-control--primary")
             .mark("pitch-primary", "pitch-render")
         )
         button.set_enabled(not busy)
+
+    def _pair_label(self, track: Track, request: PitchRequest) -> str:
+        """The tab and action label for one pair, never naming a neutral Speed."""
+        key = render_label_key(
+            scope=self._current_scope(track).value,
+            collision=False,
+            semitones=request.semitones,
+            speed_percent=request.speed_percent,
+        )
+        context: dict[str, object] = {"semitones": request.semitones}
+        if request.speed_percent != NEUTRAL_SPEED_PERCENT:
+            context["speed"] = request.speed_percent
+        return formatting.display_label(key, context)
 
     def _error(self, track: Track, busy: bool) -> None:
         request_failure = self._failures.get(track.track_id)
@@ -235,21 +327,51 @@ class PitchCard:
     # -- actions ------------------------------------------------------------
 
     def _step(self, track: Track, delta: int) -> None:
-        current = self._requested.get(track.track_id, 0)
-        self._requested[track.track_id] = max(MIN_SEMITONES, min(MAX_SEMITONES, current + delta))
+        current = self._request(track.track_id)
+        semitones = max(MIN_SEMITONES, min(MAX_SEMITONES, current.semitones + delta))
+        self._requested[track.track_id] = replace(current, semitones=semitones)
         self.build.refresh()
+
+    def _slide_speed(
+        self,
+        track: Track,
+        event: events.ValueChangeEventArguments[float | None],
+    ) -> None:
+        if event.value is None:
+            return
+        self._set_speed(track, round(event.value))
+        self._request_state.refresh()
+
+    def _choose_speed(self, track: Track, speed_percent: int) -> None:
+        self._set_speed(track, speed_percent)
+        self.build.refresh()
+
+    def _set_speed(self, track: Track, speed_percent: int) -> None:
+        speed = max(MIN_SPEED_PERCENT, min(MAX_SPEED_PERCENT, speed_percent))
+        self._requested[track.track_id] = replace(
+            self._request(track.track_id),
+            speed_percent=speed,
+        )
+        if self._speed_value_label is not None:
+            self._speed_value_label.set_text(formatting.format_speed(speed))
 
     def _select(self, track: Track, render_key: str) -> None:
         self._on_select(track.track_id, render_key)
 
-    def _submit(self, track: Track, semitones: int, scope: RenderScope) -> None:
+    def _submit(self, track: Track, request: PitchRequest, scope: RenderScope) -> None:
         try:
-            job_id = self._service.render_pitch(track, semitones, scope)
+            job_id = self._service.render_pitch(
+                track,
+                request.semitones,
+                scope,
+                speed_percent=request.speed_percent,
+            )
         except StemForgeError as error:
             self._failures[track.track_id] = PitchFailure(
                 job_failure=JobFailure.from_error(error),
-                semitones=semitones,
+                semitones=request.semitones,
                 scope=scope,
+                speed_percent=request.speed_percent,
             )
             self.build.refresh()
             return
@@ -259,14 +381,27 @@ class PitchCard:
             self.build.refresh()
             return
         self._failures.pop(track.track_id, None)
-        self._on_job_started(job_id, track.track_id, semitones, scope)
+        self._on_job_started(
+            job_id,
+            track.track_id,
+            request.semitones,
+            scope,
+            request.speed_percent,
+        )
         self.build.refresh()
 
     def _retry(self, track: Track) -> None:
         failure = self._failures.get(track.track_id)
         if failure is None:
             return
-        self._submit(track, failure.semitones, failure.scope)
+        self._submit(
+            track,
+            PitchRequest(
+                semitones=failure.semitones,
+                speed_percent=failure.speed_percent,
+            ),
+            failure.scope,
+        )
 
     # -- page callbacks -----------------------------------------------------
 
@@ -276,6 +411,7 @@ class PitchCard:
         failure: JobFailure,
         semitones: int,
         scope: RenderScope,
+        speed_percent: int = NEUTRAL_SPEED_PERCENT,
     ) -> None:
         """Show one failed Render inline without touching the active version."""
         self._failures[track_id] = PitchFailure(
@@ -285,6 +421,7 @@ class PitchCard:
             ),
             semitones=semitones,
             scope=scope,
+            speed_percent=speed_percent,
         )
         if track_id == self._current_track_id:
             self.build.refresh()

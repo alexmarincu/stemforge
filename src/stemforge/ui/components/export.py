@@ -301,7 +301,14 @@ class ExportSheet:
                 self._footer(busy=busy, can_submit=False)
                 return
             ui.label(i18n.t("export.format")).classes("sf-versions-label")
-            self._format_rows(track)
+            self._format_rows(
+                track,
+                duration_s=(
+                    selected_target.duration_s
+                    if selected_target.duration_s is not None
+                    else track.duration_s
+                ),
+            )
             self._summary(track, selected_target)
             self._imported_file_block(track, selected_target, busy=busy)
             self._submit_error_block()
@@ -319,7 +326,13 @@ class ExportSheet:
                 self._footer(busy=busy, can_submit=False)
                 return
             ui.label(i18n.t("export.format")).classes("sf-versions-label")
-            self._format_rows(track, count=len(targets))
+            self._format_rows(
+                track,
+                duration_s=sum(
+                    target.duration_s if target.duration_s is not None else track.duration_s or 0.0
+                    for target in targets
+                ),
+            )
             self._batch_summary(targets, busy=busy)
             self._submit_error_block()
             self._footer(
@@ -329,7 +342,13 @@ class ExportSheet:
                 on_confirm=self._confirm_batch,
             )
 
-    def _format_rows(self, track: Track, *, count: int = 1) -> None:
+    def _format_rows(
+        self,
+        track: Track,
+        *,
+        duration_s: float | None = None,
+        count: int = 1,
+    ) -> None:
         selected = self._formats.get(track.track_id, DEFAULT_FORMAT)
         with ui.element("div").classes("sf-format-list"):
             for fmt in FORMAT_ORDER:
@@ -343,7 +362,14 @@ class ExportSheet:
                     ui.element("span").classes("sf-format-radio")
                     with ui.element("div").classes("sf-format-main"):
                         ui.label(_format_label(fmt)).classes("sf-format-name")
-                        ui.label(self._estimate(track, fmt, count=count)).classes("sf-format-size")
+                        ui.label(
+                            self._estimate(
+                                track,
+                                fmt,
+                                duration_s=duration_s,
+                                count=count,
+                            )
+                        ).classes("sf-format-size")
                 row.on("click", lambda _=None, item=fmt: self._choose_format(track, item))
 
     def _batch_summary(self, targets: tuple[ExportTarget, ...], *, busy: bool) -> None:
@@ -487,8 +513,15 @@ class ExportSheet:
         self._render(busy=False)
 
     @staticmethod
-    def _estimate(track: Track, fmt: ExportFormat, *, count: int = 1) -> str:
-        minutes = max(0.0, track.duration_s or 0.0) / 60
+    def _estimate(
+        track: Track,
+        fmt: ExportFormat,
+        *,
+        duration_s: float | None = None,
+        count: int = 1,
+    ) -> str:
+        seconds = duration_s if duration_s is not None else track.duration_s or 0.0
+        minutes = max(0.0, seconds) / 60
         size = minutes * _MB_PER_MINUTE[fmt] * max(1, count)
         return i18n.t("export.estimate", size=f"{size:.1f}")
 
