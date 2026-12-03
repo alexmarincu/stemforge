@@ -11,9 +11,10 @@ directory with one atomic rename. A cancel or failure removes the whole staging
 directory, so no partial render becomes visible.
 
 Identity: ``renders/<render_key>/`` with ``render_key`` over the source id, the
-scope (``original`` or ``stems``), the semitones, the sorted input hashes, and the
-engine version/preset. A master render therefore can never satisfy a stems
-request, even at the same semitone.
+scope (``original`` or ``stems``), the pitch and Speed pair, the sorted input
+hashes, and the engine version/preset. A master render therefore can never
+satisfy a stems request, even at the same pair. Speed enters the identity only
+when it is not ``100``, so pre-Speed render keys stay valid.
 """
 
 from __future__ import annotations
@@ -57,12 +58,13 @@ from stemforge.engines.pitch import (
     ENGINE_NAME,
     ENGINE_PRESET,
     FORMANT_PRESERVED,
+    NEUTRAL_SPEED_PERCENT,
     WINDOW,
     PitchEngine,
     ProgressSink,
     file_sha256,
     render_key_for,
-    validate_semitones,
+    validate_pitch_pair,
 )
 from stemforge.jobs.job import JobContext
 from stemforge.pipeline.gain import max_peak_dbfs, presentation_gain
@@ -130,19 +132,22 @@ def run_pitch_job(
     source_id: str,
     semitones: int,
     scope: RenderScope | str,
+    speed_percent: int = NEUTRAL_SPEED_PERCENT,
     title: str | None = None,
     artist: str | None = None,
 ) -> PitchRenderSet:
-    """Render one pitch set and return the committed artifact.
+    """Render one pitch and Speed pair and return the committed artifact.
 
-    ``semitones`` is an integer in ``-12...+12`` excluding ``0``. ``scope`` is
+    ``semitones`` is an integer in ``-12...+12`` and ``speed_percent`` an
+    integer in ``50...150``. The ``(0, 100)`` pair is the Original and is
+    rejected; ``0`` semitones is valid at every other Speed. ``scope`` is
     ``original`` (the canonical master) or ``stems`` (every Stem the committed
     Separation produced plus the summed shifted Instrumental). Rendering an
     already-cached key returns the existing set without staging another. A
     cancel or failure discards ``staging/<job_id>/`` before the exception
     leaves.
     """
-    shift = validate_semitones(semitones)
+    shift, speed = validate_pitch_pair(semitones, speed_percent)
     resolved_scope = RenderScope(scope)
     cancel = ctx.cancel
     log = ctx.log
@@ -163,6 +168,7 @@ def run_pitch_job(
         source_id=source_id,
         scope=resolved_scope,
         semitones=shift,
+        speed_percent=speed,
         input_hashes=list(input_hashes.values()),
         engine_version=engine_version,
     )
@@ -208,6 +214,7 @@ def run_pitch_job(
                 item.path,
                 destination,
                 semitones=shift,
+                speed_percent=speed,
                 cancel=cancel,
                 log=log,
                 progress=_scaled(emit, start=start, span=span, detail=detail),

@@ -24,7 +24,7 @@ from stemforge import errors
 from stemforge.application import ServiceEngines, WorkspaceService
 from stemforge.artifacts import ArtifactStore
 from stemforge.domain.cancellation import CancelToken
-from stemforge.engines.pitch import validate_semitones
+from stemforge.engines.pitch import validate_pitch_pair
 from stemforge.errors import StemForgeError
 from stemforge.integration.dialogs import normalize_selected_paths
 from stemforge.jobs.runner import JobRunner
@@ -65,11 +65,12 @@ class FakePitch:
         dst: Path,
         *,
         semitones: int,
+        speed_percent: int = 100,
         cancel: CancelToken,
         log: logging.Logger,
         progress: Callable[[float, str, str], None] | None = None,
     ) -> None:
-        validate_semitones(semitones)
+        validate_pitch_pair(semitones, speed_percent)
         cancel.check()
         self.shift_started.set()
         if self._gate is not None:
