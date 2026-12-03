@@ -38,7 +38,11 @@ from stemforge.errors import StemForgeError
 from stemforge.jobs.job import Job, JobContext
 from stemforge.jobs.models import JobSnapshot
 from stemforge.pipeline.export_job import ExportTarget as ExportJobTarget
-from stemforge.pipeline.export_job import resolve_export_target, run_export_job
+from stemforge.pipeline.export_job import (
+    english_target_label,
+    resolve_export_target,
+    run_export_job,
+)
 from stemforge.platform.paths import AppPaths
 from stemforge.settings import SettingsStore
 
@@ -373,6 +377,15 @@ def test_a_speed_render_target_carries_the_pair_duration_and_name(tmp_path: Path
     assert target.duration_s == 200.0
     assert target.base_name == f"{TITLE} 90pct"
     assert target.semitones == 0
+    assert target.label.key == "export.target.speed"
+    assert dict(target.label.context) == {"role": "original", "speed": 90}
+
+
+def test_the_english_target_label_keeps_100_percent_unchanged_and_names_the_pair() -> None:
+    assert english_target_label("vocals") == "Vocals"
+    assert english_target_label("vocals", 3) == "Vocals +3 st"
+    assert english_target_label("original", 0, 90) == "Original \u00b7 90%"
+    assert english_target_label("vocals", 3, 90) == "Vocals +3 st \u00b7 90%"
 
 
 def test_a_version_one_render_target_uses_the_original_pair(tmp_path: Path) -> None:

@@ -19,6 +19,8 @@ from typing import TYPE_CHECKING, Final
 from stemforge import errors, i18n
 from stemforge.domain.display import (
     EXPORT_SHIFTED_LABEL_KEY,
+    EXPORT_SHIFTED_SPEED_LABEL_KEY,
+    EXPORT_SPEED_LABEL_KEY,
     RENDER_LABEL_KEY,
     RENDER_MASTER_LABEL_KEY,
     RENDER_SHIFT_SPEED_LABEL_KEY,
@@ -388,6 +390,14 @@ def display_label(
             key,
             role=role_label(role) if isinstance(role, str) else "",
             semitones=format_semitones(semitones),
+        )
+    if key in {EXPORT_SPEED_LABEL_KEY, EXPORT_SHIFTED_SPEED_LABEL_KEY}:
+        role = values.get("role")
+        return i18n.t(
+            key,
+            role=role_label(role) if isinstance(role, str) else "",
+            semitones=format_semitones(_int_value(values.get("semitones"), 0)),
+            speed=format_speed(_int_value(values.get("speed"), 100)),
         )
     if key in {RENDER_LABEL_KEY, RENDER_MASTER_LABEL_KEY, RENDER_STEMS_LABEL_KEY}:
         return i18n.t(

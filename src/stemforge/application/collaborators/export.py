@@ -63,24 +63,37 @@ class _BatchOutcomeRecord:
             ExportBatchItem(
                 key=target.key,
                 state=ExportBatchItemState.NOT_EXPORTED,
+                duration_s=target.duration_s,
                 label=target.label,
             )
             for target in targets
         ]
 
     def record(self, outcome: ExportBatchItemOutcome) -> None:
-        item = ExportBatchItem(
-            key=outcome.key,
-            state=outcome.state,
-            path=outcome.path,
-            label=outcome.label,
-            error_code=outcome.error.code if outcome.error is not None else None,
-            error_detail=outcome.error.detail if outcome.error is not None else None,
-            error_context=(
-                outcome.error.context if outcome.error is not None else MappingProxyType({})
-            ),
-        )
         with self._lock:
+            existing = next(
+                (item for item in self._items if item.key == outcome.key),
+                None,
+            )
+            duration_s = (
+                outcome.duration_s
+                if outcome.duration_s is not None
+                else existing.duration_s
+                if existing is not None
+                else None
+            )
+            item = ExportBatchItem(
+                key=outcome.key,
+                state=outcome.state,
+                path=outcome.path,
+                duration_s=duration_s,
+                label=outcome.label,
+                error_code=outcome.error.code if outcome.error is not None else None,
+                error_detail=outcome.error.detail if outcome.error is not None else None,
+                error_context=(
+                    outcome.error.context if outcome.error is not None else MappingProxyType({})
+                ),
+            )
             self._items = [
                 item if existing.key == outcome.key else existing for existing in self._items
             ]

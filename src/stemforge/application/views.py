@@ -256,6 +256,7 @@ class ExportBatchItem:
     error_code: str | None = None
     error_detail: str | None = None
     error_context: Mapping[str, object] = field(default_factory=lambda: MappingProxyType({}))
+    duration_s: float | None = None
     label: LabelRef = field(default_factory=LabelRef)
 
 
