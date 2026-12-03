@@ -301,9 +301,13 @@ def test_smoke_pipeline_decodes_shifts_and_exports(tmp_path: Path) -> None:
     assert report["check"] == "smoke-pipeline"
     assert report["ok"] is True
     assert report["frozen"] is False
-    assert report["semitones"] == 1
+    assert report["semitones"] == 3
+    assert report["speed_percent"] == 90
     assert report["format"] == "flac24"
     assert report["wall_seconds"] > 0
     for name in ("pipeline.decode", "pipeline.pitch", "pipeline.export"):
         assert _check(report, name)["status"] == "ok", _check(report, name)
     assert "Hz ->" in _check(report, "pipeline.pitch")["detail"]
+    rendered_seconds = 1.0 * 100 / 90
+    assert report["rendered_duration_s"] == pytest.approx(rendered_seconds, abs=0.050)
+    assert report["exported_duration_s"] == pytest.approx(rendered_seconds, abs=0.050)
