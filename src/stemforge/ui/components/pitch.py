@@ -20,8 +20,13 @@ from typing import TYPE_CHECKING
 from nicegui import events, ui
 
 from stemforge import errors, i18n
-from stemforge.domain.display import render_label_key
-from stemforge.domain.models import RenderScope, Track
+from stemforge.domain.models import (
+    MAX_SPEED_PERCENT,
+    MIN_SPEED_PERCENT,
+    NEUTRAL_SPEED_PERCENT,
+    RenderScope,
+    Track,
+)
 from stemforge.errors import StemForgeError
 from stemforge.integration.shell import PathOpener
 from stemforge.ui import formatting
@@ -37,10 +42,15 @@ if TYPE_CHECKING:
 
 MIN_SEMITONES = -12
 MAX_SEMITONES = 12
-MIN_SPEED_PERCENT = 50
-MAX_SPEED_PERCENT = 150
-NEUTRAL_SPEED_PERCENT = 100
-SPEED_PRESETS = (50, 75, 90, 100, 110, 125, 150)
+SPEED_PRESETS = (
+    MIN_SPEED_PERCENT,
+    75,
+    90,
+    NEUTRAL_SPEED_PERCENT,
+    110,
+    125,
+    MAX_SPEED_PERCENT,
+)
 
 SelectCallback = Callable[[str, str], None]
 JobCallback = Callable[[str, str, int, RenderScope, int], None]
@@ -266,16 +276,12 @@ class PitchCard:
 
     def _pair_label(self, track: Track, request: PitchRequest) -> str:
         """The tab and action label for one pair, never naming a neutral Speed."""
-        key = render_label_key(
+        return formatting.render_pair_label(
             scope=self._current_scope(track).value,
             collision=False,
             semitones=request.semitones,
             speed_percent=request.speed_percent,
         )
-        context: dict[str, object] = {"semitones": request.semitones}
-        if request.speed_percent != NEUTRAL_SPEED_PERCENT:
-            context["speed"] = request.speed_percent
-        return formatting.display_label(key, context)
 
     def _error(self, track: Track, busy: bool) -> None:
         request_failure = self._failures.get(track.track_id)

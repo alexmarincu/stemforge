@@ -38,7 +38,7 @@ from stemforge.application import (
     ExportFormat,
     ExportTarget,
 )
-from stemforge.domain.models import Track
+from stemforge.domain.models import Track, duration_or
 from stemforge.errors import StemForgeError
 from stemforge.integration.dialogs import FolderDialog, SaveAudioFileDialog, SaveSelection
 from stemforge.integration.shell import PathOpener
@@ -303,11 +303,7 @@ class ExportSheet:
             ui.label(i18n.t("export.format")).classes("sf-versions-label")
             self._format_rows(
                 track,
-                duration_s=(
-                    selected_target.duration_s
-                    if selected_target.duration_s is not None
-                    else track.duration_s
-                ),
+                duration_s=duration_or(selected_target.duration_s, track.duration_s),
             )
             self._summary(track, selected_target)
             self._imported_file_block(track, selected_target, busy=busy)
@@ -329,8 +325,7 @@ class ExportSheet:
             self._format_rows(
                 track,
                 duration_s=sum(
-                    target.duration_s if target.duration_s is not None else track.duration_s or 0.0
-                    for target in targets
+                    duration_or(target.duration_s, track.duration_s) or 0.0 for target in targets
                 ),
             )
             self._batch_summary(targets, busy=busy)
@@ -520,7 +515,7 @@ class ExportSheet:
         duration_s: float | None = None,
         count: int = 1,
     ) -> str:
-        seconds = duration_s if duration_s is not None else track.duration_s or 0.0
+        seconds = duration_or(duration_s, track.duration_s) or 0.0
         minutes = max(0.0, seconds) / 60
         size = minutes * _MB_PER_MINUTE[fmt] * max(1, count)
         return i18n.t("export.estimate", size=f"{size:.1f}")
@@ -1067,9 +1062,11 @@ class ExportBatchStatusBar:
                 ui.icon("remove", size="xs").classes("sf-exportbar-item-icon")
                 detail = i18n.t("export.not_exported")
             with ui.element("div").classes("sf-exportbar-item-main"):
-                label = formatting.label_text(item.label)
-                if item.duration_s is not None:
-                    label = f"{label} \u00b7 {formatting.format_duration(item.duration_s)}"
+                label = formatting.export_batch_item_label(
+                    item.label,
+                    duration_s=item.duration_s,
+                    speed_percent=item.speed_percent,
+                )
                 ui.label(label).classes("sf-exportbar-item-label").mark(
                     "export-batch-item-label",
                     f"export-batch-item-label-{item.key}",

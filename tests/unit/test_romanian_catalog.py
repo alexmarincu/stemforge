@@ -235,6 +235,21 @@ def test_the_ab_reason_renders_in_romanian() -> None:
     )
 
 
+def test_the_ab_fallback_names_the_100_speed_render() -> None:
+    translator = _roman_translator()
+
+    assert translator.t("page.ab_render_fallback") == "Randare 100%"
+
+
+def test_the_speed_note_matches_the_product_wording() -> None:
+    translator = _roman_translator()
+
+    assert translator.t("pitch.tempo_note") == (
+        "Viteza păstrează înălțimea; transpunerea păstrează durata "
+        "(Rubber Band R3 + formant). Randările nu modifică originalul."
+    )
+
+
 def test_every_job_and_display_code_resolves_in_romanian() -> None:
     translator = _roman_translator()
     codes = (

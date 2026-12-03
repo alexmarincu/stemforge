@@ -38,16 +38,24 @@ from typing import Final, Protocol
 
 from stemforge import errors
 from stemforge.domain.cancellation import CancelToken
-from stemforge.domain.models import RenderScope
+from stemforge.domain.models import (
+    MAX_SPEED_PERCENT as MAX_SPEED_PERCENT,
+)
+from stemforge.domain.models import (
+    MIN_SPEED_PERCENT as MIN_SPEED_PERCENT,
+)
+from stemforge.domain.models import (
+    NEUTRAL_SPEED_PERCENT as NEUTRAL_SPEED_PERCENT,
+)
+from stemforge.domain.models import (
+    RenderScope,
+)
 from stemforge.engines.media import CANONICAL_CHANNELS, CANONICAL_SAMPLE_RATE, FfmpegTool
 from stemforge.errors import JobCancelled, StemForgeError
 from stemforge.platform import binaries, process
 
 MIN_SEMITONES: Final = -12
 MAX_SEMITONES: Final = 12
-MIN_SPEED_PERCENT: Final = 50
-MAX_SPEED_PERCENT: Final = 150
-NEUTRAL_SPEED_PERCENT: Final = 100
 
 ENGINE_NAME: Final = "rubberband"
 # The one render quality: R3 engine, offline, formant on,
@@ -85,19 +93,6 @@ def _validate_semitone_range(semitones: int) -> int:
             f"semitones must be between {MIN_SEMITONES} and {MAX_SEMITONES}: {semitones}"
         )
     return semitones
-
-
-def validate_semitones(semitones: int) -> int:
-    """Return a non-zero ``semitones`` or raise ``ValueError``.
-
-    This is the pitch-only seam the application still uses while a Render
-    result carries no Speed. A Speed render may have ``0`` semitones, so the
-    engine and Job validate their pair with :func:`validate_pitch_pair`.
-    """
-    shift = _validate_semitone_range(semitones)
-    if shift == 0:
-        raise ValueError("0 semitones is not a pitch-only render")
-    return shift
 
 
 def validate_speed(speed_percent: int) -> int:

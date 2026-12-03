@@ -128,6 +128,15 @@ def test_compact_controls_share_one_box() -> None:
     assert "px" not in primary
 
 
+def test_speed_presets_are_mono_fineprint_chips() -> None:
+    """The seven preset percentages are numbers, so they use the mono face."""
+    preset = _rule(page.SHELL_CSS, ".q-btn.sf-speed-preset")
+
+    assert "height: 20px" in preset
+    assert "font-size: 10px" in preset
+    assert "font-family: var(--mono)" in preset
+
+
 def test_dialog_cards_reset_quasar_elevation() -> None:
     """``q-card`` carries a Quasar shadow; an ``sf-card`` dialog must stay flat.
 

@@ -27,6 +27,7 @@ from stemforge.pipeline.export_batch_job import (
     run_export_batch_job,
 )
 from stemforge.pipeline.export_job import ExportTarget
+from stemforge.pipeline.export_names import required_export_space
 
 pytestmark = pytest.mark.unit
 
@@ -441,7 +442,7 @@ def test_the_up_front_space_check_sums_the_set_once_before_any_item(
 
     assert error is None
     assert len(requested) == 1
-    assert requested[0] == export_batch_job.required_export_space(300.0)
+    assert requested[0] == required_export_space(300.0)
     assert all(item.state is ExportBatchItemState.WRITTEN for item in recorded)
 
 
@@ -468,7 +469,7 @@ def test_the_space_check_uses_each_slowed_files_rendered_duration(
     )
 
     assert error is None
-    assert requested == [export_batch_job.required_export_space(450.0)]
+    assert requested == [required_export_space(450.0)]
 
 
 def test_a_slowed_batch_records_each_items_rendered_duration(
@@ -484,6 +485,7 @@ def test_a_slowed_batch_records_each_items_rendered_duration(
 
     assert error is None
     assert [item.duration_s for item in recorded] == [200.0] * 5
+    assert [item.speed_percent for item in recorded] == [90] * 5
 
 
 def test_a_full_destination_records_nothing_written_and_marks_everything_not_exported(

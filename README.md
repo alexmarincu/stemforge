@@ -34,8 +34,8 @@ link — and StemForge separates the Track into four or six Stems, depending on 
 Separation model: vocals, drums, bass, and other, plus guitar and piano with Six stems.
 Vocals and Instrumental are the two primary outputs. From there you can shift Pitch by
 up to twelve semitones and set Speed from 50% to 150%: Pitch keeps the duration, Speed
-keeps the pitch and formants, and one Render captures both. Preview every version
-against the Original, and export WAV, FLAC, or MP3.
+keeps the pitch and formants, and one Render captures both. Preview every version,
+A/B the 100% Speed sets against the Original, and export WAV, FLAC, or MP3.
 
 Everything runs on your machine. There is no account and no telemetry, and your audio
 is never uploaded. StemForge uses the network only to download a separation model

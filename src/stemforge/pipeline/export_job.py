@@ -44,7 +44,7 @@ from stemforge.domain.display import (
     LabelRef,
     role_label_key,
 )
-from stemforge.domain.models import RenderScope
+from stemforge.domain.models import NEUTRAL_SPEED_PERCENT, RenderScope
 from stemforge.domain.progress import (
     DETAIL_EXPORT_CHECKING_DESTINATION,
     DETAIL_EXPORT_VERIFYING_TAGS,
@@ -96,7 +96,11 @@ __all__ = [
 ORIGINAL_ROLE: Final = "original"
 
 
-def english_target_label(role: str, semitones: int = 0, speed_percent: int = 100) -> str:
+def english_target_label(
+    role: str,
+    semitones: int = 0,
+    speed_percent: int = NEUTRAL_SPEED_PERCENT,
+) -> str:
     """The English detail text a Job snapshot keeps for logs and the CLI.
 
     It is not display copy: the UI resolves ``label`` through the catalogue. A
@@ -106,7 +110,7 @@ def english_target_label(role: str, semitones: int = 0, speed_percent: int = 100
     label = ROLE_LABELS.get(role, role.replace("_", " ").title())
     if semitones:
         label += f" {semitones:+d} st"
-    if speed_percent != 100:
+    if speed_percent != NEUTRAL_SPEED_PERCENT:
         label += f" \u00b7 {speed_percent}%"
     return label
 
@@ -138,7 +142,7 @@ class ExportTarget:
     scope: str
     render_key: str | None
     title: str
-    speed_percent: int = 100
+    speed_percent: int = NEUTRAL_SPEED_PERCENT
     duration_s: float | None = None
     label: LabelRef = field(default_factory=LabelRef)
 
@@ -530,7 +534,7 @@ def _render_export_label(role: str, semitones: int, speed_percent: int) -> Label
     A 100% set keeps the pre-Speed role and pitch codes; a slowed set uses the
     Speed templates so the source names the pair.
     """
-    if speed_percent == 100:
+    if speed_percent == NEUTRAL_SPEED_PERCENT:
         if semitones:
             return LabelRef(
                 key=EXPORT_SHIFTED_LABEL_KEY,

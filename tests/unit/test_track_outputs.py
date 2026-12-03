@@ -434,6 +434,19 @@ def test_a_speed_version_carries_its_pair_and_rendered_duration(tmp_path: Path) 
     assert view.versions[0].duration_s == 180.0
 
 
+@pytest.mark.parametrize("speed_percent", [0, 49, 151, 200])
+def test_a_render_with_an_out_of_range_speed_is_not_a_version(
+    tmp_path: Path,
+    speed_percent: int,
+) -> None:
+    service, store, track = _service(tmp_path)
+    _commit_render(store, scope="original", semitones=3, speed_percent=speed_percent)
+
+    view = service.track_outputs(track, "original")
+
+    assert [version.key for version in view.versions] == ["original"]
+
+
 def test_a_version_one_render_uses_the_original_pair_and_track_duration(tmp_path: Path) -> None:
     service, store, track = _service(tmp_path)
     render_key = _commit_render(

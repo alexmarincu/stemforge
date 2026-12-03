@@ -21,7 +21,7 @@ from pathlib import Path
 from stemforge import errors
 from stemforge.artifacts import ArtifactStore, require_free_space
 from stemforge.domain.display import LabelRef
-from stemforge.domain.models import ExportBatchItemState
+from stemforge.domain.models import NEUTRAL_SPEED_PERCENT, ExportBatchItemState
 from stemforge.domain.progress import STAGE_EXPORT_BATCH_ITEM, Progress
 from stemforge.domain.roles import ALL_STEM_ROLES, presentation_roles
 from stemforge.engines.media import ExportFormat, MediaTool
@@ -52,6 +52,7 @@ class ExportBatchItemOutcome:
     error: StemForgeError | None = None
     label: LabelRef = field(default_factory=LabelRef)
     duration_s: float | None = None
+    speed_percent: int = NEUTRAL_SPEED_PERCENT
 
 
 RecordOutcome = Callable[[ExportBatchItemOutcome], None]
@@ -180,6 +181,7 @@ def run_export_batch_job(
                     state=ExportBatchItemState.FAILED,
                     error=exc,
                     duration_s=state.durations.get(target.key),
+                    speed_percent=target.speed_percent,
                 )
             )
             state.finished.add(target.key)
@@ -201,6 +203,7 @@ def run_export_batch_job(
                 state=ExportBatchItemState.WRITTEN,
                 path=result.path,
                 duration_s=state.durations.get(target.key),
+                speed_percent=target.speed_percent,
             )
         )
         state.finished.add(target.key)
@@ -290,6 +293,7 @@ def _probe_targets(
                     state=ExportBatchItemState.FAILED,
                     error=exc,
                     duration_s=target.duration_s,
+                    speed_percent=target.speed_percent,
                 )
             )
             state.finished.add(target.key)
@@ -314,6 +318,7 @@ def _mark_unwritten(
                 label=target.label,
                 state=ExportBatchItemState.NOT_EXPORTED,
                 duration_s=target.duration_s,
+                speed_percent=target.speed_percent,
             )
         )
 

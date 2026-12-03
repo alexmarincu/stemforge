@@ -287,32 +287,6 @@ def test_combined_pitch_and_speed_render_applies_both_dimensions(
     assert not list(tmp_path.glob("*.partial*"))
 
 
-def test_a_speed_render_reports_progress_across_both_passes(
-    engine: RubberBandEngine, tone: Path, tmp_path: Path
-) -> None:
-    events: list[tuple[float, str, str]] = []
-
-    engine.shift(
-        tone,
-        tmp_path / "speed-progress.wav",
-        semitones=0,
-        speed_percent=90,
-        cancel=CancelToken(),
-        log=LOG,
-        progress=lambda fraction, stage, detail: events.append((fraction, stage, detail)),
-    )
-
-    fractions = [fraction for fraction, _stage, _detail in events]
-    stages = {stage for _fraction, stage, _detail in events}
-    assert fractions == sorted(fractions)
-    assert fractions[-1] == 1.0
-    assert all(0.0 <= fraction <= 1.0 for fraction in fractions)
-    assert {"Studying", "Calculating profile", "Processing", "Validating", "Done"} <= stages
-    assert fractions[-1] > max(
-        fraction for fraction, stage, _detail in events if stage == "Processing"
-    )
-
-
 def test_the_original_pair_is_rejected_before_any_file_is_written(
     engine: RubberBandEngine, tone: Path, tmp_path: Path
 ) -> None:
@@ -337,15 +311,25 @@ def test_the_fixture_itself_measures_440_hz(tone: Path) -> None:
     assert measure_frequency(read_wav(tone)) == pytest.approx(TONE_HZ, rel=0.002)
 
 
+@pytest.mark.parametrize(
+    ("semitones", "speed_percent"),
+    [(3, 100), (3, 90)],
+    ids=["pitch", "combined"],
+)
 def test_progress_is_monotonic_and_covers_both_passes(
-    engine: RubberBandEngine, tone: Path, tmp_path: Path
+    engine: RubberBandEngine,
+    tone: Path,
+    tmp_path: Path,
+    semitones: int,
+    speed_percent: int,
 ) -> None:
     events: list[tuple[float, str, str]] = []
 
     engine.shift(
         tone,
-        tmp_path / "progress.wav",
-        semitones=3,
+        tmp_path / f"progress-{semitones:+d}-{speed_percent}.wav",
+        semitones=semitones,
+        speed_percent=speed_percent,
         cancel=CancelToken(),
         log=LOG,
         progress=lambda fraction, stage, detail: events.append((fraction, stage, detail)),
@@ -942,8 +926,8 @@ def test_a_broken_binary_override_is_coded_as_engine_missing(
 
 @pytest.mark.parametrize(
     ("semitones", "speed_percent"),
-    [(3, 100), (0, 90)],
-    ids=["pitch", "speed"],
+    [(3, 100), (0, 90), (3, 90)],
+    ids=["pitch", "speed", "combined"],
 )
 def test_cancelling_the_real_cli_kills_the_process_and_removes_the_partial(
     engine: RubberBandEngine,

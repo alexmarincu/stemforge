@@ -21,7 +21,6 @@ from stemforge.engines.pitch import (
     semitone_ratio,
     shifted_frequency,
     validate_pitch_pair,
-    validate_semitones,
     validate_speed,
 )
 from stemforge.pipeline.gain import PEAK_TARGET_DBFS, max_peak_dbfs, presentation_gain
@@ -36,28 +35,21 @@ def test_semitone_range_includes_the_bounds() -> None:
     for semitones in range(MIN_SEMITONES, MAX_SEMITONES + 1):
         if semitones == 0:
             continue
-        assert validate_semitones(semitones) == semitones
+        assert validate_pitch_pair(semitones, 90) == (semitones, 90)
 
 
 @pytest.mark.unit
 @pytest.mark.parametrize("semitones", [-13, 13, -100, 100])
 def test_semitone_range_rejects_out_of_range_values(semitones: int) -> None:
     with pytest.raises(ValueError, match="between -12 and 12"):
-        validate_semitones(semitones)
-
-
-@pytest.mark.unit
-def test_zero_semitones_is_not_a_render() -> None:
-    # The UI disables Render at 0; the Original is the 0 view.
-    with pytest.raises(ValueError, match="0"):
-        validate_semitones(0)
+        validate_pitch_pair(semitones, 90)
 
 
 @pytest.mark.unit
 @pytest.mark.parametrize("value", [1.5, "3", None, True, False])
 def test_semitone_range_rejects_non_integers(value: object) -> None:
     with pytest.raises(ValueError, match="integer"):
-        validate_semitones(value)  # type: ignore[arg-type]
+        validate_pitch_pair(value, 90)  # type: ignore[arg-type]
 
 
 # --- Speed and pair validation ---------------------------------------------

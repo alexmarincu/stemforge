@@ -421,7 +421,7 @@ class Harness:
             (staging / f"{role}.wav").write_bytes(data)
             files.append(_file_entry(f"{role}.wav", role, data))
         manifest: dict[str, object] = {
-            "schema_version": 1,
+            "schema_version": 2,
             "kind": "render",
             "render_key": key,
             "source_id": source_id,
@@ -1007,7 +1007,7 @@ async def test_primary_rows_are_visible_secondary_hidden_and_every_row_plays(
         original = harness.service.preview_targets(track_id)[0]
         user.find(marker="output-play-vocals").click()
         assert player.props["src"].endswith("/vocals.mp3")
-        assert _only(user, "ab-preview").text == "Latest render"
+        assert _only(user, "ab-preview").text == "100% Render"
         assert _enabled(user, "ab-preview") is False
         user.find(marker="output-play-original").click()
         assert player.props["src"] == original.url
