@@ -1002,8 +1002,8 @@ async def test_primary_rows_are_visible_secondary_hidden_and_every_row_plays(
         assert _only(user, "export-source-label").text == "Drums"
         user.find(marker="export-cancel").click()
 
-        # A/B stays the transport's Original | latest-render shortcut; playing
-        # a stem does not repurpose it.
+        # A/B stays the transport's Original | newest-100%-Speed-set shortcut;
+        # playing a stem does not repurpose it.
         original = harness.service.preview_targets(track_id)[0]
         user.find(marker="output-play-vocals").click()
         assert player.props["src"].endswith("/vocals.mp3")

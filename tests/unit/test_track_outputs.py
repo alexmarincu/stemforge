@@ -367,6 +367,55 @@ def test_render_version_labels_distinguish_three_pairs_and_the_original(tmp_path
     ]
 
 
+def test_ab_version_is_the_newest_render_at_100_speed(tmp_path: Path) -> None:
+    service, store, track = _service(tmp_path)
+    _commit_render(
+        store,
+        scope="original",
+        semitones=3,
+        created_at=datetime(2026, 1, 1, tzinfo=UTC),
+    )
+    newest_hundred = _commit_render(
+        store,
+        scope="original",
+        semitones=-2,
+        created_at=datetime(2026, 1, 2, tzinfo=UTC),
+    )
+    _commit_render(
+        store,
+        scope="original",
+        semitones=0,
+        speed_percent=90,
+        duration_s=200.0,
+        created_at=datetime(2026, 1, 3, tzinfo=UTC),
+    )
+
+    view = service.track_outputs(track, "original")
+
+    assert view.latest is view.versions[-1]
+    assert view.latest.speed_percent == 90
+    assert view.ab_version is not None
+    assert view.ab_version.key == newest_hundred
+
+
+def test_ab_version_is_none_when_every_render_is_slowed(tmp_path: Path) -> None:
+    service, store, track = _service(tmp_path)
+    _commit_render(store, scope="original", semitones=3, speed_percent=90, duration_s=200.0)
+
+    view = service.track_outputs(track, "original")
+
+    assert view.latest is not None
+    assert view.ab_version is None
+
+
+def test_ab_version_is_none_for_an_original_only_track(tmp_path: Path) -> None:
+    service, _store, track = _service(tmp_path)
+
+    view = service.track_outputs(track, "original")
+
+    assert view.ab_version is None
+
+
 def test_a_speed_version_carries_its_pair_and_rendered_duration(tmp_path: Path) -> None:
     service, store, track = _service(tmp_path)
     render_key = _commit_render(

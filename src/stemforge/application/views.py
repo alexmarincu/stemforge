@@ -214,6 +214,22 @@ class TrackOutputView:
         """The newest Render version, or ``None`` when only Original exists."""
         return self.versions[-1] if len(self.versions) > 1 else None
 
+    @property
+    def ab_version(self) -> OutputVersion | None:
+        """The newest Render at 100% Speed, or ``None`` when no set is A/B-able.
+
+        A/B compares against the Original only at equal Speed; a slowed set
+        must not displace an older 100% set or become the B side itself.
+        """
+        return next(
+            (
+                version
+                for version in reversed(self.versions)
+                if version.scope is not None and version.speed_percent == 100
+            ),
+            None,
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class ExportedFile:

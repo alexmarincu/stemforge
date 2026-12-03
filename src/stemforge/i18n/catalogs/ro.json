@@ -279,6 +279,7 @@
   "output.shifted_master": "Master",
   "page.ab_label": "A/B",
   "page.ab_latest_fallback": "Ultima randare",
+  "page.ab_needs_100_speed": "A/B necesită un set de randare la viteză 100%.",
   "page.add_busy_hint": "Așteaptă terminarea sarcinii curente.",
   "page.add_dialog_hint": "Termină mai întâi alegerea fișierelor.",
   "page.add_hint": "sau trage fișiere oriunde",

@@ -276,6 +276,7 @@
   "output.shifted_master": "Master",
   "page.ab_label": "A/B",
   "page.ab_latest_fallback": "Latest render",
+  "page.ab_needs_100_speed": "A/B needs a Render set at 100% Speed.",
   "page.add_busy_hint": "Wait for the current job to finish.",
   "page.add_dialog_hint": "Finish choosing files first.",
   "page.add_hint": "or drop files anywhere",
