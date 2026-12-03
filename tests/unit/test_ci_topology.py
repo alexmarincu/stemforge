@@ -1,10 +1,10 @@
 """The CI topology contract and the nightly policy.
 
 These tests pin the PR job graph, its runners, its ceilings, the lightweight
-sync, and the two coverage gates against the workflows themselves, not against
-their own previous text. The ceilings and thresholds are the budgets this
-project commits to: changing one is a deliberate budget change, so the constant
-and the workflow move in the same commit.
+sync, the two coverage gates, and the title gate against the workflows
+themselves, not against their own previous text. The ceilings and thresholds
+are the budgets this project commits to: changing one is a deliberate budget
+change, so the constant and the workflow move in the same commit.
 
 ``release.yml`` is pinned by digest so a CI topology change cannot quietly
 rewrite the release gate; if a release change is intentional, update the pin in
@@ -29,6 +29,7 @@ NIGHTLY = WORKFLOW_DIR / "nightly.yml"
 RELEASE = WORKFLOW_DIR / "release.yml"
 LINUX_BUNDLE = WORKFLOW_DIR / "linux-bundle.yml"
 WINDOWS_BUNDLE = WORKFLOW_DIR / "windows-bundle.yml"
+PR_TITLE = WORKFLOW_DIR / "pr-title.yml"
 
 # The lightweight sync: "uv sync --frozen --no-install-package torch
 # --no-install-package torchaudio --no-install-package demucs".
@@ -141,6 +142,11 @@ def windows_bundle() -> dict[str, Any]:
     return _load(WINDOWS_BUNDLE)
 
 
+@pytest.fixture(scope="module")
+def pr_title() -> dict[str, Any]:
+    return _load(PR_TITLE)
+
+
 # ---------------------------------------------------------------------------
 # Every workflow parses and only release.yml talks to the release API
 # ---------------------------------------------------------------------------
@@ -180,6 +186,31 @@ def test_only_the_release_workflow_publishes(path: Path) -> None:
     text = path.read_text(encoding="utf-8")
     for forbidden in ("gh release", "--draft=false", "release upload"):
         assert forbidden not in text, (path.name, forbidden)
+
+
+# ---------------------------------------------------------------------------
+# pr-title.yml: the required title check
+# ---------------------------------------------------------------------------
+
+
+def test_pr_title_runs_only_on_pull_request_events(pr_title: dict[str, Any]) -> None:
+    # GitHub reports the blocked event at dispatch, with no job and no log, so
+    # only a local pin can surface the mistake before a pull request waits on
+    # a check that never reports.
+    triggers = _triggers(pr_title)
+    assert set(triggers) == {"pull_request"}
+    assert triggers["pull_request"]["types"] == [
+        "opened",
+        "reopened",
+        "edited",
+        "synchronize",
+    ]
+
+
+def test_pr_title_keeps_the_required_check_name(pr_title: dict[str, Any]) -> None:
+    # The main ruleset requires this exact context, so a renamed job would
+    # leave every pull request waiting on a check that never reports.
+    assert pr_title["jobs"]["main"]["name"] == "Validate PR title"
 
 
 # ---------------------------------------------------------------------------
