@@ -1,7 +1,11 @@
 name: PR Title
 
+# GitHub's default Actions event policy blocks pull_request_target in public
+# repositories, and a blocked trigger startup-fails before any job exists. The
+# title comes from the event payload, so the base-repository token that event
+# grants is not needed.
 on:
-  pull_request_target:
+  pull_request:
     types:
       - opened
       - reopened
