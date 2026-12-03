@@ -383,11 +383,12 @@ class _RecordingPitch:
         dst: Path,
         *,
         semitones: int,
+        speed_percent: int = 100,
         cancel: CancelToken,
         log: logging.Logger,
         progress: Callable[[float, str, str], None] | None = None,
     ) -> None:
-        del semitones, log, progress
+        del semitones, speed_percent, log, progress
         cancel.check()
         self.shifted.append(Path(src).name)
         Path(dst).write_bytes(b"shifted")
@@ -529,8 +530,8 @@ class _BlockingPitch:
     version = "4.0.0"
     started = __import__("threading").Event()
 
-    def shift(self, src, dst, *, semitones, cancel, log, progress=None):  # type: ignore[no-untyped-def]
-        del src, dst, semitones, log, progress
+    def shift(self, src, dst, *, semitones, speed_percent=100, cancel, log, progress=None):  # type: ignore[no-untyped-def]
+        del src, dst, semitones, speed_percent, log, progress
         self.started.set()
         while True:
             cancel.check()
