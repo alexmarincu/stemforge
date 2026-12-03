@@ -8,49 +8,61 @@ from dataclasses import dataclass, field
 from stemforge.artifacts import ArtifactStore, RenderArtifact, SeparationArtifact
 from stemforge.domain.display import LabelRef, render_label_key
 from stemforge.domain.models import RenderScope
-from stemforge.engines.pitch import MAX_SEMITONES, MIN_SEMITONES
+from stemforge.engines.pitch import MAX_SEMITONES, MIN_SEMITONES, NEUTRAL_SPEED_PERCENT
 
 
 @dataclass(frozen=True, slots=True)
 class RenderView:
-    """One render artifact with the label, scope, and staleness the UI needs."""
+    """One render artifact with the label, scope, pair, and staleness the UI needs."""
 
     artifact: RenderArtifact
     semitones: int
+    speed_percent: int
+    duration_s: float | None
     scope: RenderScope
     based_on_earlier_separation: bool
     label: LabelRef = field(default_factory=LabelRef)
 
 
 def render_views(artifacts: ArtifactStore, source_id: str) -> tuple[RenderView, ...]:
-    """Resolve render manifests into tab labels, scope, and staleness."""
+    """Resolve render manifests into tab labels, scope, pair, and staleness."""
     found = [item for item in artifacts.iter_renders() if item.source_id == source_id]
-    parsed: list[tuple[RenderArtifact, RenderScope, int]] = []
+    parsed: list[tuple[RenderArtifact, RenderScope, int, int]] = []
     for artifact in found:
         scope = render_scope(artifact)
         semitones = render_semitones(artifact)
         if scope is None or semitones is None:
             continue
-        parsed.append((artifact, scope, semitones))
+        parsed.append((artifact, scope, semitones, artifact.speed_percent))
     parsed.sort(key=lambda item: (item[0].created_at, item[0].render_key))
-    collisions = {(semitones, scope) for _, scope, semitones in parsed}
+    collisions = {(semitones, speed, scope) for _, scope, semitones, speed in parsed}
     separation = artifacts.find_separation(source_id) if parsed else None
     views: list[RenderView] = []
-    for artifact, scope, semitones in parsed:
+    for artifact, scope, semitones, speed in parsed:
         other = RenderScope.STEMS if scope is RenderScope.ORIGINAL else RenderScope.ORIGINAL
-        collision = (semitones, other) in collisions
+        collision = (semitones, speed, other) in collisions
         based_on_earlier = scope is RenderScope.STEMS and based_on_earlier_separation(
             artifact, separation
         )
+        context: dict[str, object] = {"semitones": semitones}
+        if speed != NEUTRAL_SPEED_PERCENT:
+            context["speed"] = speed
         views.append(
             RenderView(
                 artifact=artifact,
                 semitones=semitones,
+                speed_percent=speed,
+                duration_s=artifact.duration_s,
                 scope=scope,
                 based_on_earlier_separation=based_on_earlier,
                 label=LabelRef(
-                    key=render_label_key(scope=scope.value, collision=collision),
-                    context={"semitones": semitones},
+                    key=render_label_key(
+                        scope=scope.value,
+                        collision=collision,
+                        semitones=semitones,
+                        speed_percent=speed,
+                    ),
+                    context=context,
                 ),
             )
         )
@@ -68,10 +80,17 @@ def render_scope(artifact: RenderArtifact) -> RenderScope | None:
 
 
 def render_semitones(artifact: RenderArtifact) -> int | None:
+    """The recorded pitch, or ``None`` when the manifest is not a Render.
+
+    Zero semitones is a valid Render at a non-neutral Speed; only the
+    ``(0, 100)`` pair is the Original and never stored as a Render.
+    """
     value = artifact.manifest.get("semitones")
     if isinstance(value, bool) or not isinstance(value, int):
         return None
-    if not MIN_SEMITONES <= value <= MAX_SEMITONES or value == 0:
+    if not MIN_SEMITONES <= value <= MAX_SEMITONES:
+        return None
+    if value == 0 and artifact.speed_percent == NEUTRAL_SPEED_PERCENT:
         return None
     return value
 

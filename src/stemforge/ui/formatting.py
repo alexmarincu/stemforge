@@ -21,6 +21,12 @@ from stemforge.domain.display import (
     EXPORT_SHIFTED_LABEL_KEY,
     RENDER_LABEL_KEY,
     RENDER_MASTER_LABEL_KEY,
+    RENDER_SHIFT_SPEED_LABEL_KEY,
+    RENDER_SHIFT_SPEED_MASTER_LABEL_KEY,
+    RENDER_SHIFT_SPEED_STEMS_LABEL_KEY,
+    RENDER_SPEED_LABEL_KEY,
+    RENDER_SPEED_MASTER_LABEL_KEY,
+    RENDER_SPEED_STEMS_LABEL_KEY,
     RENDER_STEMS_LABEL_KEY,
     LabelRef,
     role_label_key,
@@ -332,6 +338,11 @@ def format_semitones(semitones: int) -> str:
     return f"+{semitones}" if semitones > 0 else f"\u2212{abs(semitones)}"
 
 
+def format_speed(speed_percent: int) -> str:
+    """Format a Speed the way version tabs and the stepper do."""
+    return f"{speed_percent}%"
+
+
 def role_label(role: str) -> str:
     """The display name for one role, resolved from its stable role key.
 
@@ -372,6 +383,19 @@ def display_label(
         return i18n.t(
             key,
             semitones=format_semitones(_int_value(values.get("semitones"), 0)),
+        )
+    if key in {
+        RENDER_SPEED_LABEL_KEY,
+        RENDER_SHIFT_SPEED_LABEL_KEY,
+        RENDER_SPEED_MASTER_LABEL_KEY,
+        RENDER_SPEED_STEMS_LABEL_KEY,
+        RENDER_SHIFT_SPEED_MASTER_LABEL_KEY,
+        RENDER_SHIFT_SPEED_STEMS_LABEL_KEY,
+    }:
+        return i18n.t(
+            key,
+            semitones=format_semitones(_int_value(values.get("semitones"), 0)),
+            speed=format_speed(_int_value(values.get("speed"), 100)),
         )
     return i18n.t(key, **values)
 

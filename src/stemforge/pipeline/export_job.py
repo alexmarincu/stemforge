@@ -126,12 +126,19 @@ class ExportTarget:
     scope: str
     render_key: str | None
     title: str
+    speed_percent: int = 100
+    duration_s: float | None = None
     label: LabelRef = field(default_factory=LabelRef)
 
     @property
     def base_name(self) -> str:
         """The suggested filename, without an extension."""
-        return suggest_base_name(self.title, role=self.role, semitones=self.semitones)
+        return suggest_base_name(
+            self.title,
+            role=self.role,
+            semitones=self.semitones,
+            speed_percent=self.speed_percent,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -495,6 +502,8 @@ def _render_target(render: RenderArtifact, role: str, title: str) -> ExportTarge
         scope=scope.value,
         render_key=render.render_key,
         title=title,
+        speed_percent=render.speed_percent,
+        duration_s=render.duration_s,
         label=LabelRef(
             key=EXPORT_SHIFTED_LABEL_KEY,
             context={"role": role, "semitones": semitones},

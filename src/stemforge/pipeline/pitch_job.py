@@ -107,11 +107,17 @@ class PitchInput:
 
 @dataclass(frozen=True, slots=True)
 class PitchRenderSet:
-    """What one Render action produced, resolved for the UI and exporters."""
+    """What one Render action produced, resolved for the UI and exporters.
+
+    ``speed_percent`` and ``duration_s`` describe the rendered set; a
+    version-1 artifact carries no recorded duration, so it reads as ``None``.
+    """
 
     artifact: RenderArtifact
     scope: RenderScope
     semitones: int
+    speed_percent: int
+    duration_s: float | None
     gain_db: float
     masters: Mapping[str, Path]
     previews: Mapping[str, Path]
@@ -184,10 +190,12 @@ def run_pitch_job(
         return _render_set(existing, resolved_scope, shift, existing.gain_db)
 
     # One master or one WAV plus preview per Separation output; the cache
-    # reserves the same estimate before staging the set.
+    # reserves the same estimate before staging the set. A slowed render plays
+    # longer than its input, so the estimate uses the rendered duration.
     expected_outputs = 1 if resolved_scope is RenderScope.ORIGINAL else len(inputs) + 1
-    duration_s = media.probe(canonical).duration_s
-    estimate = estimate_render_bytes(duration_s, outputs=expected_outputs)
+    input_duration_s = media.probe(canonical).duration_s
+    rendered_duration_s = input_duration_s * NEUTRAL_SPEED_PERCENT / speed
+    estimate = estimate_render_bytes(rendered_duration_s, outputs=expected_outputs)
     require_free_space(artifacts.root, free_space_requirement(estimate))
     artifacts.enforce_cap(estimate)
 
@@ -281,6 +289,8 @@ def run_pitch_job(
             render_key=render_key,
             scope=resolved_scope,
             semitones=shift,
+            speed_percent=speed,
+            duration_s=rendered_duration_s,
             engine_version=engine_version,
             gain_db=gain_db,
             peaks=peaks,
@@ -311,12 +321,14 @@ def find_pitch_render(
     *,
     source_id: str,
     semitones: int,
+    speed_percent: int = NEUTRAL_SPEED_PERCENT,
     scope: RenderScope | str,
 ) -> PitchRenderSet | None:
-    """Find the newest committed set for a (source, semitone, scope) request.
+    """Find the newest committed set for a (source, pair, scope) request.
 
     Scope is part of the query, so a master render never answers a stems
-    request.
+    request. Speed is too, so a neutral set never answers a slowed request at
+    the same semitones; a version-1 manifest reads as neutral.
     """
     resolved_scope = RenderScope(scope)
     matches = [
@@ -325,6 +337,7 @@ def find_pitch_render(
         if artifact.source_id == source_id
         and artifact.manifest.get("scope") == resolved_scope.value
         and artifact.manifest.get("semitones") == semitones
+        and artifact.speed_percent == speed_percent
     ]
     if not matches:
         return None
@@ -399,6 +412,8 @@ def _manifest(
     render_key: str,
     scope: RenderScope,
     semitones: int,
+    speed_percent: int,
+    duration_s: float,
     engine_version: str,
     gain_db: float,
     peaks: Mapping[str, float],
@@ -412,6 +427,8 @@ def _manifest(
         "render_key": render_key,
         "scope": scope.value,
         "semitones": semitones,
+        "speed_percent": speed_percent,
+        "duration_s": duration_s,
         "engine": ENGINE_NAME,
         "engine_version": engine_version,
         "preset": ENGINE_PRESET,
@@ -449,6 +466,8 @@ def _render_set(
         artifact=artifact,
         scope=scope,
         semitones=semitones,
+        speed_percent=artifact.speed_percent,
+        duration_s=artifact.duration_s,
         gain_db=gain_db,
         masters=masters,
         previews=previews,

@@ -180,8 +180,10 @@ class OutputVersion:
     """One tab's worth of Outputs: Original or one Render set.
 
     Original sorts first and carries no render scope. A Render set keeps its
-    semitones and scope so the page can re-render or label it without a second
-    lookup, and ``stale`` records that its inputs predate the current Stems.
+    pair and scope so the page can re-render, label it, and seek its rendered
+    duration without a second lookup; an older set without a recorded duration
+    falls back to the Track's duration. ``stale`` records that its inputs
+    predate the current Stems.
     """
 
     key: str
@@ -189,6 +191,8 @@ class OutputVersion:
     scope: RenderScope | None
     semitones: int
     outputs: tuple[OutputRowView, ...]
+    speed_percent: int = 100
+    duration_s: float | None = None
     label: LabelRef = field(default_factory=LabelRef)
 
 
@@ -335,18 +339,22 @@ class LicenceFiles:
 
 @dataclass(frozen=True, slots=True)
 class PitchSet:
-    """One immutable Render set as version tabs and A/B see it.
+    """One immutable Render set as the UI and exporters see it.
 
-    ``label`` carries the tab text (``+3``, or ``+3 master`` / ``+3 stems`` when
-    both scopes exist at one semitone); the UI renders it at display time.
-    ``based_on_earlier_separation`` records that the set's recorded input hashes
-    no longer match the current Stems; such a set stays listed and selectable.
+    ``label`` carries the tab text (``+3``, ``90%``, ``+3 · 90%``, or a
+    master/stems qualifier when both scopes exist at one pair); the UI renders
+    it at display time. ``duration_s`` is the rendered length, or ``None`` for
+    a version-1 set that recorded none. ``based_on_earlier_separation`` records
+    that the set's recorded input hashes no longer match the current Stems;
+    such a set stays listed and selectable.
     """
 
     render_key: str
     semitones: int
     scope: RenderScope
     created_at: datetime
+    speed_percent: int = 100
+    duration_s: float | None = None
     based_on_earlier_separation: bool = False
     label: LabelRef = field(default_factory=LabelRef)
 
