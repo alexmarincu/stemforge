@@ -16,8 +16,8 @@ from typing import Protocol
 
 from stemforge.artifacts import RemoveReport
 from stemforge.domain.display import LabelRef
+from stemforge.domain.models import NEUTRAL_SPEED_PERCENT, RenderScope, Track
 from stemforge.domain.models import ExportBatchItemState as ExportBatchItemState
-from stemforge.domain.models import RenderScope, Track
 from stemforge.domain.progress import CodedText
 from stemforge.engines.media import ExportFormat
 
@@ -191,7 +191,7 @@ class OutputVersion:
     scope: RenderScope | None
     semitones: int
     outputs: tuple[OutputRowView, ...]
-    speed_percent: int = 100
+    speed_percent: int = NEUTRAL_SPEED_PERCENT
     duration_s: float | None = None
     label: LabelRef = field(default_factory=LabelRef)
 
@@ -225,7 +225,7 @@ class TrackOutputView:
             (
                 version
                 for version in reversed(self.versions)
-                if version.scope is not None and version.speed_percent == 100
+                if version.scope is not None and version.speed_percent == NEUTRAL_SPEED_PERCENT
             ),
             None,
         )
@@ -273,6 +273,7 @@ class ExportBatchItem:
     error_detail: str | None = None
     error_context: Mapping[str, object] = field(default_factory=lambda: MappingProxyType({}))
     duration_s: float | None = None
+    speed_percent: int = NEUTRAL_SPEED_PERCENT
     label: LabelRef = field(default_factory=LabelRef)
 
 
@@ -370,7 +371,7 @@ class PitchSet:
     semitones: int
     scope: RenderScope
     created_at: datetime
-    speed_percent: int = 100
+    speed_percent: int = NEUTRAL_SPEED_PERCENT
     duration_s: float | None = None
     based_on_earlier_separation: bool = False
     label: LabelRef = field(default_factory=LabelRef)

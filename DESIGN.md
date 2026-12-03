@@ -235,6 +235,11 @@ active, stale, and stale-active. Stale means the Render was built from an earlie
 border turns dashed and the text `warn`. When a stale tab is also active, the accent owns the border
 colour and text, and the dashed outline plus the appended label still carry the warning.
 
+**Speed presets.** The Pitch card's seven preset percentages are 20 px fineprint
+chips rather than the 32 px compact box: the row must sit under the Speed slider
+without overwhelming the card. They keep the fineprint 10 px size but use
+`--mono`, because every preset is a number.
+
 **Classes.** `sf-chip`, `sf-chip-label`, `is-done`; `sf-version-tab`, `sf-tabs`, `sf-model-choice`,
 `sf-model-choices`, `is-active`, `is-stale`; `sf-stem-badge`, `sf-level-badge`.
 

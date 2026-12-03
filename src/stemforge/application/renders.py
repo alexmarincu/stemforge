@@ -7,8 +7,13 @@ from dataclasses import dataclass, field
 
 from stemforge.artifacts import ArtifactStore, RenderArtifact, SeparationArtifact
 from stemforge.domain.display import LabelRef, render_label_key
-from stemforge.domain.models import RenderScope
-from stemforge.engines.pitch import MAX_SEMITONES, MIN_SEMITONES, NEUTRAL_SPEED_PERCENT
+from stemforge.domain.models import (
+    MAX_SPEED_PERCENT,
+    MIN_SPEED_PERCENT,
+    NEUTRAL_SPEED_PERCENT,
+    RenderScope,
+)
+from stemforge.engines.pitch import MAX_SEMITONES, MIN_SEMITONES
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,9 +36,10 @@ def render_views(artifacts: ArtifactStore, source_id: str) -> tuple[RenderView, 
     for artifact in found:
         scope = render_scope(artifact)
         semitones = render_semitones(artifact)
-        if scope is None or semitones is None:
+        speed = render_speed(artifact)
+        if scope is None or semitones is None or speed is None:
             continue
-        parsed.append((artifact, scope, semitones, artifact.speed_percent))
+        parsed.append((artifact, scope, semitones, speed))
     parsed.sort(key=lambda item: (item[0].created_at, item[0].render_key))
     collisions = {(semitones, speed, scope) for _, scope, semitones, speed in parsed}
     separation = artifacts.find_separation(source_id) if parsed else None
@@ -91,6 +97,14 @@ def render_semitones(artifact: RenderArtifact) -> int | None:
     if not MIN_SEMITONES <= value <= MAX_SEMITONES:
         return None
     if value == 0 and artifact.speed_percent == NEUTRAL_SPEED_PERCENT:
+        return None
+    return value
+
+
+def render_speed(artifact: RenderArtifact) -> int | None:
+    """The recorded Speed, or ``None`` when the manifest's value is unusable."""
+    value = artifact.speed_percent
+    if not MIN_SPEED_PERCENT <= value <= MAX_SPEED_PERCENT:
         return None
     return value
 

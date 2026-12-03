@@ -214,7 +214,7 @@ class Harness:
             staging,
             key,
             {
-                "schema_version": 1,
+                "schema_version": 2,
                 "kind": "render",
                 "source_id": source_id,
                 "render_key": key,
@@ -1181,6 +1181,8 @@ async def test_the_batch_sheet_chooses_a_folder_and_exports_every_output(
         ]
         await user.should_see(marker="export-batch-bar", retries=20)
         assert _only(user, "export-batch-headline").text == (f"Exported 5 files to {destination}")
+        # A 100% set keeps the pre-Speed label: no rendered duration is appended.
+        assert _only(user, "export-batch-item-label-stem:vocals").text == "Vocals"
         assert harness.settings.preferred_export_dir == destination
 
 

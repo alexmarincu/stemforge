@@ -106,7 +106,7 @@ class Harness:
         payload = b"render preview bytes"
         (staging / "original_preview.mp3").write_bytes(payload)
         manifest = {
-            "schema_version": 1,
+            "schema_version": 2,
             "kind": "render",
             "render_key": key,
             "source_id": source_id,
@@ -142,7 +142,7 @@ class Harness:
             key += f"-s{speed_percent}"
         staging = self.artifacts.stage("preview-ui-stems-render")
         manifest = {
-            "schema_version": 1,
+            "schema_version": 2,
             "kind": "render",
             "render_key": key,
             "source_id": source_id,
@@ -501,8 +501,9 @@ async def test_ab_swaps_original_and_newest_preview_in_one_player(harness: Harne
     async for user, workspace_page in _open_page(harness):
         (track_id,) = await _import(harness, user, workspace_page, "Shifted.wav")
 
-        # Without a render, B is disabled.
+        # Without a render, B is disabled and names the set it would compare.
         assert _enabled(user, "ab-preview") is False
+        assert _only(user, "ab-preview").text == "100% Render"
         assert _enabled(user, "ab-original") is True
 
         source_id = harness.service.snapshot().tracks[0].source_id
@@ -593,6 +594,7 @@ async def test_ab_is_disabled_with_a_visible_reason_when_no_render_is_at_100_spe
         await user.should_see(marker="ab-reason")
 
         assert _enabled(user, "ab-preview") is False
+        assert _only(user, "ab-preview").text == "100% Render"
         reason = _only(user, "ab-reason")
         assert reason.text == "A/B needs a Render set at 100% Speed."
         assert _only(user, "ab-preview").props["aria-describedby"] == reason.props["id"]
@@ -606,7 +608,7 @@ async def test_ab_without_any_render_has_no_speed_reason(harness: Harness) -> No
         await user.should_not_see(marker="ab-reason")
 
 
-async def test_degraded_playback_does_not_show_a_speed_reason(tmp_path: Path) -> None:
+async def test_degraded_playback_still_shows_the_speed_reason(tmp_path: Path) -> None:
     report = preflight.PreflightReport(
         checks=(
             preflight.CheckResult(
@@ -635,8 +637,11 @@ async def test_degraded_playback_does_not_show_a_speed_reason(tmp_path: Path) ->
             user.find(marker=f"track-row-{track_id}").click()
 
             await user.should_see(marker="playback-banner")
+            await user.should_see(marker="ab-reason")
             assert _enabled(user, "ab-preview") is False
-            await user.should_not_see(marker="ab-reason")
+            reason = _only(user, "ab-reason")
+            assert reason.text == "A/B needs a Render set at 100% Speed."
+            assert _only(user, "ab-preview").props["aria-describedby"] == reason.props["id"]
     finally:
         harness.runner.stop(timeout=10)
 

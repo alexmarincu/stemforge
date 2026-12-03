@@ -41,7 +41,14 @@ from stemforge.application import (
     WorkspaceService,
 )
 from stemforge.domain.display import LabelRef, role_label_key
-from stemforge.domain.models import JobKind, OriginKind, RenderScope, Track
+from stemforge.domain.models import (
+    NEUTRAL_SPEED_PERCENT,
+    JobKind,
+    OriginKind,
+    RenderScope,
+    Track,
+    duration_or,
+)
 from stemforge.domain.roles import ALL_STEM_ROLES, INSTRUMENTAL_ROLE
 from stemforge.errors import StemForgeError
 from stemforge.integration.dialogs import (
@@ -322,7 +329,8 @@ SHELL_CSS: Final = (
 .sf-speed-slider { margin: 0 0 2px; }
 .sf-speed-presets { display: flex; flex-wrap: wrap; gap: 4px; }
 .q-btn.sf-speed-preset { height: 20px; min-height: 20px; padding: 0 6px;
-  font-size: 10px; line-height: 1; color: var(--dim); }
+  font-size: 10px; line-height: 1; color: var(--dim);
+  font-family: var(--mono); }
 .q-btn.sf-speed-preset.is-active { background: var(--accent-soft);
   border: 1px solid var(--accent-line); color: var(--accent); }
 .sf-versions { display: flex; flex-direction: column; gap: 5px; margin-top: 12px; }
@@ -467,7 +475,7 @@ class PitchJobSpec:
     track_id: str
     semitones: int
     scope: RenderScope
-    speed_percent: int = 100
+    speed_percent: int = NEUTRAL_SPEED_PERCENT
 
 
 @dataclass(frozen=True, slots=True)
@@ -1068,7 +1076,7 @@ class WorkspacePage:
         pair: list[str] = []
         if version.semitones != 0:
             pair.append(formatting.format_semitones(version.semitones))
-        if version.speed_percent != 100:
+        if version.speed_percent != NEUTRAL_SPEED_PERCENT:
             pair.append(formatting.format_speed(version.speed_percent))
         if row.key == "master":
             return tuple(pair)
@@ -1092,19 +1100,14 @@ class WorkspacePage:
         rows = view.active.outputs
         current = self._current_row(track, rows)
         playing = self._loaded_track_id == track.track_id and self._is_playing
-        duration = (
-            view.active.duration_s if view.active.duration_s is not None else track.duration_s
-        )
-        duration = duration or 0.0
+        duration = duration_or(view.active.duration_s, track.duration_s) or 0.0
         position = self._position_s if self._loaded_track_id == track.track_id else 0.0
         slider_max = duration if duration > 0 else 0.1
         self._seek_max = slider_max
         latest = view.latest
         ab_version = view.ab_version
         ab_reason = (
-            i18n.t("page.ab_needs_100_speed")
-            if latest is not None and ab_version is None and self._playback_allowed()
-            else None
+            i18n.t("page.ab_needs_100_speed") if latest is not None and ab_version is None else None
         )
         active_key = view.active.key
         version_label = formatting.label_text(view.active.label)
@@ -1193,8 +1196,8 @@ class WorkspacePage:
                         ui.button(
                             formatting.label_text(ab_version.label)
                             if ab_version is not None
-                            else i18n.t("page.ab_latest_fallback"),
-                            on_click=lambda _=None: self._select_ab(track, "latest"),
+                            else i18n.t("page.ab_render_fallback"),
+                            on_click=lambda _=None: self._select_ab(track, "render"),
                             color=None,
                         )
                         .props("flat dense no-caps")
@@ -1383,9 +1386,7 @@ class WorkspacePage:
                             )
                 if unavailable:
                     self._repair_action(track, row, version)
-            row_duration = (
-                version.duration_s if version.duration_s is not None else track.duration_s
-            )
+            row_duration = duration_or(version.duration_s, track.duration_s)
             (
                 ui.label(formatting.format_duration(row_duration))
                 .classes("sf-output-duration")
@@ -1511,8 +1512,8 @@ class WorkspacePage:
                 return match
         return next((row for row in rows if row.preview is not None), None)
 
-    def _select_ab(self, track: Track, side: str) -> None:
-        if side == "original":
+    def _select_ab(self, track: Track, choice: str) -> None:
+        if choice == "original":
             self._select_version(track.track_id, "original")
             return
         view = self._effective_view(track)
@@ -2002,7 +2003,7 @@ class WorkspacePage:
         track_id: str,
         semitones: int,
         scope: RenderScope,
-        speed_percent: int = 100,
+        speed_percent: int = NEUTRAL_SPEED_PERCENT,
     ) -> None:
         """Record which Track and request a Render Job belongs to."""
         self._pitch_jobs[job_id] = PitchJobSpec(

@@ -18,7 +18,12 @@ from stemforge.domain.display import (
     LabelRef,
     role_label_key,
 )
-from stemforge.domain.models import RenderScope, Track
+from stemforge.domain.models import (
+    NEUTRAL_SPEED_PERCENT,
+    RenderScope,
+    Track,
+    duration_or,
+)
 from stemforge.domain.roles import PRIMARY_OUTPUT_ROLES, presentation_roles
 from stemforge.pipeline.export_job import export_targets
 
@@ -106,7 +111,7 @@ def _original_version(
         scope=None,
         semitones=0,
         outputs=tuple(rows),
-        speed_percent=100,
+        speed_percent=NEUTRAL_SPEED_PERCENT,
         duration_s=track.duration_s,
         label=LabelRef(key=ORIGINAL_LABEL_KEY),
     )
@@ -166,7 +171,7 @@ def _render_version(
         semitones=view.semitones,
         outputs=rows,
         speed_percent=view.speed_percent,
-        duration_s=view.duration_s if view.duration_s is not None else track.duration_s,
+        duration_s=duration_or(view.duration_s, track.duration_s),
         label=view.label,
     )
 

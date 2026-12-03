@@ -86,7 +86,7 @@ class Harness:
         payload = b"render preview bytes"
         (staging / "original_preview.mp3").write_bytes(payload)
         manifest: Mapping[str, object] = {
-            "schema_version": 1,
+            "schema_version": 2,
             "kind": "render",
             "render_key": key,
             "source_id": source_id,
