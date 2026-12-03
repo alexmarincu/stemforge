@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from scripts import release_assets
 
 import stemforge
 
@@ -342,7 +343,7 @@ def test_bundle_budget_is_enforced(tmp_path: Path) -> None:
     root, lock = _make_bundle(tmp_path)
     size = VERIFY.tree_size(root)
 
-    budgets = {**VERIFY.BUDGET_BYTES, "bundle": size}
+    budgets = {**VERIFY.BUDGET_FAILURE_BYTES, "bundle": size}
     assert _verify(root, lock, budgets=budgets).ok
 
     budgets["bundle"] = size - 1
@@ -377,7 +378,7 @@ def test_archive_budgets_are_enforced_per_archive_kind(tmp_path: Path) -> None:
     appimage = tmp_path / f"{root.name}.AppImage"
     _write(appimage, b"appimage")
 
-    passing = {**VERIFY.BUDGET_BYTES, "tar.gz": tarball.stat().st_size}
+    passing = {**VERIFY.BUDGET_FAILURE_BYTES, "tar.gz": tarball.stat().st_size}
     result = _verify(root, lock, archives=[tarball, zstd, appimage], budgets=passing)
     assert result.ok, [finding.detail for finding in result.findings if finding.status == "fail"]
 
@@ -385,6 +386,47 @@ def test_archive_budgets_are_enforced_per_archive_kind(tmp_path: Path) -> None:
     result = _verify(root, lock, archives=[tarball], budgets=failing)
     assert not result.ok
     assert _checks(result)["budget.tar.gz"] == "fail"
+
+
+def test_archive_above_target_but_below_failure_line_passes_with_a_note(
+    tmp_path: Path,
+) -> None:
+    root, lock = _make_bundle(tmp_path)
+    zstd = tmp_path / f"{root.name}.tar.zst"
+    with zstd.open("wb") as handle:
+        handle.truncate(VERIFY.BUDGET_TARGET_BYTES["tar.zst"] + 1)
+
+    result = _verify(root, lock, archives=[zstd])
+
+    assert result.ok
+    detail = next(
+        finding.detail for finding in result.findings if finding.check == "budget.tar.zst"
+    )
+    assert "above the" in detail
+    assert "target" in detail
+
+
+def test_archive_above_the_failure_line_fails(tmp_path: Path) -> None:
+    root, lock = _make_bundle(tmp_path)
+    zstd = tmp_path / f"{root.name}.tar.zst"
+    with zstd.open("wb") as handle:
+        handle.truncate(VERIFY.BUDGET_FAILURE_BYTES["tar.zst"] + 1)
+
+    result = _verify(root, lock, archives=[zstd])
+
+    assert not result.ok
+    assert _checks(result)["budget.tar.zst"] == "fail"
+
+
+def test_archive_budget_lines_match_the_publish_verifier() -> None:
+    for kind, suffix in (
+        ("tar.gz", "linux-x86_64.tar.gz"),
+        ("tar.zst", "linux-x86_64.tar.zst"),
+        ("appimage", "linux-x86_64.AppImage"),
+    ):
+        assert VERIFY.BUDGET_TARGET_BYTES[kind] == release_assets.BUDGET_TARGET_BYTES[suffix]
+        assert VERIFY.BUDGET_FAILURE_BYTES[kind] == release_assets.BUDGET_FAILURE_BYTES[suffix]
+    assert VERIFY.BUDGET_TARGET_BYTES["bundle"] == VERIFY.BUDGET_FAILURE_BYTES["bundle"]
 
 
 def test_tar_content_is_checked_for_weights_and_the_licence_tree(tmp_path: Path) -> None:

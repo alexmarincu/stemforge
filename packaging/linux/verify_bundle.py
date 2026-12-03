@@ -3,8 +3,8 @@
 
 The release gate checks the onedir layout, the licence tree, the torch trim, the
 absence of model weights, every vendor file against ``packaging/vendor.lock.json``,
-the host C++ ABI floor, and the size budgets for the tree and the three release
-archives. It is stdlib-only apart from ``objdump`` (binutils) for the ABI scan,
+the host C++ ABI floor, and the size targets and failure lines for the tree and
+the three release archives. It is stdlib-only apart from ``objdump`` (binutils) for the ABI scan,
 so it can run in the PyInstaller build container before any release tooling is
 installed.
 
@@ -42,15 +42,21 @@ TARGET: Final = "linux-x86_64"
 GIGABYTE: Final = 1_000_000_000
 MEGABYTE: Final = 1_000_000
 
-# The release fails above these sizes. The hard release limits are the outer
-# guard; this verifier enforces the tighter target so a bundle cannot creep past
-# it unnoticed. The thin AppImage compresses to ~350.5 MB; 355 MB leaves rebuild
-# headroom, while the 450 MB release failure line remains the outer guard.
-BUDGET_BYTES: Final[dict[str, int]] = {
+# The publish verifier reports a size above its target as a pass and fails only
+# above the failure line. This gate uses the same two lines so compression
+# noise between toolchains cannot fail a build the release would accept. The
+# onedir is deterministic, so its target is also its failure line.
+BUDGET_TARGET_BYTES: Final[dict[str, int]] = {
     "bundle": 1_150_000_000,
     "tar.gz": 450 * MEGABYTE,
     "tar.zst": 320 * MEGABYTE,
     "appimage": 355 * MEGABYTE,
+}
+BUDGET_FAILURE_BYTES: Final[dict[str, int]] = {
+    "bundle": 1_150_000_000,
+    "tar.gz": 600 * MEGABYTE,
+    "tar.zst": 420 * MEGABYTE,
+    "appimage": 450 * MEGABYTE,
 }
 
 DEFAULT_LOCK: Final = Path(__file__).resolve().parents[2] / "packaging" / "vendor.lock.json"
@@ -145,6 +151,7 @@ class Verification:
     bundle: Path
     sizes: dict[str, int]
     findings: tuple[Finding, ...]
+    targets: dict[str, int]
     budgets: dict[str, int]
 
     @property
@@ -156,6 +163,7 @@ class Verification:
             "ok": self.ok,
             "bundle": str(self.bundle),
             "sizes": self.sizes,
+            "targets": self.targets,
             "budgets": self.budgets,
             "findings": [
                 {"check": finding.check, "status": finding.status, "detail": finding.detail}
@@ -191,13 +199,19 @@ def verify_bundle(
     lock_path: Path | None = None,
     archives: Sequence[Path] = (),
     budgets: Mapping[str, int] | None = None,
+    targets: Mapping[str, int] | None = None,
     allow_missing_licences: bool = False,
     skip_host_abi: bool = False,
     target: str = TARGET,
 ) -> Verification:
-    """Run every bundle and archive check and return the collected findings."""
+    """Run every bundle and archive check and return the collected findings.
+
+    ``budgets`` overrides the failure lines; ``targets`` overrides the sizes
+    above which a pass is reported with a note.
+    """
     root = Path(bundle)
-    limits = dict(BUDGET_BYTES if budgets is None else budgets)
+    failures = dict(BUDGET_FAILURE_BYTES if budgets is None else budgets)
+    goals = dict(BUDGET_TARGET_BYTES if targets is None else targets)
     lock = DEFAULT_LOCK if lock_path is None else Path(lock_path)
 
     findings: list[Finding] = []
@@ -219,7 +233,7 @@ def verify_bundle(
     findings.append(_check_vendor(root, lock, target))
 
     sizes = {"bundle": tree_size(root)}
-    findings.append(_budget("bundle", sizes["bundle"], limits["bundle"]))
+    findings.append(_budget("bundle", sizes["bundle"], goals["bundle"], failures["bundle"]))
 
     for archive in archives:
         path = Path(archive)
@@ -233,7 +247,7 @@ def verify_bundle(
             findings.append(Finding(f"archive.{kind}", "fail", f"{path}: {error}"))
             continue
         sizes[str(path)] = size
-        findings.append(_budget(kind, size, limits[kind]))
+        findings.append(_budget(kind, size, goals[kind], failures[kind]))
         if kind == "tar.gz":
             findings.extend(_check_tar_contents(path, kind, allow_missing_licences))
         else:
@@ -245,7 +259,13 @@ def verify_bundle(
                 )
             )
 
-    return Verification(bundle=root, sizes=sizes, findings=tuple(findings), budgets=limits)
+    return Verification(
+        bundle=root,
+        sizes=sizes,
+        findings=tuple(findings),
+        targets=goals,
+        budgets=failures,
+    )
 
 
 def _check_layout(root: Path) -> Finding:
@@ -574,11 +594,21 @@ def _check_tar_contents(
     return [Finding(f"archive.{kind}.contents", "pass", detail)]
 
 
-def _budget(kind: str, size: int, limit: int) -> Finding:
-    label = f"{size:,} B of {limit:,} B"
-    if size > limit:
-        return Finding(f"budget.{kind}", "fail", label)
-    return Finding(f"budget.{kind}", "pass", label)
+def _budget(kind: str, size: int, target: int, failure: int) -> Finding:
+    if size > failure:
+        return Finding(
+            f"budget.{kind}",
+            "fail",
+            f"{size:,} B above the {failure:,} B failure line",
+        )
+    if size > target:
+        return Finding(
+            f"budget.{kind}",
+            "pass",
+            f"{size:,} B is above the {target:,} B target but within the "
+            f"{failure:,} B failure line",
+        )
+    return Finding(f"budget.{kind}", "pass", f"{size:,} B of {target:,} B target")
 
 
 def _sha256(path: Path) -> str:
@@ -598,8 +628,15 @@ def _report(result: Verification, *, as_json: bool) -> None:
         print(f"{finding.status.upper():<5} {finding.check:<28} {finding.detail}")
     print()
     for kind, size in result.sizes.items():
-        limit = result.budgets.get(kind)
-        print(f"{kind:<60} {size:>13,} B" + (f"  budget {limit:,} B" if limit else ""))
+        target = result.targets.get(kind)
+        failure = result.budgets.get(kind)
+        if target and failure and target != failure:
+            label = f"  target {target:,} B (fail {failure:,} B)"
+        elif failure:
+            label = f"  budget {failure:,} B"
+        else:
+            label = ""
+        print(f"{kind:<60} {size:>13,} B{label}")
     print(f"\n{'PASS' if result.ok else 'FAIL'}: {result.bundle}")
 
 
