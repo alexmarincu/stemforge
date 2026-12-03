@@ -316,8 +316,8 @@ def test_webview2_bootstrapper_pin_is_the_verified_microsoft_download() -> None:
     assert lock["schema"] == 1
     assert lock["url"] == "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
     assert lock["filename"] == "MicrosoftEdgeWebview2Setup.exe"
-    assert lock["size"] == 1_841_888
-    assert lock["sha256"] == ("32b9a5803be0d338b20f3faf9bd0932bead82320158c03d3807eddca081494b4")
+    assert lock["size"] == 1_846_536
+    assert lock["sha256"] == ("10fd2720374297d03886c70bb3ef26dcdf985d55b30ef885da05233037fa0375")
 
 
 def test_windows_readme_names_the_data_path_smartscreen_and_webview2() -> None:
