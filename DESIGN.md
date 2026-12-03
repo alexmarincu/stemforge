@@ -326,8 +326,9 @@ padding; its label is 9.5 px uppercase dim. `sf-ab .q-btn.is-active` adds `accen
 and an inset `accent-line` ring.
 
 **States.** Play toggles between play and pause. The slider is disabled when there is no preview or
-the host is degraded. A/B has one active side: Original or the latest Render. When the active
-version is not the latest Render, neither side is lit rather than mislabelling it. One hidden
+the host is degraded. A/B has one active side: Original or the newest Render at 100% Speed. When the
+active version is not that set, neither side is lit rather than mislabelling it. A visible fineprint
+reason explains a disabled B when a Render exists but none is at 100% Speed. One hidden
 `<audio>` element, `.sf-player`, serves the whole page with `preload=none`; changing versions resets
 its source and position.
 

@@ -88,6 +88,9 @@ POLL_INTERVAL_S: Final = 0.4
 # readable without sending a server round trip for every timeupdate.
 PLAYBACK_CLOCK_THROTTLE_S: Final = 1.0
 RECENT_VISIBLE: Final = 3
+# The visible A/B reason is referenced by the disabled B button's
+# aria-describedby so the explanation survives every transport rebuild.
+AB_REASON_ID: Final = "ab-reason"
 
 SHELL_CSS: Final = (
     theme.TOKENS_CSS
@@ -1097,6 +1100,12 @@ class WorkspacePage:
         slider_max = duration if duration > 0 else 0.1
         self._seek_max = slider_max
         latest = view.latest
+        ab_version = view.ab_version
+        ab_reason = (
+            i18n.t("page.ab_needs_100_speed")
+            if latest is not None and ab_version is None and self._playback_allowed()
+            else None
+        )
         active_key = view.active.key
         version_label = formatting.label_text(view.active.label)
         unavailable = self._preview_unavailable(
@@ -1159,6 +1168,13 @@ class WorkspacePage:
                     .mark("seek")
                 )
                 self._seek_slider.set_enabled(self._playback_allowed() and current is not None)
+                if ab_reason is not None:
+                    (
+                        ui.label(ab_reason)
+                        .classes("sf-fineprint")
+                        .props(f"id={AB_REASON_ID}")
+                        .mark("ab-reason")
+                    )
             with ui.element("div").classes("sf-transport-right"):
                 with ui.element("div").classes("sf-ab"):
                     ui.label(i18n.t("page.ab_label")).classes("sf-ab-label").mark("ab-label")
@@ -1173,28 +1189,31 @@ class WorkspacePage:
                         .mark("ab-original")
                         .set_enabled(self._playback_allowed())
                     )
-                    (
+                    ab = (
                         ui.button(
-                            formatting.label_text(latest.label)
-                            if latest is not None
+                            formatting.label_text(ab_version.label)
+                            if ab_version is not None
                             else i18n.t("page.ab_latest_fallback"),
                             on_click=lambda _=None: self._select_ab(track, "latest"),
                             color=None,
                         )
                         .props("flat dense no-caps")
-                        # B names the latest set, so a non-latest render leaves
-                        # neither side lit rather than mislabelling the active set.
+                        # B names one stable set, the newest Render at 100% Speed;
+                        # any other active Render leaves neither side lit rather
+                        # than mislabelling the active set.
                         .classes(
                             "sf-control"
                             + (
                                 " is-active"
-                                if latest is not None and active_key == latest.key
+                                if ab_version is not None and active_key == ab_version.key
                                 else ""
                             )
                         )
                         .mark("ab-preview", "ab-latest")
-                        .set_enabled(latest is not None and self._playback_allowed())
                     )
+                    if ab_reason is not None:
+                        ab.props(f"aria-describedby={AB_REASON_ID}")
+                    ab.set_enabled(ab_version is not None and self._playback_allowed())
                 export_key = current.export_key if current is not None else None
                 export = (
                     ui.button(
@@ -1497,9 +1516,10 @@ class WorkspacePage:
             self._select_version(track.track_id, "original")
             return
         view = self._effective_view(track)
+        ab_version = view.ab_version
         self._select_version(
             track.track_id,
-            view.latest.key if view.latest is not None else "original",
+            ab_version.key if ab_version is not None else "original",
         )
 
     def _select_version(self, track_id: str, key: str) -> None:

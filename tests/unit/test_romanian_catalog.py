@@ -227,6 +227,14 @@ def test_the_render_pair_templates_compose_in_romanian() -> None:
     )
 
 
+def test_the_ab_reason_renders_in_romanian() -> None:
+    translator = _roman_translator()
+
+    assert translator.t("page.ab_needs_100_speed") == (
+        "A/B necesită un set de randare la viteză 100%."
+    )
+
+
 def test_every_job_and_display_code_resolves_in_romanian() -> None:
     translator = _roman_translator()
     codes = (

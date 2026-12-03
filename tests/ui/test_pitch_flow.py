@@ -669,7 +669,7 @@ async def test_ab_flips_original_and_the_selected_set_without_a_second_player(
         assert stems_target is not None
         player = _only(user, "player")
 
-        # A/B is Original | the latest render, regardless of the active tab.
+        # A/B is Original | the newest 100% Speed set, regardless of the active tab.
         assert _only(user, "ab-preview").text == "+3 stems"
         user.find(marker=f"output-tab-{stems}").click()
         assert _only(user, "ab-preview").text == "+3 stems"
