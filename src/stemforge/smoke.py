@@ -12,8 +12,8 @@ boots the NiceGUI server headlessly and polls ``/`` for HTTP 200.
 ``--smoke-separation`` runs a one-second synthetic source through the real
 Separation worker using the installed weights; it never downloads, and it is not
 part of ``--smoke-test``. ``--smoke-pipeline`` decodes a synthetic source with
-FFmpeg, shifts it one semitone with Rubber Band, and exports it with FFmpeg; it
-needs no weights and no network.
+FFmpeg, renders it +3 semitones at 90% Speed with Rubber Band, and exports it with
+FFmpeg; it needs no weights and no network.
 """
 
 from __future__ import annotations
@@ -50,7 +50,8 @@ SMOKE_SEPARATION_TIMEOUT_SECONDS: Final = 120.0
 SMOKE_SEPARATION_RSS_BYTES: Final = 2 * 1024 * 1024 * 1024
 SMOKE_SEPARATION_SECONDS: Final = 1.0
 SMOKE_PIPELINE_SECONDS: Final = 1.0
-SMOKE_PIPELINE_SEMITONES: Final = 1
+SMOKE_PIPELINE_SEMITONES: Final = 3
+SMOKE_PIPELINE_SPEED_PERCENT: Final = 90
 SMOKE_TONE_HZ: Final = 440.0
 SMOKE_PIPELINE_TOLERANCE_SEMITONES: Final = 0.15
 REQUIRE_VENDOR_ENV_VAR: Final = "STEMFORGE_REQUIRE_VENDOR"
@@ -495,7 +496,7 @@ def smoke_separation(*, report: Path | None = None, model: str = MODEL_NAME) -> 
 
 
 def smoke_pipeline(*, report: Path | None = None) -> int:
-    """``--smoke-pipeline``: a real decode, pitch shift, and export, no weights.
+    """``--smoke-pipeline``: a real decode, Pitch and Speed Render, and export, no weights.
 
     The synthetic source proves the frozen FFmpeg and Rubber Band binaries work
     together end to end. A failed stage still prints one JSON report naming that
@@ -711,6 +712,7 @@ def _run_smoke_pipeline() -> Report:
     log = logging.getLogger("stemforge.smoke")
     cancel = CancelToken()
     started = time.monotonic()
+    expected_duration_s = SMOKE_PIPELINE_SECONDS * 100 / SMOKE_PIPELINE_SPEED_PERCENT
     media = FfmpegTool()
     fmt = ExportFormat.FLAC24
     report: Report = {
@@ -722,6 +724,7 @@ def _run_smoke_pipeline() -> Report:
         "platform": sys.platform,
         "frozen": resources.is_frozen(),
         "semitones": SMOKE_PIPELINE_SEMITONES,
+        "speed_percent": SMOKE_PIPELINE_SPEED_PERCENT,
         "format": fmt.value,
         "checks": checks,
     }
@@ -750,6 +753,7 @@ def _run_smoke_pipeline() -> Report:
                 canonical,
                 shifted,
                 semitones=SMOKE_PIPELINE_SEMITONES,
+                speed_percent=SMOKE_PIPELINE_SPEED_PERCENT,
                 cancel=cancel,
                 log=log,
             )
@@ -757,18 +761,28 @@ def _run_smoke_pipeline() -> Report:
             _check(checks, "pipeline.pitch", "failed", _failure_detail(exc))
             return _finish_pipeline(report, started)
 
+        facts = _wav_facts(shifted)
+        shifted_duration_s = facts[3] if facts is not None else None
+        if shifted_duration_s is not None:
+            report["rendered_duration_s"] = round(shifted_duration_s, 3)
         source_hz = _wav_frequency_hz(canonical)
         shifted_hz = _wav_frequency_hz(shifted)
         if source_hz is None or shifted_hz is None or source_hz <= 0.0 or shifted_hz <= 0.0:
             _check(checks, "pipeline.pitch", "failed", "the shifted WAV has no measurable tone")
+        elif shifted_duration_s is None:
+            _check(checks, "pipeline.pitch", "failed", "the shifted WAV is unreadable")
         else:
             measured = 12.0 * math.log2(shifted_hz / source_hz)
             deviation = abs(measured - float(SMOKE_PIPELINE_SEMITONES))
+            duration_ok = abs(shifted_duration_s - expected_duration_s) <= 0.050
             _check(
                 checks,
                 "pipeline.pitch",
-                "ok" if deviation <= SMOKE_PIPELINE_TOLERANCE_SEMITONES else "failed",
-                f"{source_hz:.1f} Hz -> {shifted_hz:.1f} Hz ({measured:+.3f} st) "
+                "ok"
+                if deviation <= SMOKE_PIPELINE_TOLERANCE_SEMITONES and duration_ok
+                else "failed",
+                f"{source_hz:.1f} Hz -> {shifted_hz:.1f} Hz ({measured:+.3f} st), "
+                f"{shifted_duration_s:.3f} s (expected {expected_duration_s:.3f} s) "
                 f"via {pitch.version}",
             )
 
@@ -789,14 +803,17 @@ def _run_smoke_pipeline() -> Report:
             return _finish_pipeline(report, started)
 
         problems: list[str] = []
+        report["exported_duration_s"] = round(info.duration_s, 3)
         if info.codec != "flac":
             problems.append(f"codec={info.codec}")
         if info.sample_rate != 44_100:
             problems.append(f"{info.sample_rate} Hz")
         if info.channels != 2:
             problems.append(f"{info.channels} ch")
-        if abs(info.duration_s - SMOKE_PIPELINE_SECONDS) > 0.050:
-            problems.append(f"duration {info.duration_s:.3f} s")
+        if abs(info.duration_s - expected_duration_s) > 0.050:
+            problems.append(
+                f"duration {info.duration_s:.3f} s (expected {expected_duration_s:.3f} s)"
+            )
         _check(
             checks,
             "pipeline.export",

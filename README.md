@@ -5,9 +5,9 @@
 <h1 align="center">StemForge</h1>
 
 <p align="center">
-  <b>Local stem separation, pitch shifting, and export.</b><br>
+  <b>Local stem separation, Pitch and Speed, and export.</b><br>
   Take a song apart on your own machine: four or six stems, an Instrumental, and
-  pitch-shifted versions, with no account and no upload.
+  Render sets at any Pitch and Speed, with no account and no upload.
 </p>
 
 <p align="center">
@@ -32,9 +32,10 @@
 StemForge is a desktop app for taking a song apart. Import an audio file — or a YouTube
 link — and StemForge separates the Track into four or six Stems, depending on the
 Separation model: vocals, drums, bass, and other, plus guitar and piano with Six stems.
-Vocals and Instrumental are the two primary outputs. From there you can shift pitch by
-up to twelve semitones without changing tempo, preview every version against the
-original, and export WAV, FLAC, or MP3.
+Vocals and Instrumental are the two primary outputs. From there you can shift Pitch by
+up to twelve semitones and set Speed from 50% to 150%: Pitch keeps the duration, Speed
+keeps the pitch and formants, and one Render captures both. Preview every version
+against the Original, and export WAV, FLAC, or MP3.
 
 Everything runs on your machine. There is no account and no telemetry, and your audio
 is never uploaded. StemForge uses the network only to download a separation model
@@ -70,14 +71,16 @@ Settings.
       stems are one click away.
     </td>
     <td width="33%" valign="top">
-      <h3>Pitch without tempo drift</h3>
-      Shift a Track or all of its Stems by ±12 semitones. Rubber Band keeps the tempo
-      and preserves formants.
+      <h3>Pitch &amp; Speed</h3>
+      Shift a Track or all of its Stems by ±12 semitones and set Speed from 50–150%
+      in 1% steps, with presets. One Render captures one Pitch and Speed pair;
+      Pitch keeps the duration, Speed keeps the pitch and formants. A/B compares
+      only at 100% Speed.
     </td>
     <td width="33%" valign="top">
       <h3>Listen before you commit</h3>
-      Preview any Artifact in the app, A/B it against the original or the latest
-      Render, then export through a native save dialog.
+      Preview any Artifact in the app, A/B it against the Original or the newest
+      Render at 100% Speed, then export through a native save dialog.
     </td>
   </tr>
   <tr>
@@ -171,8 +174,8 @@ corresponding-source archive; see [Licence and source](#licence-and-source).
 ## How it works
 
 StemForge is a Python application: NiceGUI for the interface, pywebview for the native
-window, Demucs for Separation, Rubber Band for pitch, and FFmpeg for decoding and
-export. Separation runs in a separate worker process, and one queue serialises every
+window, Demucs for Separation, Rubber Band for Pitch and Speed, and FFmpeg for decoding
+and export. Separation runs in a separate worker process, and one queue serialises every
 Job so the window stays responsive.
 
 1. **Import** decodes a Source once into a canonical stereo 44.1 kHz float32 WAV in
@@ -180,8 +183,9 @@ Job so the window stays responsive.
 2. **Separation** sends overlapping 8-minute blocks to the chosen model in the
    worker, crossfades the overlaps, and writes its four or six Stems plus the
    Instrumental.
-3. **Render** shifts the original Track or all of its Stems with Rubber Band, keeping
-   tempo and formants.
+3. **Render** applies one Pitch and Speed pair to the original Track or all of its
+   Stems in one Rubber Band pass: Pitch keeps the duration, Speed keeps the pitch and
+   formants, and the original is never modified.
 4. **Export** copies an Artifact to a location you choose through a native save
    dialog. An Artifact never overwrites the source audio.
 
@@ -230,7 +234,7 @@ tests exercise torch and Demucs. Bundle and installer builds live in
 | Path | What it covers |
 |---|---|
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | How the system is put together: packages, Jobs, the worker boundary, deployment, and crosscutting rules. |
-| [`GLOSSARY.md`](GLOSSARY.md) | The shared vocabulary: Track, Stem, Instrumental, Separation, Render, Artifact, Export. |
+| [`GLOSSARY.md`](GLOSSARY.md) | The shared vocabulary: Track, Stem, Instrumental, Separation, Pitch shift, Speed, Render, Render set, Artifact, Export. |
 | [`DESIGN.md`](DESIGN.md) | The app shell's visual language: palette, typography, component patterns, layout, and the agent checklist. |
 | [`docs/adr/`](docs/adr/) | Accepted architecture decisions and their consequences. |
 | [`scripts/check.sh`](scripts/check.sh) | The local CI gate. |
