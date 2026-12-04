@@ -425,7 +425,7 @@
   "pitch.tempo_note": "Speed keeps the pitch; pitch keeps the duration (Rubber Band R3 + formant). Renders never modify the original.",
   "pitch.title": "Pitch & Speed",
   "pitch.viewing": "Viewing this render. Change Pitch or Speed to render another set.",
-  "pitch.viewing_status": "{label} rendered. Change Pitch or Speed to render another pair.",
+  "pitch.viewing_status": "{label} rendered.",
   "preflight.already_running_body": "StemForge is already running. Only one copy can run at a time.",
   "preflight.already_running_title": "StemForge is already running",
   "preflight.copy_details": "Copy details",
