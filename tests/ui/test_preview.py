@@ -448,6 +448,36 @@ async def test_the_playback_poll_resolves_only_the_loaded_preview(
         assert track_outputs.call_count == 0
 
 
+async def test_a_non_row_source_drives_the_player_without_a_row_availability_check(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A future Mixer target owns the same player but has no Output row key."""
+    async for user, workspace_page in _open_page(harness):
+        (track_id,) = await _import(harness, user, workspace_page, "Mix.wav")
+        source_id = harness.service.snapshot().tracks[0].source_id
+        url = f"/media/sources/{source_id}/mix.flac"
+        source = page.TransportSource.for_mixer(track_id, "temporary-mix", url)
+
+        with user:
+            workspace_page._start_source(source)
+
+        player = _player(user)
+        assert player.props["src"] == url
+        assert len(user.find(marker="player").elements) == 1
+        assert workspace_page._loaded_track_id == track_id
+        assert workspace_page._is_playing is True
+
+        with user:
+            workspace_page._pause()
+        assert workspace_page._is_playing is False
+
+        preview_available = Mock(return_value=True)
+        monkeypatch.setattr(harness.service, "preview_available", preview_available)
+        with user:
+            workspace_page.poll()
+        assert preview_available.call_count == 0
+
+
 async def test_the_playback_clock_is_throttled(harness: Harness) -> None:
     """The whole-second label needs one round trip per second, not four."""
     async for user, workspace_page in _open_page(harness):
