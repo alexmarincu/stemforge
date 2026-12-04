@@ -415,6 +415,55 @@ def test_a_missing_master_refuses_to_render_a_partial_mix(tmp_path: Path) -> Non
     assert list(store.tmp_dir.iterdir()) == []
 
 
+def test_version_availability_is_false_when_a_stem_master_is_missing(tmp_path: Path) -> None:
+    store, workspace, track = _deps(tmp_path)
+    _commit_separation(store)
+    service = _service(store, workspace, _MixMedia())
+    assert service.mix_preview_version_available(track, "original") is True
+
+    separation = store.find_separation(SOURCE_ID)
+    assert separation is not None
+    vocals = separation.path_for("vocals")
+    assert vocals is not None
+    vocals.unlink()
+
+    assert service.mix_preview_version_available(track, "original") is False
+
+
+def test_version_roles_survive_a_missing_master_for_repair(tmp_path: Path) -> None:
+    store, workspace, track = _deps(tmp_path)
+    _commit_separation(store)
+    service = _service(store, workspace, _MixMedia())
+    assert service.mix_preview_version_roles(track, "original") == FOUR_STEMS
+
+    separation = store.find_separation(SOURCE_ID)
+    assert separation is not None
+    vocals = separation.path_for("vocals")
+    assert vocals is not None
+    vocals.unlink()
+
+    assert service.mix_preview_version_roles(track, "original") == FOUR_STEMS
+
+
+def test_a_stems_render_missing_a_master_is_unavailable_but_keeps_its_roles(
+    tmp_path: Path,
+) -> None:
+    store, workspace, track = _deps(tmp_path)
+    _commit_render(store, scope="stems", key="render-stems")
+    service = _service(store, workspace, _MixMedia())
+    assert service.mix_preview_version_available(track, "render-stems") is True
+    assert service.mix_preview_version_roles(track, "render-stems") == FOUR_STEMS
+
+    artifact = store.find_render("render-stems")
+    assert artifact is not None
+    vocals = artifact.path_for("vocals")
+    assert vocals is not None
+    vocals.unlink()
+
+    assert service.mix_preview_version_available(track, "render-stems") is False
+    assert service.mix_preview_version_roles(track, "render-stems") == FOUR_STEMS
+
+
 @pytest.mark.parametrize("version_key", ["original", "render-master"])
 def test_a_version_without_stems_has_no_target(tmp_path: Path, version_key: str) -> None:
     store, workspace, track = _deps(tmp_path)

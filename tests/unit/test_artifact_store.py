@@ -393,6 +393,33 @@ def test_commit_separation_promotes_into_the_source_subtree(store: ArtifactStore
 
 
 @pytest.mark.unit
+def test_a_lenient_separation_lookup_keeps_roles_after_a_master_is_gone(
+    store: ArtifactStore,
+) -> None:
+    _commit_source(store, "abc123")
+    staging = store.stage("job-separation-lenient")
+    files: list[dict[str, object]] = []
+    for role in ("vocals", "drums"):
+        data = f"{role}-audio".encode()
+        (staging / f"{role}.wav").write_bytes(data)
+        files.append(_file_entry(f"{role}.wav", data, role))
+    manifest: dict[str, object] = {
+        "schema_version": 1,
+        "kind": "separation",
+        "source_id": "abc123",
+        "stems": ["vocals", "drums"],
+        "files": files,
+    }
+    artifact = store.commit_separation(staging, "abc123", manifest)
+    (artifact.directory / "vocals.wav").unlink()
+
+    assert store.find_separation("abc123") is None
+    lenient = store.find_separation("abc123", require_files=False)
+    assert lenient is not None
+    assert lenient.stem_roles == ("vocals", "drums")
+
+
+@pytest.mark.unit
 def test_separation_stems_are_the_models_stem_set_and_never_the_instrumental(
     store: ArtifactStore,
 ) -> None:
