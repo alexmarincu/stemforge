@@ -88,7 +88,7 @@ class MixerCard:
                         on_click=lambda _=None: self._reset(on_reset),
                         color=None,
                     )
-                    .props("flat dense no-caps size=sm")
+                    .props(f'flat dense no-caps size=sm aria-label="{i18n.t("page.mixer_reset")}"')
                     .classes("sf-control sf-mixer-reset")
                     .mark("mixer-reset")
                 )
@@ -117,7 +117,7 @@ class MixerCard:
                         on_click=lambda _=None: on_repair(),
                         color=None,
                     )
-                    .props("flat dense no-caps size=sm")
+                    .props(f'flat dense no-caps size=sm aria-label="{repair_action}"')
                     .classes("sf-control sf-mixer-repair")
                     .mark("mixer-repair")
                 )
@@ -135,7 +135,7 @@ class MixerCard:
                         on_click=lambda _=None: on_retry(),
                         color=None,
                     )
-                    .props("flat dense no-caps size=sm")
+                    .props(f'flat dense no-caps size=sm aria-label="{i18n.t("common.retry")}"')
                     .classes("sf-control sf-mixer-retry")
                     .mark("mixer-retry")
                 )
@@ -156,9 +156,9 @@ class MixerCard:
         elif channel.soloed:
             classes += " is-soloed"
         with ui.element("div").classes(classes).mark("mixer-row", f"mixer-row-{role}"):
-            ui.label(formatting.role_label(role)).classes("sf-mixer-stem").mark(
-                "mixer-stem", f"mixer-stem-{role}"
-            )
+            stem = formatting.role_label(role)
+            gain_label = i18n.t("page.mixer_gain", stem=stem)
+            ui.label(stem).classes("sf-mixer-stem").mark("mixer-stem", f"mixer-stem-{role}")
             with ui.element("div").classes("sf-mixer-ms"):
                 self._toggle(
                     role,
@@ -186,12 +186,13 @@ class MixerCard:
                     value=gain_db,
                     on_change=lambda event, item=role: self._gain_changed(item, event, on_gain),
                 )
-                .props("dense track-size=5px thumb-size=12px")
+                .props(f'dense track-size=5px thumb-size=12px aria-label="{gain_label}"')
                 .classes("sf-mixer-gain")
                 .mark("mixer-gain", f"mixer-gain-{role}")
             )
             self._readouts[role] = (
                 ui.label(formatting.format_gain_db(gain_db))
+                .props(f'aria-label="{gain_label}"')
                 .classes("sf-mixer-db")
                 .mark("mixer-db", f"mixer-db-{role}")
             )
@@ -207,7 +208,7 @@ class MixerCard:
         on_toggle: ToggleCallback,
         toggled: bool,
     ) -> None:
-        label = i18n.t(label_key)
+        label = i18n.t(label_key, stem=formatting.role_label(role))
         (
             ui.button(
                 i18n.t(short_key), on_click=lambda _=None: on_toggle(role, toggled), color=None

@@ -26,6 +26,8 @@ from stemforge.ui import page
 
 pytestmark = pytest.mark.ui
 
+FOUR_STEMS = ("vocals", "drums", "bass", "other")
+
 
 class FakeDialog:
     def __init__(self, selections: Sequence[Sequence[str]] = ()) -> None:
@@ -106,6 +108,43 @@ class Harness:
         }
         self.artifacts.commit_render(staging, key, manifest)
         return key
+
+    def add_separation(self, source_id: str, *, stems: Sequence[str] = FOUR_STEMS) -> None:
+        """Commit real Stem masters so the Romanian Mixer card can render."""
+        staging = self.artifacts.stage("ro-separation")
+        files: list[Mapping[str, object]] = []
+        for role in (*stems, "instrumental"):
+            data = f"ro-{source_id}-{role}-master".encode()
+            (staging / f"{role}.wav").write_bytes(data)
+            files.append(
+                {
+                    "path": f"{role}.wav",
+                    "role": role,
+                    "size": len(data),
+                    "sha256": hashlib.sha256(data).hexdigest(),
+                }
+            )
+            preview = f"ro-{source_id}-{role}-preview".encode()
+            (staging / f"{role}_preview.mp3").write_bytes(preview)
+            files.append(
+                {
+                    "path": f"{role}_preview.mp3",
+                    "role": f"{role}_preview",
+                    "size": len(preview),
+                    "sha256": hashlib.sha256(preview).hexdigest(),
+                }
+            )
+        self.artifacts.commit_separation(
+            staging,
+            source_id,
+            {
+                "schema_version": 1,
+                "kind": "separation",
+                "source_id": source_id,
+                "stems": list(stems),
+                "files": files,
+            },
+        )
 
 
 @pytest.fixture
@@ -300,3 +339,40 @@ async def test_the_romanian_render_versions_compose_their_pair_labels(
         await asyncio.sleep(0)
         assert _only(user, "now-playing").text == "Master · 90%"
         assert {item.text for item in user.find(marker="output-badge-master").elements} == {"90%"}
+
+
+async def test_the_romanian_mixer_renders_its_terms_and_accessible_names(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(i18n, "system_locale", lambda: "ro_RO.UTF-8")
+    assert i18n.set_language("system", system_locale="ro_RO.UTF-8") == "ro"
+    app.config.language = i18n.framework_language(i18n.language())
+
+    async for user, workspace_page in _open_page(harness):
+        harness.dialog._selections = [(str(harness.source_file("Song.wav")),)]
+        user.find(marker="add-audio").click()
+        await _finish_jobs(harness, user, workspace_page)
+        track = harness.service.snapshot().tracks[0]
+        harness.add_separation(track.source_id)
+
+        await user.should_see(marker=f"track-row-{track.track_id}")
+        user.find(marker=f"track-row-{track.track_id}").click()
+        await user.should_see(marker="mixer-card")
+
+        assert _only(user, "mixer-reset").text == "Resetează"
+        assert _only(user, "mixer-toggle").text == "Mixer"
+        for role, stem in (
+            ("vocals", "Voci"),
+            ("drums", "Tobe"),
+            ("bass", "Bas"),
+            ("other", "Altele"),
+        ):
+            assert _only(user, f"mixer-mute-{role}").props["aria-label"] == f"Mut {stem}"
+            assert _only(user, f"mixer-solo-{role}").props["aria-label"] == f"Solo {stem}"
+            assert _only(user, f"mixer-gain-{role}").props["aria-label"] == (
+                f"Câștig Mixer pentru {stem}"
+            )
+            assert _only(user, f"mixer-db-{role}").props["aria-label"] == (
+                f"Câștig Mixer pentru {stem}"
+            )
+            assert _only(user, f"mixer-db-{role}").text == "0.0 dB"

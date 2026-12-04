@@ -97,7 +97,7 @@ weights, and the user's filesystem are external.
 
 | Interface | Direction | Role | Failure handling |
 |---|---|---|---|
-| FFmpeg and ffprobe | Out | Probe, decode canonical WAV, encode MP3 previews and exports, measure peaks. | Coded `media.*` errors; a missing vendor binary is `preflight.bundle_damaged` (exit 8). |
+| FFmpeg and ffprobe | Out | Probe, decode canonical WAV, encode MP3 previews, exports, and the temporary Mixer mix, measure peaks. | Coded `media.*` errors; a missing vendor binary is `preflight.bundle_damaged` (exit 8). |
 | Rubber Band | Out | Render one Pitch and Speed pair for the Track or each Stem in one pass, with formants preserved. | `pitch.engine_missing` or `pitch.render_failed`; the Job leaves no partial output. |
 | Deno and yt-dlp | Out | Extract and download one YouTube audio stream in-process. | Classified `import.youtube_*`, `import.network`, and extractor-drift errors. |
 | Pinned Separation models | In | `htdemucs`, `htdemucs_ft`, and `htdemucs_6s`, each downloaded per model from Hugging Face after one consent. | `separation.model_missing` or `separation.model_download_failed`; every weight file's SHA-256 is verified again before every Separation. |
@@ -218,7 +218,7 @@ contract.
 | Unit | Responsibility | Key modules | Allowed dependencies |
 |---|---|---|---|
 | `ui` (package) | The NiceGUI page, theme tokens, formatting helpers, the error-code-to-catalogue mapping, failure view, and feature cards. The Outputs card renders the application's joined Track view; it owns no copy. | `page.py`, `theme.py`, `formatting.py`, `failure.py`, `toast.py`, `components/` | `application`, `integration`, `domain`, `errors`, `i18n` |
-| `application` (package) | The UI's one facade, shared Workspace state, Job ledger, per-feature collaborators, and the Outputs card's joined read. | `service.py` (`WorkspaceService`), `state.py` (`WorkspaceState`, `JobLedger`), `views.py`, `outputs.py`, `collaborators/` | `pipeline`, `jobs`, `engines`, `artifacts`, `models`, `settings`, `domain`, `platform`, `errors` |
+| `application` (package) | The UI's one facade, shared Workspace state, Job ledger, per-feature collaborators including the temporary-mix Preview service, and the Outputs card's joined read. | `service.py` (`WorkspaceService`), `state.py` (`WorkspaceState`, `JobLedger`), `views.py`, `outputs.py`, `collaborators/` (including `mix.py`) | `pipeline`, `jobs`, `engines`, `artifacts`, `models`, `settings`, `domain`, `platform`, `errors` |
 | `integration` (package) | The OS edge: native dialogs, the media route, window configuration, path opener, diagnostics. | `dialogs.py`, `media.py`, `window.py`, `shell.py`, `diagnostics.py`, `assets.py` | `artifacts`, `models`, `settings`, `pipeline.export_names`, `platform`, `errors`, `i18n` |
 | `pipeline` (package) | The Job bodies and pure helpers: import, YouTube import, Separation, Render, Export, Save original, model install. | `import_job.py`, `youtube_job.py`, `separation_job.py`, `pitch_job.py`, `export_job.py`, `export_batch_job.py`, `save_original_job.py`, `export_names.py`, `model_job.py`, `gain.py`, `source_manifest.py` | `jobs`, `engines`, `artifacts`, `models`, `settings`, `domain`, `worker_protocol`, `errors` |
 | `jobs` (package) | Job values, the runner thread, immutable snapshots, cancellation. | `job.py`, `runner.py`, `models.py` | `domain`, `platform`, `errors` |
@@ -260,11 +260,13 @@ outside the layer contract:
 | `Translator`, `Locale` | `i18n/__init__.py` | Catalogue lookup with English fallback and plural selection; each locale's autonym and plural-rule name. |
 | `LabelRef` | `domain/display.py` | One display label as a catalogue key and the context its template needs; views never carry pre-rendered labels. |
 | `TrackOutputView` | `application/views.py` | The Outputs card's one read: every Output version, the effective version, the fallback flag, and whether a Separation exists. `OutputVersion` carries the ordered rows; `OutputRowView` carries a stable key, role, label, servable preview, export key, and primary flag. |
+| `MixerState`, `MixPreviewTarget` | `application/views.py` | One Track's session-only per-Stem Mixer state and the temporary Preview target the page polls. The state never persists; the target names a derived file, not an Artifact. |
 | `CodedText` | `domain/progress.py` | English text plus a stable stage/detail code and template context. It stays a `str` for logs and the headless CLI; `.text` is the plain form and `.code`/`.context` drive rendering. |
 
 The application facade is also the composition root: it constructs `WorkspaceState`,
-`JobLedger`, `ArtifactStore`, `ModelCatalog`, and the nine collaborators. A collaborator
-receives explicit dependencies and never holds the facade.
+`JobLedger`, `ArtifactStore`, `ModelCatalog`, and the ten collaborators, including the
+Mixer preview service. A collaborator receives explicit dependencies and never holds the
+facade.
 
 ### 5.4 Where changes belong
 
@@ -527,7 +529,32 @@ Render set and one Output version, never a pitch × Speed matrix. A/B compares o
 equal Speed: the Original is always 100% and 0 semitones, and the B side names the
 newest Render at 100%.
 
-### 6.6 Export
+### 6.6 Mixer preview
+
+The Mixer is an explicit transport source, not a second player. It appears only for an
+Output version that carries Stems, lists those Stems in presentation order without the
+Instrumental, and sends every play action through the page's one `<audio>` and transport.
+The source is off by default; turning it on names the active version in now-playing as
+`Mixer · <version>`.
+
+A settled Mixer change renders one temporary stereo file on the server instead of playing
+N Stems in the browser (ADR 0023). The renderer reads the float32 Stem masters — never the
+MP3 previews — applies each Stem's Mixer gain before the sum, then applies the Artifact
+set's presentation gain once after the sum. It writes `tmp/mix-<digest>.flac` or, when the
+post-gain peak exceeds full scale, float WAV, measures that peak for the Clipping badge
+before encoding, and serves the result through the media route. A cancellable,
+latest-wins worker debounces settled changes outside the Job queue and Job bar; the
+previous file stays audible under Updating until its replacement is ready. Mute wins over
+Solo, Solo narrows the audible set, and an all-muted mix renders silence.
+
+The file is a derived Preview, not an Artifact: no manifest, no cache entry, no Export,
+and no cache-cap accounting. It is deleted when the Mixer state, Output version, or Track
+changes, when the source turns off, and by the startup sweep. A/B turns the source off;
+the Original and Instrumental rows stay dry. A failed render keeps the previous source
+and shows the coded error with Retry, and a version whose Stem master is missing shows the
+existing repair action and disables the source toggle.
+
+### 6.7 Export
 
 Export copies one committed Artifact to a destination the user chooses. It never
 normalises, never invents a gain, and never writes over the source audio or an existing
@@ -613,7 +640,7 @@ resamples, or downmixes.
 5. Retry reuses the same destination; "Choose another location…" reopens the native save
    dialog. The batch sheet never includes Save original.
 
-### 6.7 Cancellation and shutdown
+### 6.8 Cancellation and shutdown
 
 `CancelToken` wraps a `threading.Event` and raises `JobCancelled` at checkpoints. It
 lives in `domain.cancellation` because engine adapters take it and `engines` must not
@@ -634,7 +661,7 @@ import `jobs`.
 - The window has no close veto: closing it ends the app immediately, and the runner stop
   is the last chance to clean the active Job's staging.
 
-### 6.8 Recovery
+### 6.9 Recovery
 
 Startup recovery is a sweep, not a resume.
 
@@ -913,7 +940,9 @@ project library: the user can clear it, and the OS may evict it. Its layout is:
 │   ├── {role}_preview.mp3
 │   └── manifest.json
 ├── staging/<job_id>/           one Job's uncommitted output
-├── tmp/, deno/, yt-dlp/        tool scratch and caches
+├── tmp/
+│   └── mix-<digest>.<flac|wav>  temporary Mixer Preview, swept on startup
+├── deno/, yt-dlp/              tool caches
 └── evictions.jsonl             append-only LRU journal
 ```
 
@@ -929,6 +958,11 @@ oldest-first until `usage + estimate <= cap`, and raises `storage.cache_full` wh
 everything left is live. A live Source protects every Render whose manifest names it.
 Eviction appends to `evictions.jsonl` and never touches the model store or the open
 Workspace.
+
+The Mixer's temporary mix is the one audio file under `tmp/`: a derived Preview with no
+manifest, no cache entry, and no Export. It is deleted when the Mixer state, Output
+version, or Track changes, when the source turns off, and by the startup sweep. `tmp/` is
+excluded from `usage_bytes()`, so the file never counts against the cache cap.
 
 Partial rules are uniform: a decoder, encoder, pitch engine, or Export writes a
 `.partial` file and renames it after validation. Partials are never played, exported, or
@@ -959,8 +993,10 @@ disables FastAPI docs and endpoint documentation, and relies on the OS user boun
 The one media route mounts the cache root read-only. It serves full files and single
 `bytes=N-` or `bytes=N-M` ranges, returns 404 for traversal, symlink escapes, directories,
 and missing files, and 416 for suffix, multi-range, malformed, or unsatisfiable requests.
-Only MP3 previews are referenced by the page, and the route resolves against the real
-cache root so a symlink cannot escape it.
+MP3 previews and the Mixer's temporary FLAC/WAV mix are referenced by the page, and the
+route resolves against the real cache root so a symlink cannot escape it. Its content
+type follows the file suffix (`.mp3` → `audio/mpeg`, `.flac` → `audio/flac`, `.wav` →
+`audio/wav`) and keeps `audio/mpeg` as the fallback.
 
 There is no telemetry and no upload. Network access exists only for the consented model
 download and a YouTube import the user submits. The adapter is cookie-free, pinned, and

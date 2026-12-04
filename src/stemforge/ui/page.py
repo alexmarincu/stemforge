@@ -1465,13 +1465,21 @@ class WorkspacePage:
                         ab.props(f"aria-describedby={AB_REASON_ID}")
                     ab.set_enabled(ab_version is not None and self._playback_allowed())
                 if mixer_roles and self._playback_allowed():
+                    toggle_label = (
+                        i18n.t("page.mixer_toggle")
+                        if mixer_available
+                        else i18n.t("page.mixer_unavailable")
+                    )
                     toggle = (
                         ui.button(
                             i18n.t("page.mixer_toggle"),
                             on_click=lambda _=None: self._toggle_mixer(track, view),
                             color=None,
                         )
-                        .props("flat dense no-caps")
+                        .props(
+                            f'flat dense no-caps aria-label="{toggle_label}" '
+                            f'aria-pressed="{"true" if mixer_on else "false"}"'
+                        )
                         .classes(
                             "sf-control sf-mixer-toggle"
                             + (" is-active" if mixer_on else "")
@@ -1481,8 +1489,7 @@ class WorkspacePage:
                     )
                     toggle.set_enabled(mixer_available)
                     if not mixer_available:
-                        reason = i18n.t("page.mixer_unavailable")
-                        toggle.props(f'aria-label="{reason}"').tooltip(reason)
+                        toggle.tooltip(toggle_label)
                 export_key = current.export_key if current is not None else None
                 export = (
                     ui.button(
