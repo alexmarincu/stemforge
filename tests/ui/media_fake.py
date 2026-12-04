@@ -22,6 +22,9 @@ from stemforge.engines.media import (
     DecodeResult,
     ExportFormat,
     MediaInfo,
+    MixFormat,
+    MixResult,
+    StemMixInput,
 )
 from stemforge.errors import StemForgeError
 
@@ -78,10 +81,14 @@ class FakeMedia:
         source_channels: int | None = None,
         formats: Mapping[str, MediaProfile] | None = None,
         cover: Path | None = None,
+        mix_peak_dbfs: float | None = None,
+        fail_mix: StemForgeError | None = None,
     ) -> None:
         self.duration_s = duration_s
         self.title = title
         self.reported_peak_dbfs = peak_dbfs
+        self.mix_peak_dbfs = mix_peak_dbfs
+        self.fail_mix = fail_mix
         self.fail_probe = fail_probe
         self.fail_decode = fail_decode
         self.source_channels = source_channels
@@ -97,12 +104,22 @@ class FakeMedia:
         self.fail_source_names: set[str] = set()
         self.probed: list[tuple[Path, MediaInfo]] = []
         self.decode_started = threading.Event()
+        self.mix_started = threading.Event()
+        self.mix_gate: threading.Event | None = None
+        self.mix_calls = 0
+        self.last_mix: tuple[StemMixInput, ...] | None = None
+        self.last_presentation_gain_db: float | None = None
         self._gate: threading.Event | None = None
 
     def block_decoding(self) -> threading.Event:
         """Make the next decode wait until the returned event is set."""
         self._gate = threading.Event()
         return self._gate
+
+    def block_mixing(self) -> threading.Event:
+        """Make the next mix wait until the returned event is set."""
+        self.mix_gate = threading.Event()
+        return self.mix_gate
 
     def probe(self, path: Path) -> MediaInfo:
         if self.fail_probe:
@@ -226,6 +243,33 @@ class FakeMedia:
         del path, log
         cancel.check()
         return self.reported_peak_dbfs
+
+    def mix_stems(
+        self,
+        stems: Sequence[StemMixInput],
+        dst: Path,
+        *,
+        presentation_gain_db: float,
+        fmt: MixFormat = MixFormat.FLAC,
+        cancel: CancelToken,
+        log: logging.Logger,
+    ) -> MixResult:
+        del log
+        cancel.check()
+        self.mix_calls += 1
+        self.last_mix = tuple(stems)
+        self.last_presentation_gain_db = presentation_gain_db
+        self.mix_started.set()
+        if self.mix_gate is not None:
+            self.mix_gate.wait(timeout=10)
+        cancel.check()
+        if self.fail_mix is not None:
+            raise self.fail_mix
+        target = dst if dst.suffix.lower() == fmt.suffix else dst.with_suffix(fmt.suffix)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"mix:" + b"|".join(stem.master.read_bytes() for stem in stems))
+        peak = self.reported_peak_dbfs if self.mix_peak_dbfs is None else self.mix_peak_dbfs
+        return MixResult(path=target, format=fmt, peak_dbfs=peak)
 
     def _profile(self, path: Path) -> MediaProfile:
         return self.formats.get(path.suffix.lower(), WAV_PROFILE)

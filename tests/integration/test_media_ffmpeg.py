@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 import struct
 import subprocess
@@ -26,6 +27,8 @@ from stemforge.engines.media import (
     ExportFormat,
     FfmpegTool,
     MediaInfo,
+    MixFormat,
+    StemMixInput,
 )
 from stemforge.platform import binaries, process
 
@@ -52,6 +55,7 @@ class Fixtures:
     stem_a: Path
     stem_b: Path
     stem_c: Path
+    instrumental_44100_1s: Path
     long_8000_60s: Path
     too_long_8000_1801s: Path
     mp3_native: Path
@@ -287,6 +291,17 @@ def fixtures(tmp_path_factory: pytest.TempPathFactory, ffmpeg: Path) -> Fixtures
             duration=1,
             codec="pcm_f32le",
         ),
+        instrumental_44100_1s=wav(
+            "instrumental-44100-1s.wav",
+            expression=(
+                "0.4*sin(2*PI*440*t)+0.3*sin(2*PI*550*t)+0.2*sin(2*PI*660*t)"
+                "|0.4*sin(2*PI*440*t)+0.3*sin(2*PI*550*t)+0.2*sin(2*PI*660*t)"
+            ),
+            rate=44_100,
+            channels="stereo",
+            duration=1,
+            codec="pcm_f32le",
+        ),
         long_8000_60s=wav(
             "long-8000-60s.wav",
             expression="sin(2*PI*440*t)",
@@ -433,6 +448,50 @@ def _assert_empty(directory: Path) -> None:
 
 def _assert_coded(error: pytest.ExceptionInfo[errors.StemForgeError], code: str) -> None:
     assert error.value.code == code
+
+
+def _mix_input(
+    role: str,
+    master: Path,
+    *,
+    gain_db: float = 0.0,
+    muted: bool = False,
+    soloed: bool = False,
+) -> StemMixInput:
+    return StemMixInput(
+        role=role,
+        master=master,
+        gain_db=gain_db,
+        muted=muted,
+        soloed=soloed,
+    )
+
+
+def _assert_samples_match(
+    tool: FfmpegTool, actual: Path, expected: Path, tolerance: float = 1e-3
+) -> None:
+    _assert_sample_tuple_match(tool, actual, _read_samples(_ffmpeg_of(tool), expected), tolerance)
+
+
+def _assert_sample_tuple_match(
+    tool: FfmpegTool,
+    actual: Path,
+    expected: tuple[float, ...],
+    tolerance: float = 1e-3,
+) -> None:
+    samples = _read_samples(_ffmpeg_of(tool), actual)
+    assert len(samples) == len(expected)
+    assert max(abs(a - b) for a, b in zip(samples, expected, strict=False)) <= tolerance
+
+
+def _summed_stems(tool: FfmpegTool, fixtures: Fixtures, *roles: str) -> tuple[float, ...]:
+    masters = {"drums": fixtures.stem_a, "bass": fixtures.stem_b, "other": fixtures.stem_c}
+    parts = [_read_samples(_ffmpeg_of(tool), masters[role]) for role in roles]
+    return tuple(sum(values) for values in zip(*parts, strict=True))
+
+
+def _assert_no_partials(directory: Path) -> None:
+    assert list(directory.glob("*.partial.*")) == []
 
 
 @pytest.fixture
@@ -1043,6 +1102,341 @@ def test_peak_dbfs_is_deterministic(tool: FfmpegTool, fixtures: Fixtures) -> Non
     second = tool.peak_dbfs(fixtures.stereo_44100_3s, cancel=CancelToken(), log=_logger())
 
     assert first == second
+
+
+# --- mixer ----------------------------------------------------------------
+
+
+def test_mix_stems_unity_non_vocal_sum_matches_the_instrumental(
+    tool: FfmpegTool, fixtures: Fixtures, out_dir: Path
+) -> None:
+    result = tool.mix_stems(
+        [
+            _mix_input("drums", fixtures.stem_a),
+            _mix_input("bass", fixtures.stem_b),
+            _mix_input("other", fixtures.stem_c),
+        ],
+        out_dir / "mix.flac",
+        presentation_gain_db=0.0,
+        cancel=CancelToken(),
+        log=_logger(),
+    )
+
+    assert result.format is MixFormat.FLAC
+    assert result.path == out_dir / "mix.flac"
+    assert result.peak_dbfs <= 0.0
+    info = tool.probe(result.path)
+    assert info.codec == "flac"
+    assert info.sample_rate == 44_100
+    assert info.channels == 2
+    _assert_duration(info.duration_s, 1.0)
+    _assert_samples_match(tool, result.path, fixtures.instrumental_44100_1s)
+    _assert_no_partials(out_dir)
+
+
+def test_mix_stems_applies_a_per_stem_gain_before_the_sum(
+    tool: FfmpegTool, fixtures: Fixtures, out_dir: Path
+) -> None:
+    result = tool.mix_stems(
+        [
+            _mix_input("bass", fixtures.stem_b, gain_db=6.0),
+            _mix_input("other", fixtures.stem_c),
+        ],
+        out_dir / "gain.flac",
+        presentation_gain_db=0.0,
+        cancel=CancelToken(),
+        log=_logger(),
+    )
+
+    bass = _read_samples(_ffmpeg_of(tool), fixtures.stem_b)
+    other = _read_samples(_ffmpeg_of(tool), fixtures.stem_c)
+    mixed = _read_samples(_ffmpeg_of(tool), result.path)
+    factor = 10 ** (6.0 / 20.0)
+    error = max(
+        abs(gained * factor + held - actual)
+        for gained, held, actual in zip(bass, other, mixed, strict=False)
+    )
+
+    assert error <= 1e-3
+    assert result.format is MixFormat.FLAC
+    _assert_no_partials(out_dir)
+
+
+def test_mix_stems_excludes_a_muted_stem(
+    tool: FfmpegTool, fixtures: Fixtures, out_dir: Path
+) -> None:
+    result = tool.mix_stems(
+        [
+            _mix_input("drums", fixtures.stem_a, muted=True),
+            _mix_input("bass", fixtures.stem_b),
+            _mix_input("other", fixtures.stem_c),
+        ],
+        out_dir / "muted.flac",
+        presentation_gain_db=0.0,
+        cancel=CancelToken(),
+        log=_logger(),
+    )
+
+    _assert_sample_tuple_match(tool, result.path, _summed_stems(tool, fixtures, "bass", "other"))
+    _assert_no_partials(out_dir)
+
+
+def test_mix_stems_keeps_only_soloed_stems(
+    tool: FfmpegTool, fixtures: Fixtures, out_dir: Path
+) -> None:
+    one = tool.mix_stems(
+        [
+            _mix_input("drums", fixtures.stem_a, soloed=True),
+            _mix_input("bass", fixtures.stem_b),
+            _mix_input("other", fixtures.stem_c),
+        ],
+        out_dir / "one-solo.flac",
+        presentation_gain_db=0.0,
+        cancel=CancelToken(),
+        log=_logger(),
+    )
+    two = tool.mix_stems(
+        [
+            _mix_input("drums", fixtures.stem_a, soloed=True),
+            _mix_input("bass", fixtures.stem_b, soloed=True),
+            _mix_input("other", fixtures.stem_c),
+        ],
+        out_dir / "two-solos.flac",
+        presentation_gain_db=0.0,
+        cancel=CancelToken(),
+        log=_logger(),
+    )
+
+    _assert_samples_match(tool, one.path, fixtures.stem_a)
+    _assert_sample_tuple_match(tool, two.path, _summed_stems(tool, fixtures, "drums", "bass"))
+    _assert_no_partials(out_dir)
+
+
+def test_mix_stems_gives_mute_precedence_over_solo(
+    tool: FfmpegTool, fixtures: Fixtures, out_dir: Path
+) -> None:
+    muted_solo = tool.mix_stems(
+        [
+            _mix_input("drums", fixtures.stem_a, muted=True, soloed=True),
+            _mix_input("bass", fixtures.stem_b),
+            _mix_input("other", fixtures.stem_c),
+        ],
+        out_dir / "muted-solo.flac",
+        presentation_gain_db=0.0,
+        cancel=CancelToken(),
+        log=_logger(),
+    )
+    with_other_solo = tool.mix_stems(
+        [
+            _mix_input("drums", fixtures.stem_a, muted=True, soloed=True),
+            _mix_input("bass", fixtures.stem_b, soloed=True),
+            _mix_input("other", fixtures.stem_c),
+        ],
+        out_dir / "muted-solo-and-bass.flac",
+        presentation_gain_db=0.0,
+        cancel=CancelToken(),
+        log=_logger(),
+    )
+
+    _assert_sample_tuple_match(
+        tool, muted_solo.path, _summed_stems(tool, fixtures, "bass", "other")
+    )
+    _assert_samples_match(tool, with_other_solo.path, fixtures.stem_b)
+    _assert_no_partials(out_dir)
+
+
+def test_mix_stems_applies_the_presentation_gain_once_after_the_sum(
+    tool: FfmpegTool, fixtures: Fixtures, out_dir: Path
+) -> None:
+    result = tool.mix_stems(
+        [
+            _mix_input("drums", fixtures.stem_a),
+            _mix_input("bass", fixtures.stem_b),
+            _mix_input("other", fixtures.stem_c),
+        ],
+        out_dir / "presentation.flac",
+        presentation_gain_db=-6.0,
+        cancel=CancelToken(),
+        log=_logger(),
+    )
+
+    factor = 10 ** (-6.0 / 20.0)
+    reference = _read_samples(_ffmpeg_of(tool), fixtures.instrumental_44100_1s)
+    mixed = _read_samples(_ffmpeg_of(tool), result.path)
+    error = max(
+        abs(sample * factor - actual) for sample, actual in zip(reference, mixed, strict=False)
+    )
+    instrumental_peak = _peak_dbfs(_ffmpeg_of(tool), fixtures.instrumental_44100_1s)
+
+    assert error <= 1e-3
+    assert abs(result.peak_dbfs - (instrumental_peak - 6.0)) <= 0.05
+    _assert_no_partials(out_dir)
+
+
+def test_a_boosted_mix_reports_a_positive_peak_and_is_not_clamped(
+    tool: FfmpegTool, fixtures: Fixtures, out_dir: Path
+) -> None:
+    result = tool.mix_stems(
+        [_mix_input("drums", fixtures.stem_a, gain_db=12.0)],
+        out_dir / "boosted.wav",
+        presentation_gain_db=0.0,
+        fmt=MixFormat.WAV,
+        cancel=CancelToken(),
+        log=_logger(),
+    )
+
+    samples = _read_samples(_ffmpeg_of(tool), result.path)
+    expected_peak = 20 * math.log10(0.4 * 10 ** (12.0 / 20.0))
+
+    assert result.format is MixFormat.WAV
+    assert result.peak_dbfs > 0.0
+    assert abs(result.peak_dbfs - expected_peak) <= 0.05
+    assert max(abs(sample) for sample in samples) > 1.0
+    _assert_no_partials(out_dir)
+
+
+def test_a_boosted_flac_request_falls_back_to_float_wav(
+    tool: FfmpegTool, fixtures: Fixtures, out_dir: Path
+) -> None:
+    result = tool.mix_stems(
+        [_mix_input("drums", fixtures.stem_a, gain_db=12.0)],
+        out_dir / "boosted.flac",
+        presentation_gain_db=0.0,
+        cancel=CancelToken(),
+        log=_logger(),
+    )
+
+    samples = _read_samples(_ffmpeg_of(tool), result.path)
+
+    assert result.format is MixFormat.WAV
+    assert result.path == out_dir / "boosted.wav"
+    assert max(abs(sample) for sample in samples) > 1.0
+    assert tool.probe(result.path).codec == "pcm_f32le"
+    _assert_no_partials(out_dir)
+
+
+def test_a_quiet_mix_reports_a_peak_at_or_below_full_scale(
+    tool: FfmpegTool, fixtures: Fixtures, out_dir: Path
+) -> None:
+    result = tool.mix_stems(
+        [_mix_input("drums", fixtures.stem_a), _mix_input("bass", fixtures.stem_b)],
+        out_dir / "quiet.flac",
+        presentation_gain_db=-6.0,
+        cancel=CancelToken(),
+        log=_logger(),
+    )
+
+    assert result.peak_dbfs <= 0.0
+    _assert_no_partials(out_dir)
+
+
+def test_mix_stems_writes_flac_by_default_and_wav_on_request(
+    tool: FfmpegTool, fixtures: Fixtures, out_dir: Path
+) -> None:
+    stems = [_mix_input("drums", fixtures.stem_a), _mix_input("bass", fixtures.stem_b)]
+    flac = tool.mix_stems(
+        stems,
+        out_dir / "default.flac",
+        presentation_gain_db=0.0,
+        cancel=CancelToken(),
+        log=_logger(),
+    )
+    wav = tool.mix_stems(
+        stems,
+        out_dir / "requested.wav",
+        presentation_gain_db=0.0,
+        fmt=MixFormat.WAV,
+        cancel=CancelToken(),
+        log=_logger(),
+    )
+
+    flac_info = tool.probe(flac.path)
+    wav_info = tool.probe(wav.path)
+    assert flac.format is MixFormat.FLAC
+    assert flac.path.suffix == ".flac"
+    assert flac_info.codec == "flac"
+    assert wav.format is MixFormat.WAV
+    assert wav.path.suffix == ".wav"
+    assert wav_info.codec == "pcm_f32le"
+    for info in (flac_info, wav_info):
+        assert info.sample_rate == 44_100
+        assert info.channels == 2
+        _assert_duration(info.duration_s, 1.0)
+    _assert_no_partials(out_dir)
+
+
+def test_mix_stems_writes_silence_when_every_stem_is_muted(
+    tool: FfmpegTool, fixtures: Fixtures, out_dir: Path
+) -> None:
+    result = tool.mix_stems(
+        [
+            _mix_input("drums", fixtures.stem_a, muted=True),
+            _mix_input("bass", fixtures.stem_b, muted=True),
+        ],
+        out_dir / "silent.flac",
+        presentation_gain_db=0.0,
+        cancel=CancelToken(),
+        log=_logger(),
+    )
+
+    info = tool.probe(result.path)
+    samples = _read_samples(_ffmpeg_of(tool), result.path)
+
+    assert result.peak_dbfs == float("-inf")
+    assert result.format is MixFormat.FLAC
+    assert info.sample_rate == 44_100
+    assert info.channels == 2
+    _assert_duration(info.duration_s, 1.0)
+    assert max(abs(sample) for sample in samples) == 0.0
+    _assert_no_partials(out_dir)
+
+
+def test_a_missing_stem_master_leaves_no_partial_or_output(tool: FfmpegTool, out_dir: Path) -> None:
+    with pytest.raises(errors.StemForgeError) as error:
+        tool.mix_stems(
+            [_mix_input("drums", out_dir / "missing.wav")],
+            out_dir / "mix.flac",
+            presentation_gain_db=0.0,
+            cancel=CancelToken(),
+            log=_logger(),
+        )
+
+    _assert_coded(error, errors.MEDIA_PROBE_FAILED)
+    _assert_empty(out_dir)
+
+
+def test_mix_stems_rejects_an_mp3_preview_as_a_stem_master(
+    tool: FfmpegTool, fixtures: Fixtures, out_dir: Path
+) -> None:
+    with pytest.raises(errors.StemForgeError) as error:
+        tool.mix_stems(
+            [_mix_input("vocals", fixtures.mp3_native)],
+            out_dir / "mix.flac",
+            presentation_gain_db=0.0,
+            cancel=CancelToken(),
+            log=_logger(),
+        )
+
+    _assert_coded(error, errors.MEDIA_VALIDATION_FAILED)
+    _assert_empty(out_dir)
+
+
+def test_a_cancelled_mix_leaves_no_partial_or_output(
+    tool: FfmpegTool, fixtures: Fixtures, out_dir: Path
+) -> None:
+    token = CancelToken()
+    token.cancel()
+
+    with pytest.raises(errors.JobCancelled):
+        tool.mix_stems(
+            [_mix_input("drums", fixtures.stem_a)],
+            out_dir / "mix.flac",
+            presentation_gain_db=0.0,
+            cancel=token,
+            log=_logger(),
+        )
+
+    _assert_empty(out_dir)
 
 
 # --- helpers ---------------------------------------------------------------

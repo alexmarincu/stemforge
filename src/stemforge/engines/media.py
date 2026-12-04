@@ -26,6 +26,7 @@ from typing import Protocol, cast
 
 from stemforge import errors
 from stemforge.domain.cancellation import CancelToken
+from stemforge.domain.roles import ALL_STEM_ROLES
 from stemforge.errors import StemForgeError
 from stemforge.platform import binaries, process
 
@@ -120,6 +121,57 @@ class ExportFormat(StrEnum):
                 return ".flac"
             case ExportFormat.MP3_320:
                 return ".mp3"
+
+
+class MixFormat(StrEnum):
+    """The lossless formats a temporary mix can use."""
+
+    FLAC = "flac"
+    WAV = "wav"
+
+    @property
+    def suffix(self) -> str:
+        match self:
+            case MixFormat.FLAC:
+                return ".flac"
+            case MixFormat.WAV:
+                return ".wav"
+
+
+@dataclass(frozen=True, slots=True)
+class StemMixInput:
+    """One ordered Stem master and the Mixer settings the engine applies to it.
+
+    ``role`` is a Stem role, never the Instrumental: the Instrumental is a
+    derived sum and mixing it with the Stems would double the non-vocal material.
+    Mute and Solo may both be set; Mute takes precedence, and a soloed but muted
+    Stem neither sounds nor activates Solo filtering.
+    """
+
+    role: str
+    master: Path
+    gain_db: float = 0.0
+    muted: bool = False
+    soloed: bool = False
+
+    def __post_init__(self) -> None:
+        if self.role not in ALL_STEM_ROLES:
+            raise ValueError(f"role must be one of {ALL_STEM_ROLES}, not {self.role!r}")
+        if not math.isfinite(self.gain_db):
+            raise ValueError("gain_db must be finite")
+
+
+@dataclass(frozen=True, slots=True)
+class MixResult:
+    """The lossless file the operation wrote, its actual format, and its float peak.
+
+    ``peak_dbfs`` is measured on the post-gain float sum before lossless
+    encoding, so it may exceed 0 dBFS when the Mixer boosts the sum.
+    """
+
+    path: Path
+    format: MixFormat
+    peak_dbfs: float
 
 
 EXPORT_TAG_FIELDS = (
@@ -252,6 +304,17 @@ class MediaTool(Protocol):
     ) -> None: ...
 
     def peak_dbfs(self, path: Path, *, cancel: CancelToken, log: logging.Logger) -> float: ...
+
+    def mix_stems(
+        self,
+        stems: Sequence[StemMixInput],
+        dst: Path,
+        *,
+        presentation_gain_db: float,
+        fmt: MixFormat = MixFormat.FLAC,
+        cancel: CancelToken,
+        log: logging.Logger,
+    ) -> MixResult: ...
 
 
 class FfmpegTool:
@@ -628,10 +691,206 @@ class FfmpegTool:
             raise _probe_error(path, "peak measurement timed out") from error
         if not run.ok:
             raise _probe_error(path, _tail(run.stderr))
-        matches = _PEAK_LEVEL.findall(run.stderr)
-        if not matches:
+        peak = _read_peak(run.stderr)
+        if peak is None:
             raise _probe_error(path, "astats reported no peak")
-        return max(float("-inf") if value == "-inf" else float(value) for value in matches)
+        return peak
+
+    def mix_stems(
+        self,
+        stems: Sequence[StemMixInput],
+        dst: Path,
+        *,
+        presentation_gain_db: float,
+        fmt: MixFormat = MixFormat.FLAC,
+        cancel: CancelToken,
+        log: logging.Logger,
+    ) -> MixResult:
+        """Sum ordered Stem masters into one lossless temporary mix.
+
+        Each Stem's Mixer gain is applied before the sum; the Artifact set's
+        presentation gain is applied once after it. Mute and Solo filter the
+        inputs, with Mute winning a Stem that carries both. All Stems muted
+        yields silence of the longest input's duration, not an error. The
+        returned peak is measured on the post-gain float sum before encoding, so
+        it may exceed 0 dBFS. FLAC stores integer PCM and cannot represent that
+        peak, so a hot mix is written as float WAV rather than clamped.
+        """
+        cancel.check()
+        if not stems:
+            raise ValueError("mix_stems needs at least one Stem")
+        if not math.isfinite(presentation_gain_db):
+            raise ValueError("presentation_gain_db must be finite")
+        roles = [stem.role for stem in stems]
+        if len(set(roles)) != len(roles):
+            raise ValueError("each Stem role may appear at most once")
+
+        infos = [self.probe(stem.master) for stem in stems]
+        for stem, info in zip(stems, infos, strict=True):
+            if info.codec == "mp3":
+                raise StemForgeError(
+                    errors.MEDIA_VALIDATION_FAILED,
+                    "a Mixer input must be a Stem master, not an MP3 preview",
+                    context={"path": str(stem.master)},
+                )
+        duration_s = max(info.duration_s for info in infos)
+        audible = _audible_stems(stems)
+        peak_dbfs = self._measure_mix_peak(
+            audible,
+            presentation_gain_db,
+            duration_s,
+            cancel=cancel,
+            log=log,
+        )
+        actual = _mix_format_for_peak(fmt, peak_dbfs)
+        target = _mix_target(dst, actual)
+
+        argv, graph = self._mix_arguments(
+            audible,
+            presentation_gain_db,
+            duration_s,
+            verbose=False,
+        )
+        argv.extend(
+            [
+                "-filter_complex",
+                graph,
+                "-map",
+                "[out]",
+                "-ac",
+                str(CANONICAL_CHANNELS),
+                "-ar",
+                str(CANONICAL_SAMPLE_RATE),
+            ]
+        )
+        if actual is MixFormat.FLAC:
+            argv.extend(
+                [
+                    "-c:a",
+                    "flac",
+                    "-sample_fmt",
+                    "s32",
+                    "-bits_per_raw_sample",
+                    "24",
+                    "-compression_level",
+                    "8",
+                ]
+            )
+            expect = _Expect(
+                codec="flac",
+                duration_s=duration_s,
+                format="flac",
+                bit_depth=24,
+                video=False,
+            )
+        else:
+            argv.extend(["-c:a", CANONICAL_CODEC, "-rf64", "auto"])
+            expect = _Expect(
+                codec=CANONICAL_CODEC,
+                duration_s=duration_s,
+                format="wav",
+                video=False,
+            )
+        self._encode(argv, target, expect, operation="mix", cancel=cancel, log=log)
+        return MixResult(path=target, format=actual, peak_dbfs=peak_dbfs)
+
+    def _measure_mix_peak(
+        self,
+        stems: Sequence[StemMixInput],
+        presentation_gain_db: float,
+        duration_s: float,
+        *,
+        cancel: CancelToken,
+        log: logging.Logger,
+    ) -> float:
+        argv, graph = self._mix_arguments(
+            stems,
+            presentation_gain_db,
+            duration_s,
+            verbose=True,
+        )
+        argv.extend(
+            [
+                "-filter_complex",
+                f"{graph};[out]astats[measured]",
+                "-map",
+                "[measured]",
+                "-f",
+                "null",
+                "-",
+            ]
+        )
+        log.debug("media: measure mix %s", _describe(argv))
+        try:
+            run = process.run_capture(
+                argv,
+                cancel_check=cancel.check,
+                on_stderr_line=lambda line: log.debug("ffmpeg: %s", line),
+            )
+        except TimeoutError as error:
+            raise StemForgeError(
+                errors.MEDIA_ENCODE_FAILED,
+                "ffmpeg could not measure the mix",
+                retryable=True,
+                detail=str(error),
+            ) from error
+        if not run.ok:
+            raise StemForgeError(
+                errors.MEDIA_ENCODE_FAILED,
+                "ffmpeg could not measure the mix",
+                retryable=True,
+                detail=_tail(run.stderr) or None,
+            )
+        peak = _read_peak(run.stderr)
+        if peak is None:
+            raise StemForgeError(
+                errors.MEDIA_ENCODE_FAILED,
+                "ffmpeg could not measure the mix",
+                retryable=True,
+                detail="astats reported no peak",
+            )
+        return peak
+
+    def _mix_arguments(
+        self,
+        stems: Sequence[StemMixInput],
+        presentation_gain_db: float,
+        duration_s: float,
+        *,
+        verbose: bool,
+    ) -> tuple[list[str], str]:
+        argv = [
+            str(self.ffmpeg),
+            "-hide_banner",
+            "-nostats",
+            "-nostdin",
+            "-y",
+            "-v",
+            "info" if verbose else "error",
+        ]
+        if stems:
+            for stem in stems:
+                argv.extend(["-i", str(stem.master)])
+            chain = [
+                f"[{index}:a]volume={_db(stem.gain_db)}dB[stem{index}]"
+                for index, stem in enumerate(stems)
+            ]
+            labels = "".join(f"[stem{index}]" for index in range(len(stems)))
+            chain.append(f"{labels}amix=inputs={len(stems)}:normalize=0:duration=longest[summed]")
+            chain.append(f"[summed]volume={_db(presentation_gain_db)}dB[out]")
+        else:
+            argv.extend(
+                [
+                    "-f",
+                    "lavfi",
+                    "-t",
+                    f"{duration_s:.6f}",
+                    "-i",
+                    "anullsrc=channel_layout=stereo:sample_rate=44100",
+                ]
+            )
+            chain = [f"[0:a]volume={_db(presentation_gain_db)}dB[out]"]
+        return argv, ";".join(chain)
 
     # --- internals ---------------------------------------------------------
 
@@ -847,6 +1106,39 @@ def _as_float(value: object) -> float | None:
     else:
         return None
     return number if math.isfinite(number) else None
+
+
+def _audible_stems(stems: Sequence[StemMixInput]) -> tuple[StemMixInput, ...]:
+    """The Stems the Solo filter leaves in, in their supplied order.
+
+    Solo filtering activates only for a Soloed Stem that is not muted: a Mute
+    wins a Stem that carries both and cannot silence the rest by accident.
+    """
+    solo_active = any(stem.soloed and not stem.muted for stem in stems)
+    return tuple(stem for stem in stems if not stem.muted and (not solo_active or stem.soloed))
+
+
+def _mix_format_for_peak(fmt: MixFormat, peak_dbfs: float) -> MixFormat:
+    """Keep a hot mix out of FLAC, whose integer samples stop at full scale."""
+    if fmt is MixFormat.FLAC and peak_dbfs > 0.0:
+        return MixFormat.WAV
+    return fmt
+
+
+def _mix_target(dst: Path, fmt: MixFormat) -> Path:
+    """The destination with the chosen format's suffix, so the path never lies."""
+    return dst if dst.suffix.lower() == fmt.suffix else dst.with_suffix(fmt.suffix)
+
+
+def _db(value: float) -> str:
+    return f"{value:g}"
+
+
+def _read_peak(text: str) -> float | None:
+    matches = _PEAK_LEVEL.findall(text)
+    if not matches:
+        return None
+    return max(float("-inf") if value == "-inf" else float(value) for value in matches)
 
 
 def _partial_path(dst: Path) -> Path:
