@@ -112,6 +112,48 @@ def test_get_returns_the_full_file_with_range_metadata(media_server: MediaServer
 
 
 @pytest.mark.parametrize(
+    ("name", "content_type"),
+    [
+        ("mix.flac", "audio/flac"),
+        ("mix.wav", "audio/wav"),
+        ("mix.mp3", "audio/mpeg"),
+        ("mix.opus", "audio/mpeg"),
+    ],
+)
+def test_the_content_type_follows_the_file_suffix(
+    media_server: MediaServer, name: str, content_type: str
+) -> None:
+    """A temporary mix is served as FLAC/WAV, not mislabelled as MP3."""
+    tmp = media_server.root / "tmp"
+    tmp.mkdir()
+    (tmp / name).write_bytes(CONTENT)
+
+    status, headers, body = media_server.request("GET", f"/media/tmp/{name}")
+
+    assert status == 200
+    assert headers["content-type"] == content_type
+    assert headers["accept-ranges"] == "bytes"
+    assert body == CONTENT
+
+
+def test_a_suffix_derived_content_type_survives_a_range_request(
+    media_server: MediaServer,
+) -> None:
+    tmp = media_server.root / "tmp"
+    tmp.mkdir()
+    (tmp / "mix.flac").write_bytes(CONTENT)
+
+    status, headers, body = media_server.request(
+        "GET", "/media/tmp/mix.flac", headers={"Range": "bytes=4-9"}
+    )
+
+    assert status == 206
+    assert headers["content-type"] == "audio/flac"
+    assert headers["content-range"] == f"bytes 4-9/{CONTENT_LENGTH}"
+    assert body == CONTENT[4:10]
+
+
+@pytest.mark.parametrize(
     ("range_header", "expected_start", "expected_end"),
     [
         ("bytes=0-", 0, CONTENT_LENGTH - 1),

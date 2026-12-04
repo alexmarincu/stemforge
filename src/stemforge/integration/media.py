@@ -3,7 +3,9 @@
 The supported HTTP surface:
 
 * ``GET`` full file -> ``200`` with ``Accept-Ranges: bytes``, ``Content-Length``
-  and ``Content-Type: audio/mpeg``.
+  and a ``Content-Type`` derived from the file suffix (``.mp3`` -> ``audio/mpeg``,
+  ``.flac`` -> ``audio/flac``, ``.wav`` -> ``audio/wav``; anything else keeps the
+  MP3 fallback).
 * ``Range: bytes=N-`` and ``bytes=N-M`` -> ``206`` with an exact
   ``Content-Range`` and body.
 * ``HEAD`` -> ``405``; suffix (``bytes=-N``), multi-range, malformed, and
@@ -29,6 +31,12 @@ from fastapi.responses import Response, StreamingResponse
 MEDIA_PATH: Final = "/media"
 MEDIA_CONTENT_TYPE: Final = "audio/mpeg"
 DEFAULT_CHUNK_SIZE: Final = 64 * 1024
+
+_CONTENT_TYPES: Final[Mapping[str, str]] = {
+    ".mp3": "audio/mpeg",
+    ".flac": "audio/flac",
+    ".wav": "audio/wav",
+}
 
 _RANGE_PATTERN: Final = re.compile(
     r"^bytes\s*=\s*(\d+)\s*-\s*(\d*)$",
@@ -120,11 +128,16 @@ def serve_media(root: Path, request_path: str, range_header: str | None) -> Medi
     headers = {
         "Accept-Ranges": "bytes",
         "Content-Length": str(length),
-        "Content-Type": MEDIA_CONTENT_TYPE,
+        "Content-Type": _content_type(candidate),
     }
     if byte_range is not None:
         headers["Content-Range"] = f"bytes {start}-{end}/{size}"
     return MediaResponse(status_code, headers, _iter_file(candidate, start, length))
+
+
+def _content_type(path: Path) -> str:
+    """The route's one content type rule: the file's suffix, MP3 as fallback."""
+    return _CONTENT_TYPES.get(path.suffix.lower(), MEDIA_CONTENT_TYPE)
 
 
 def register_media_route(app: FastAPI, root: Path) -> None:
