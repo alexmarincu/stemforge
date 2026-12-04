@@ -28,15 +28,16 @@ The app is not a marketing site. There is no hero, no gradient, no glass, no pla
 no oversized display type, and no light theme. The one image in the shell is the Badge, an amber
 disc with four ink bars; it appears in the rail and in About.
 
-![The StemForge Workspace after a Separation: the left rail lists the demo Track and the main pane lists the Original, Vocals, Instrumental, Drums, Bass, and Other outputs.](docs/screenshots/workspace.png)
+![The StemForge Workspace after a Separation: the left rail lists the demo Track and the main pane lists the Original, Vocals, Instrumental, Drums, Bass, and Other outputs, with the Pitch & Speed card at 100%.](docs/screenshots/workspace.png)
 
 *The Workspace after a Separation. The rail-and-detail shell keeps the Track list, the transport,
-and the Outputs card in one window.*
+and the Outputs card in one window; the Pitch & Speed card sits at 100%.*
 
-![The Pitch card set to plus three semitones, with the +3 version selected and every output listed as shifted.](docs/screenshots/pitch.png)
+![The Pitch & Speed card set to plus three semitones and 90% Speed, with the +3 · 90% version selected and every output listed as shifted.](docs/screenshots/pitch.png)
 
-*A +3 semitone Render, with the version tab active and A/B available in the transport. The amber
-accent appears on the active tab, the primary action, and the progress fill, nowhere else.*
+*A +3 semitone / 90% Speed Render, with the version tab active and the older 100% Render still
+available for A/B. The amber accent appears on the active tab, the primary action, and the progress
+fill, nowhere else.*
 
 ## 2. Colour Palette and Roles
 

@@ -46,17 +46,17 @@ Settings.
 ## Screenshots
 
 <p align="center">
-  <img src="docs/screenshots/workspace.png" width="900" alt="The StemForge Workspace with a separated track: Outputs lists the Original, Vocals, Instrumental, Drums, Bass, and Other.">
+  <img src="docs/screenshots/workspace.png" width="900" alt="The StemForge Workspace with a separated track: Outputs lists the Original, Vocals, Instrumental, Drums, Bass, and Other, and the Pitch &amp; Speed card sits at 100%.">
 </p>
 <p align="center">
-  <sub>The Workspace after a Separation: the Original source, then Vocals, Instrumental, Drums, Bass, and Other.</sub>
+  <sub>The Workspace after a Separation: the Original source, then Vocals, Instrumental, Drums, Bass, and Other; the Pitch &amp; Speed card sits at 100%.</sub>
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/pitch.png" width="900" alt="The Pitch card set to plus 3 semitones, with the +3 version selected and every output listed as shifted.">
+  <img src="docs/screenshots/pitch.png" width="900" alt="The Pitch &amp; Speed card set to plus 3 semitones and 90% Speed, with the +3 · 90% version selected and every output listed as shifted.">
 </p>
 <p align="center">
-  <sub>A +3 semitone Render of every Stem and the Instrumental, with A/B against the Original in the transport.</sub><br>
+  <sub>A +3 semitone / 90% Speed Render of every Stem and the Instrumental, with the older 100% Render still available for A/B.</sub><br>
   <sub>Screenshots use a synthesised demo track.</sub>
 </p>
 
