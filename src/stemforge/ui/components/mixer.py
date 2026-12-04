@@ -1,10 +1,10 @@
 """The per-Track Mixer card: one row per Stem of the active Output version.
 
 Each row carries the Mixer gain and its signed readout; the card head carries
-the Reset action. Mute, Solo, the Updating and Clipping badges, and the failed
-state arrive with #164-#168. The card never owns a player, an Artifact, or
-persisted state: the page supplies the session state and the transport keeps its
-one ``<audio>``.
+the Updating badge, the coded failure with its Retry, and the Reset action. Mute,
+Solo, and Clipping arrive with later tickets. The card never owns a player, an
+Artifact, or persisted state: the page supplies the session state and the
+transport keeps its one ``<audio>``.
 """
 
 from __future__ import annotations
@@ -51,6 +51,9 @@ class MixerCard:
         source_on: bool,
         on_gain: GainCallback,
         on_reset: Callable[[], None],
+        on_retry: Callable[[], None] | None = None,
+        updating: bool = False,
+        error_code: str | None = None,
         unavailable: bool = False,
     ) -> None:
         self._current_track_id = track.track_id
@@ -58,9 +61,14 @@ class MixerCard:
         classes = "sf-card sf-mixer"
         if source_on:
             classes += " is-active"
+        if updating:
+            classes += " is-updating"
         with ui.element("section").classes(classes).mark("mixer-card", "mixer"):
             with ui.element("div").classes("sf-mixer-head"):
                 ui.label(i18n.t("page.mixer_title")).classes("sf-card-title")
+                with ui.element("div").classes("sf-mixer-badge"):
+                    if updating:
+                        ui.label(i18n.t("page.mixer_updating")).mark("mixer-badge-updating")
                 (
                     ui.button(
                         i18n.t("page.mixer_reset"),
@@ -71,11 +79,31 @@ class MixerCard:
                     .classes("sf-control sf-mixer-reset")
                     .mark("mixer-reset")
                 )
+                if error_code is not None:
+                    self._error(error_code, on_retry)
             for role in roles:
                 self._row(role, state, on_gain)
             if unavailable:
                 ui.label(i18n.t("page.mixer_unavailable")).classes("sf-fineprint").mark(
                     "mixer-unavailable"
+                )
+
+    def _error(self, error_code: str, on_retry: Callable[[], None] | None) -> None:
+        copy = formatting.copy_for(error_code)
+        with ui.element("div").classes("sf-mixer-error").mark("mixer-error"):
+            with ui.element("div").classes("sf-mixer-error-copy"):
+                ui.label(copy.headline).classes("sf-notice-headline").mark("mixer-error-headline")
+                ui.label(copy.action).classes("sf-notice-action")
+            if on_retry is not None:
+                (
+                    ui.button(
+                        i18n.t("common.retry"),
+                        on_click=lambda _=None: on_retry(),
+                        color=None,
+                    )
+                    .props("flat dense no-caps size=sm")
+                    .classes("sf-control sf-mixer-retry")
+                    .mark("mixer-retry")
                 )
 
     def _row(self, role: str, state: MixerState, on_gain: GainCallback) -> None:

@@ -332,6 +332,7 @@
   "page.mixer_title": "Mixer",
   "page.mixer_toggle": "Mixer",
   "page.mixer_unavailable": "Mixer indisponibil.",
+  "page.mixer_updating": "Se actualizează",
   "page.now_playing_version": "{name} · {version}",
   "page.or": "sau",
   "page.origin_local": "Fișier local",
