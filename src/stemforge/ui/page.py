@@ -18,6 +18,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
+from enum import StrEnum
 from functools import partial
 from pathlib import Path
 from typing import Final, Protocol
@@ -536,6 +537,41 @@ def _render_unconfigured() -> None:
         ui.label(i18n.t("app.tagline")).classes("text-base")
 
 
+class TransportSourceKind(StrEnum):
+    """Where one playable source comes from."""
+
+    ROW = "row"
+    MIXER = "mixer"
+
+
+@dataclass(frozen=True, slots=True)
+class TransportSource:
+    """One playable source the page's single player can carry.
+
+    A row source mirrors one Output row's Preview; a Mixer source is a temporary
+    mix with no Output row. Only a row source carries a Preview key that the
+    service can resolve, so availability must dispatch on the kind.
+    """
+
+    kind: TransportSourceKind
+    key: str
+    url: str
+    track_id: str
+
+    @property
+    def is_row(self) -> bool:
+        """Whether the service can resolve this source as an Output Preview."""
+        return self.kind is TransportSourceKind.ROW
+
+    @classmethod
+    def for_row(cls, track_id: str, preview: PreviewTarget) -> TransportSource:
+        return cls(TransportSourceKind.ROW, preview.key, preview.url, track_id)
+
+    @classmethod
+    def for_mixer(cls, track_id: str, key: str, url: str) -> TransportSource:
+        return cls(TransportSourceKind.MIXER, key, url, track_id)
+
+
 class WorkspacePage:
     """The variant A shell for one client."""
 
@@ -565,7 +601,7 @@ class WorkspacePage:
         self._last_busy = False
         self._player: ui.audio | None = None
         self._loaded_track_id: str | None = None
-        self._loaded_preview: PreviewTarget | None = None
+        self._loaded_source: TransportSource | None = None
         self._is_playing = False
         self._position_s = 0.0
         self._elapsed_label: ui.label | None = None
@@ -1342,11 +1378,13 @@ class WorkspacePage:
         return preview is not None and (track_id, preview.key) in self._unavailable_previews
 
     def _output_row(self, track: Track, row: OutputRowView, version: OutputVersion) -> None:
+        source = self._loaded_source
         playing = (
             self._loaded_track_id == track.track_id
-            and self._loaded_preview is not None
+            and source is not None
+            and source.is_row
             and row.preview is not None
-            and self._loaded_preview.key == row.preview.key
+            and source.key == row.preview.key
             and self._is_playing
         )
         unavailable = row.preview is None or self._preview_unavailable(track.track_id, row.preview)
@@ -1499,13 +1537,10 @@ class WorkspacePage:
                 button.set_enabled(not self._busy())
 
     def _current_row(self, track: Track, rows: Sequence[OutputRowView]) -> OutputRowView | None:
-        if self._loaded_track_id == track.track_id and self._loaded_preview is not None:
+        source = self._loaded_source
+        if self._loaded_track_id == track.track_id and source is not None and source.is_row:
             match = next(
-                (
-                    row
-                    for row in rows
-                    if row.preview is not None and row.preview.key == self._loaded_preview.key
-                ),
+                (row for row in rows if row.preview is not None and row.preview.key == source.key),
                 None,
             )
             if match is not None:
@@ -1538,9 +1573,11 @@ class WorkspacePage:
         )
         if manages_player:
             rows = view.active.outputs
-            still_present = self._loaded_preview is not None and any(
-                row.preview is not None and row.preview.key == self._loaded_preview.key
-                for row in rows
+            source = self._loaded_source
+            still_present = (
+                source is not None
+                and source.is_row
+                and any(row.preview is not None and row.preview.key == source.key for row in rows)
             )
             if not still_present:
                 if self._player is not None:
@@ -1548,14 +1585,17 @@ class WorkspacePage:
                 self._is_playing = False
                 self._position_s = 0.0
                 first = next((row for row in rows if row.preview is not None), None)
-                self._loaded_preview = first.preview if first is not None else None
+                self._loaded_source = (
+                    TransportSource.for_row(track_id, first.preview)
+                    if first is not None and first.preview is not None
+                    else None
+                )
                 if (
-                    first is not None
-                    and first.preview is not None
+                    self._loaded_source is not None
                     and self._player is not None
                     and self._playback_allowed()
                 ):
-                    self._player.set_source(first.preview.url)
+                    self._player.set_source(self._loaded_source.url)
                     self._player.seek(0.0)
         self._refresh_playback()
 
@@ -1598,8 +1638,9 @@ class WorkspacePage:
             return
         same = (
             self._loaded_track_id == track.track_id
-            and self._loaded_preview is not None
-            and self._loaded_preview.key == preview.key
+            and self._loaded_source is not None
+            and self._loaded_source.is_row
+            and self._loaded_source.key == preview.key
         )
         if same and self._is_playing:
             self._pause()
@@ -1607,23 +1648,28 @@ class WorkspacePage:
         self._start_preview(track, row, resume=same)
 
     def _start_preview(self, track: Track, row: OutputRowView, *, resume: bool) -> None:
-        player = self._player
         preview = row.preview
-        if player is None or preview is None or not self._playback_allowed():
+        if preview is None:
             return
         self._unavailable_previews.discard((track.track_id, preview.key))
+        self._start_source(TransportSource.for_row(track.track_id, preview), resume=resume)
+
+    def _start_source(self, source: TransportSource, *, resume: bool = False) -> None:
+        player = self._player
+        if player is None or not self._playback_allowed():
+            return
         if resume:
             player.play()
         else:
             player.pause()
             self._position_s = 0.0
-            player.set_source(preview.url)
+            player.set_source(source.url)
             # The element outlives the Track: reset its clock explicitly so a
             # reused source cannot resume at the previous Track's position.
             player.seek(0.0)
             player.play()
-        self._loaded_track_id = track.track_id
-        self._loaded_preview = preview
+        self._loaded_track_id = source.track_id
+        self._loaded_source = source
         self._is_playing = True
         self._refresh_playback()
 
@@ -1661,58 +1707,60 @@ class WorkspacePage:
     def _reconcile_playback(self) -> None:
         """Stop when a Job removed or replaced the file that is currently playing.
 
-        Ask only about the loaded key: rebuilding every Output row here would
-        re-read every render manifest on each poll.
+        Ask only about the loaded source: rebuilding every Output row here would
+        re-read every render manifest on each poll. A non-row source has no
+        Preview key the service can resolve, so its availability check is not
+        the row check.
         """
-        if self._loaded_track_id is None:
+        source = self._loaded_source
+        if source is None or self._loaded_track_id is None:
             return
         track = next(
-            (
-                item
-                for item in self.service.snapshot().tracks
-                if item.track_id == self._loaded_track_id
-            ),
+            (item for item in self.service.snapshot().tracks if item.track_id == source.track_id),
             None,
         )
         if track is None:
-            self._mark_preview_unavailable(self._loaded_track_id)
+            self._mark_preview_unavailable(source.track_id)
             return
-        if self._loaded_preview is None:
+        if not source.is_row:
             return
-        if not self.service.preview_available(track.track_id, self._loaded_preview.key):
+        if not self.service.preview_available(track.track_id, source.key):
             self._mark_preview_unavailable(track.track_id)
 
     def _on_player_error(self) -> None:
         """The browser's ``<audio>`` error handler maps to playback.unavailable."""
-        track_id = self._loaded_track_id
-        if track_id is not None:
-            self._mark_preview_unavailable(track_id)
+        if self._loaded_track_id is None:
+            return
+        source = self._loaded_source
+        if source is not None:
+            self._mark_preview_unavailable(source.track_id)
 
     def _mark_preview_unavailable(self, track_id: str) -> None:
         if self._player is not None:
             self._player.pause()
-        if self._loaded_preview is not None:
-            self._unavailable_previews.add((track_id, self._loaded_preview.key))
+        source = self._loaded_source
+        if source is not None:
+            self._unavailable_previews.add((track_id, source.key))
         self._is_playing = False
         self._position_s = 0.0
         self._loaded_track_id = None
-        self._loaded_preview = None
+        self._loaded_source = None
         fallback = self._fallback_version(track_id)
         if fallback is None:
             if self._player is not None:
                 self._player.set_source("")
         else:
-            key, preview = fallback
+            key, fallback_source = fallback
             self._active_key[track_id] = key
             if self._player is not None and self._playback_allowed():
-                self._player.set_source(preview.url)
+                self._player.set_source(fallback_source.url)
                 self._player.seek(0.0)
-            self._loaded_track_id = track_id
-            self._loaded_preview = preview
+            self._loaded_track_id = fallback_source.track_id
+            self._loaded_source = fallback_source
         toast(formatting.copy_for(errors.PLAYBACK_UNAVAILABLE).headline, type="negative")
         self._refresh_playback()
 
-    def _fallback_version(self, track_id: str) -> tuple[str, PreviewTarget] | None:
+    def _fallback_version(self, track_id: str) -> tuple[str, TransportSource] | None:
         """Original first, then the other sets, then the active one."""
         track = next(
             (item for item in self.service.snapshot().tracks if item.track_id == track_id),
@@ -1736,7 +1784,7 @@ class WorkspacePage:
                     continue
                 if self._preview_unavailable(track_id, row.preview):
                     continue
-                return version.key, row.preview
+                return version.key, TransportSource.for_row(track_id, row.preview)
         return None
 
     def _seek(self, event: events.ValueChangeEventArguments[float | None]) -> None:
@@ -1745,7 +1793,13 @@ class WorkspacePage:
         if event.value is None:
             return
         self._position_s = float(event.value)
-        if self._player is not None and self._loaded_track_id == self._selected_id:
+        source = self._loaded_source
+        if (
+            self._player is not None
+            and source is not None
+            and source.track_id == self._selected_id
+            and self._loaded_track_id == self._selected_id
+        ):
             self._player.seek(self._position_s)
 
     def _playback_allowed(self) -> bool:
@@ -2669,7 +2723,7 @@ class WorkspacePage:
         if self._loaded_track_id == track.track_id:
             self._pause()
             self._loaded_track_id = None
-            self._loaded_preview = None
+            self._loaded_source = None
         if self._track_owns_active_job(track.track_id):
             toast(i18n.t("page.removing"), type="info")
         try:
