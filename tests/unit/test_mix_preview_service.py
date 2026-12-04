@@ -207,6 +207,53 @@ def test_neutral_mixer_state_defaults_to_zero_db_unmuted_and_unsoloed() -> None:
     assert soloed.audible_roles(FOUR_STEMS) == ("bass",)
 
 
+def test_each_role_gain_reaches_the_mix_inputs(tmp_path: Path) -> None:
+    store, workspace, track = _deps(tmp_path)
+    _commit_separation(store, gain_db=-1.5)
+    media = _MixMedia()
+    service = _service(store, workspace, media)
+    state = (
+        MixerState.neutral(FOUR_STEMS)
+        .with_channel("vocals", MixerChannelState(gain_db=6.0))
+        .with_channel("drums", MixerChannelState(gain_db=-6.0))
+        .with_channel("bass", MixerChannelState(gain_db=0.5))
+    )
+
+    service.request_mix_preview(track, "original", state)
+    assert _wait(service).status == "ready"
+
+    ((inputs, _dst, gain_db, _fmt),) = media.calls
+    assert {stem.role: stem.gain_db for stem in inputs} == {
+        "vocals": 6.0,
+        "drums": -6.0,
+        "bass": 0.5,
+        "other": 0.0,
+    }
+    assert gain_db == -1.5
+
+
+def test_reset_produces_neutral_gains_and_clears_mute_and_solo(tmp_path: Path) -> None:
+    store, workspace, track = _deps(tmp_path)
+    _commit_separation(store)
+    media = _MixMedia()
+    service = _service(store, workspace, media)
+    shaped = (
+        MixerState.neutral(FOUR_STEMS)
+        .with_channel("vocals", MixerChannelState(gain_db=6.0, muted=True))
+        .with_channel("drums", MixerChannelState(gain_db=-3.0, soloed=True))
+    )
+    reset = shaped.reset(FOUR_STEMS)
+
+    assert all(reset.channel(role) == MixerChannelState() for role in (*FOUR_STEMS, "instrumental"))
+
+    service.request_mix_preview(track, "original", reset)
+    assert _wait(service).status == "ready"
+
+    ((inputs, _dst, _gain, _fmt),) = media.calls
+    assert all(stem.gain_db == 0 for stem in inputs)
+    assert not any(stem.muted or stem.soloed for stem in inputs)
+
+
 def test_the_original_version_mixes_the_separation_masters_with_its_gain(
     tmp_path: Path,
 ) -> None:

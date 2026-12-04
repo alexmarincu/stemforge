@@ -53,6 +53,15 @@ def test_duration_is_m_ss_and_handles_hours() -> None:
     assert formatting.format_duration(-1) == "—"
 
 
+def test_mixer_gain_is_signed_to_one_decimal_with_the_ui_minus() -> None:
+    assert formatting.format_gain_db(6.0) == "+6.0 dB"
+    assert formatting.format_gain_db(0.0) == "0.0 dB"
+    assert formatting.format_gain_db(-0.0) == "0.0 dB"
+    assert formatting.format_gain_db(-6.0) == "\u22126.0 dB"
+    assert formatting.format_gain_db(-24.0) == "\u221224.0 dB"
+    assert formatting.format_gain_db(12.0) == "+12.0 dB"
+
+
 def test_audio_facts_are_compact_and_readable() -> None:
     assert formatting.format_sample_rate(44_100) == "44.1 kHz"
     assert formatting.format_sample_rate(48_000) == "48 kHz"
