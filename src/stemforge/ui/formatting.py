@@ -374,6 +374,22 @@ def format_speed(speed_percent: int) -> str:
     return f"{speed_percent}%"
 
 
+def format_gain_db(gain_db: float) -> str:
+    """Format a Mixer gain with one decimal and an explicit sign.
+
+    Zero carries no sign so a neutral row reads plainly; the minus is the same
+    Unicode character the rest of the UI uses, not a hyphen.
+    """
+    value = round(float(gain_db), 1)
+    if value == 0:
+        magnitude = "0.0"
+    elif value > 0:
+        magnitude = f"+{value:.1f}"
+    else:
+        magnitude = f"\u2212{abs(value):.1f}"
+    return i18n.t("page.mixer_gain_value", db=magnitude)
+
+
 def role_label(role: str) -> str:
     """The display name for one role, resolved from its stable role key.
 

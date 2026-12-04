@@ -1,17 +1,18 @@
 """The per-Track Mixer card: one row per Stem of the active Output version.
 
-#162 renders the rows read-only in presentation order; the mute, solo, gain, and
-reset controls arrive with #163-#168. The card never owns a player, an
-Artifact, or persisted state: the page supplies the session state and the
-transport keeps its one ``<audio>``.
+Each row carries the Mixer gain and its signed readout; the card head carries
+the Reset action. Mute, Solo, the Updating and Clipping badges, and the failed
+state arrive with #164-#168. The card never owns a player, an Artifact, or
+persisted state: the page supplies the session state and the transport keeps its
+one ``<audio>``.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from typing import TYPE_CHECKING
+from collections.abc import Callable, Sequence
+from typing import TYPE_CHECKING, Final
 
-from nicegui import ui
+from nicegui import events, ui
 
 from stemforge import i18n
 from stemforge.domain.models import Track
@@ -20,12 +21,25 @@ from stemforge.ui import formatting
 if TYPE_CHECKING:
     from stemforge.application import MixerState
 
+MIN_GAIN_DB: Final = -24.0
+MAX_GAIN_DB: Final = 12.0
+GAIN_STEP_DB: Final = 0.5
+
+GainCallback = Callable[[str, float], None]
+
+
+def _snap_gain(value: float) -> float:
+    """Clamp to the shared range and snap to a half-decibel step."""
+    stepped = round(value / GAIN_STEP_DB) * GAIN_STEP_DB
+    return max(MIN_GAIN_DB, min(MAX_GAIN_DB, stepped))
+
 
 class MixerCard:
-    """The Mixer card's read-only presentation for one selected Track."""
+    """The Mixer card's controls for one selected Track."""
 
     def __init__(self) -> None:
         self._current_track_id: str | None = None
+        self._readouts: dict[str, ui.label] = {}
 
     @ui.refreshable_method
     def build(
@@ -35,24 +49,73 @@ class MixerCard:
         roles: Sequence[str],
         state: MixerState,
         source_on: bool,
+        on_gain: GainCallback,
+        on_reset: Callable[[], None],
         unavailable: bool = False,
     ) -> None:
-        del state  # #163 reads the controls; #162 only proves the Stem rows.
         self._current_track_id = track.track_id
+        self._readouts = {}
         classes = "sf-card sf-mixer"
         if source_on:
             classes += " is-active"
         with ui.element("section").classes(classes).mark("mixer-card", "mixer"):
             with ui.element("div").classes("sf-mixer-head"):
                 ui.label(i18n.t("page.mixer_title")).classes("sf-card-title")
-            for role in roles:
-                with (
-                    ui.element("div").classes("sf-mixer-row").mark("mixer-row", f"mixer-row-{role}")
-                ):
-                    ui.label(formatting.role_label(role)).classes("sf-mixer-stem").mark(
-                        "mixer-stem", f"mixer-stem-{role}"
+                (
+                    ui.button(
+                        i18n.t("page.mixer_reset"),
+                        on_click=lambda _=None: self._reset(on_reset),
+                        color=None,
                     )
+                    .props("flat dense no-caps size=sm")
+                    .classes("sf-control sf-mixer-reset")
+                    .mark("mixer-reset")
+                )
+            for role in roles:
+                self._row(role, state, on_gain)
             if unavailable:
                 ui.label(i18n.t("page.mixer_unavailable")).classes("sf-fineprint").mark(
                     "mixer-unavailable"
                 )
+
+    def _row(self, role: str, state: MixerState, on_gain: GainCallback) -> None:
+        gain_db = state.channel(role).gain_db
+        with ui.element("div").classes("sf-mixer-row").mark("mixer-row", f"mixer-row-{role}"):
+            ui.label(formatting.role_label(role)).classes("sf-mixer-stem").mark(
+                "mixer-stem", f"mixer-stem-{role}"
+            )
+            (
+                ui.slider(
+                    min=MIN_GAIN_DB,
+                    max=MAX_GAIN_DB,
+                    step=GAIN_STEP_DB,
+                    value=gain_db,
+                    on_change=lambda event, item=role: self._gain_changed(item, event, on_gain),
+                )
+                .props("dense track-size=5px thumb-size=12px")
+                .classes("sf-mixer-gain")
+                .mark("mixer-gain", f"mixer-gain-{role}")
+            )
+            self._readouts[role] = (
+                ui.label(formatting.format_gain_db(gain_db))
+                .classes("sf-mixer-db")
+                .mark("mixer-db", f"mixer-db-{role}")
+            )
+
+    def _gain_changed(
+        self,
+        role: str,
+        event: events.ValueChangeEventArguments[float | None],
+        on_gain: GainCallback,
+    ) -> None:
+        if event.value is None:
+            return
+        gain_db = _snap_gain(float(event.value))
+        readout = self._readouts.get(role)
+        if readout is not None:
+            readout.set_text(formatting.format_gain_db(gain_db))
+        on_gain(role, gain_db)
+
+    def _reset(self, on_reset: Callable[[], None]) -> None:
+        on_reset()
+        self.build.refresh()

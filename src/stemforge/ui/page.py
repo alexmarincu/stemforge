@@ -1196,8 +1196,37 @@ class WorkspacePage:
             roles=roles,
             state=self._mixer_state(track.track_id, roles),
             source_on=track.track_id in self._mixer_on,
+            on_gain=lambda role, gain_db: self._set_mixer_gain(track, view, role, gain_db),
+            on_reset=lambda: self._reset_mixer(track, view),
             unavailable=track.track_id in self._mixer_unavailable,
         )
+
+    def _set_mixer_gain(
+        self,
+        track: Track,
+        view: TrackOutputView,
+        role: str,
+        gain_db: float,
+    ) -> None:
+        """Store one row's gain and re-render only while the Mixer source is on."""
+        state = self._mixer_state(track.track_id, self._mixer_roles(view))
+        channel = replace(state.channel(role), gain_db=gain_db)
+        self._mixer_states[track.track_id] = state.with_channel(role, channel)
+        self._rerender_mixer(track, view)
+
+    def _reset_mixer(self, track: Track, view: TrackOutputView) -> None:
+        """Return every channel to neutral, keeping the Mixer source as it was."""
+        roles = self._mixer_roles(view)
+        if not roles:
+            return
+        self._mixer_states[track.track_id] = self._mixer_state(track.track_id, roles).reset(roles)
+        self._rerender_mixer(track, view)
+
+    def _rerender_mixer(self, track: Track, view: TrackOutputView) -> None:
+        if track.track_id not in self._mixer_on:
+            return
+        state = self._mixer_states[track.track_id]
+        self.service.request_mix_preview(track, view.active.key, state)
 
     def _mixer_source(self, track_id: str) -> TransportSource | None:
         target = self.service.mix_preview_target(track_id)
@@ -1828,20 +1857,30 @@ class WorkspacePage:
             self._loaded_source = None
 
     def _poll_mixer(self) -> None:
-        """Start the single player on a finished Mixer render exactly once."""
+        """Swap the single player to a finished Mixer render exactly once.
+
+        A re-render replaces the file under a loaded Mixer source; it must keep
+        the clock and the play state, so a paused player stays paused.
+        """
         for track_id in tuple(self._mixer_on):
             target = self.service.mix_preview_target(track_id)
             if target.status != "ready" or not target.url:
                 continue
             source = self._loaded_source
-            if (
-                self._loaded_track_id == track_id
-                and source is not None
-                and not source.is_row
-                and source.key == target.key
-            ):
+            loaded_mixer = (
+                self._loaded_track_id == track_id and source is not None and not source.is_row
+            )
+            if loaded_mixer and source is not None and source.key == target.key:
                 continue
-            self._start_source(TransportSource.for_mixer(track_id, target.key, target.url))
+            replacement = TransportSource.for_mixer(track_id, target.key, target.url)
+            if loaded_mixer:
+                self._start_source(
+                    replacement,
+                    position=self._position_s,
+                    play=self._is_playing,
+                )
+            else:
+                self._start_source(replacement)
 
     def _toggle_row(self, track: Track, row: OutputRowView) -> None:
         preview = row.preview
@@ -1865,7 +1904,14 @@ class WorkspacePage:
         self._unavailable_previews.discard((track.track_id, preview.key))
         self._start_source(TransportSource.for_row(track.track_id, preview), resume=resume)
 
-    def _start_source(self, source: TransportSource, *, resume: bool = False) -> None:
+    def _start_source(
+        self,
+        source: TransportSource,
+        *,
+        resume: bool = False,
+        position: float = 0.0,
+        play: bool = True,
+    ) -> None:
         player = self._player
         if player is None or not self._playback_allowed():
             return
@@ -1873,15 +1919,16 @@ class WorkspacePage:
             player.play()
         else:
             player.pause()
-            self._position_s = 0.0
+            self._position_s = position
             player.set_source(source.url)
-            # The element outlives the Track: reset its clock explicitly so a
+            # The element outlives the Track: set its clock explicitly so a
             # reused source cannot resume at the previous Track's position.
-            player.seek(0.0)
-            player.play()
+            player.seek(position)
+            if play:
+                player.play()
         self._loaded_track_id = source.track_id
         self._loaded_source = source
-        self._is_playing = True
+        self._is_playing = True if resume else play
         self._refresh_playback()
 
     def _pause(self) -> None:
@@ -1934,13 +1981,18 @@ class WorkspacePage:
             self._mark_preview_unavailable(source.track_id)
             return
         if not source.is_row:
-            if self._loaded_track_id in self._mixer_on and not self.service.mix_preview_available(
-                track.track_id, source.key
-            ):
-                self.service.stop_mix_preview(track.track_id)
-                self._mixer_on.discard(track.track_id)
-                self._mixer_dry.pop(track.track_id, None)
-                self._mark_preview_unavailable(track.track_id)
+            if self._loaded_track_id not in self._mixer_on:
+                return
+            if self.service.mix_preview_available(track.track_id, source.key):
+                return
+            target = self.service.mix_preview_target(track.track_id)
+            if target.status in ("rendering", "ready") and target.key != source.key:
+                # A newer mix replaced this file; the poll swaps it in place.
+                return
+            self.service.stop_mix_preview(track.track_id)
+            self._mixer_on.discard(track.track_id)
+            self._mixer_dry.pop(track.track_id, None)
+            self._mark_preview_unavailable(track.track_id)
             return
         if not self.service.preview_available(track.track_id, source.key):
             self._mark_preview_unavailable(track.track_id)
