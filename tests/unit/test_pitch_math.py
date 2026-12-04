@@ -14,11 +14,14 @@ import pytest
 from stemforge.domain.models import RenderScope
 from stemforge.engines.pitch import (
     MAX_SEMITONES,
+    MAX_SPEED_PERCENT,
     MIN_SEMITONES,
+    MIN_SPEED_PERCENT,
     render_key_for,
     semitone_ratio,
     shifted_frequency,
-    validate_semitones,
+    validate_pitch_pair,
+    validate_speed,
 )
 from stemforge.pipeline.gain import PEAK_TARGET_DBFS, max_peak_dbfs, presentation_gain
 
@@ -32,28 +35,73 @@ def test_semitone_range_includes_the_bounds() -> None:
     for semitones in range(MIN_SEMITONES, MAX_SEMITONES + 1):
         if semitones == 0:
             continue
-        assert validate_semitones(semitones) == semitones
+        assert validate_pitch_pair(semitones, 90) == (semitones, 90)
 
 
 @pytest.mark.unit
 @pytest.mark.parametrize("semitones", [-13, 13, -100, 100])
 def test_semitone_range_rejects_out_of_range_values(semitones: int) -> None:
     with pytest.raises(ValueError, match="between -12 and 12"):
-        validate_semitones(semitones)
-
-
-@pytest.mark.unit
-def test_zero_semitones_is_not_a_render() -> None:
-    # The UI disables Render at 0; the Original is the 0 view.
-    with pytest.raises(ValueError, match="0"):
-        validate_semitones(0)
+        validate_pitch_pair(semitones, 90)
 
 
 @pytest.mark.unit
 @pytest.mark.parametrize("value", [1.5, "3", None, True, False])
 def test_semitone_range_rejects_non_integers(value: object) -> None:
     with pytest.raises(ValueError, match="integer"):
-        validate_semitones(value)  # type: ignore[arg-type]
+        validate_pitch_pair(value, 90)  # type: ignore[arg-type]
+
+
+# --- Speed and pair validation ---------------------------------------------
+
+
+@pytest.mark.unit
+def test_speed_range_covers_every_integer_percent_between_the_bounds() -> None:
+    assert MIN_SPEED_PERCENT == 50
+    assert MAX_SPEED_PERCENT == 150
+    for speed in range(MIN_SPEED_PERCENT, MAX_SPEED_PERCENT + 1):
+        assert validate_speed(speed) == speed
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("speed", [49, 151, 0, -100, 200])
+def test_speed_range_rejects_out_of_range_values(speed: int) -> None:
+    with pytest.raises(ValueError, match="between 50 and 150"):
+        validate_speed(speed)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("value", [90.5, "90", None, True, False])
+def test_speed_range_rejects_non_integers(value: object) -> None:
+    with pytest.raises(ValueError, match="integer"):
+        validate_speed(value)  # type: ignore[arg-type]
+
+
+@pytest.mark.unit
+def test_the_original_pair_is_not_a_render() -> None:
+    with pytest.raises(ValueError, match="Original"):
+        validate_pitch_pair(0, 100)
+
+
+@pytest.mark.unit
+def test_zero_semitones_at_a_non_neutral_speed_is_a_render() -> None:
+    assert validate_pitch_pair(0, 90) == (0, 90)
+    assert validate_pitch_pair(0, 50) == (0, 50)
+    assert validate_pitch_pair(0, 150) == (0, 150)
+
+
+@pytest.mark.unit
+def test_a_pitch_shift_at_full_speed_is_a_render() -> None:
+    assert validate_pitch_pair(3, 100) == (3, 100)
+    assert validate_pitch_pair(-12, 150) == (-12, 150)
+
+
+@pytest.mark.unit
+def test_pair_validation_rejects_an_invalid_component() -> None:
+    with pytest.raises(ValueError, match="semitones"):
+        validate_pitch_pair(13, 90)
+    with pytest.raises(ValueError, match="speed"):
+        validate_pitch_pair(0, 49)
 
 
 # --- Frequency helpers ------------------------------------------------------
@@ -117,6 +165,17 @@ def test_render_key_is_pinned_for_the_fixture() -> None:
 
 
 @pytest.mark.unit
+def test_render_key_is_byte_for_byte_stable_at_full_speed() -> None:
+    assert _key(speed_percent=100) == RENDER_KEY_ABC123
+
+
+@pytest.mark.unit
+def test_render_key_separates_speed_only_when_it_is_not_full() -> None:
+    assert _key(speed_percent=90) != _key(speed_percent=100)
+    assert _key(semitones=0, speed_percent=50) != _key(semitones=0, speed_percent=90)
+
+
+@pytest.mark.unit
 def test_render_key_separates_scope() -> None:
     assert _key(scope=RenderScope.ORIGINAL) != _key(scope=RenderScope.STEMS)
 
@@ -144,9 +203,10 @@ def test_render_key_separates_inputs_and_ignores_their_order() -> None:
 
 
 @pytest.mark.unit
-def test_render_key_requires_a_semitone_and_at_least_one_input() -> None:
-    with pytest.raises(ValueError, match="0"):
+def test_render_key_requires_a_non_original_pair_and_at_least_one_input() -> None:
+    with pytest.raises(ValueError, match="Original"):
         _key(semitones=0)
+    assert _key(semitones=0, speed_percent=90)
     with pytest.raises(ValueError, match="hash"):
         _key(input_hashes=[])
 

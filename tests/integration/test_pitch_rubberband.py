@@ -217,20 +217,119 @@ def test_shift_matches_equal_temperament_and_preserves_tempo(
     assert abs(wav.duration_s - TONE_DURATION_S) <= DURATION_TOLERANCE_S
 
 
+@pytest.mark.parametrize("speed_percent", [50, 90, 150])
+def test_speed_only_render_keeps_the_pitch_and_scales_the_duration(
+    engine: RubberBandEngine,
+    media: FfmpegTool,
+    tone: Path,
+    tmp_path: Path,
+    speed_percent: int,
+) -> None:
+    output = tmp_path / f"tone-speed-{speed_percent}.wav"
+
+    engine.shift(
+        tone,
+        output,
+        semitones=0,
+        speed_percent=speed_percent,
+        cancel=CancelToken(),
+        log=LOG,
+    )
+
+    wav = read_wav(output)
+    measured = measure_frequency(wav)
+    info = media.probe(output)
+    expected_duration = TONE_DURATION_S * 100.0 / speed_percent
+    print(
+        f"{speed_percent:3d}% | expected {expected_duration:.3f} s | "
+        f"{info.duration_s:.3f} s | {measured:.3f} Hz"
+    )
+
+    assert measured == pytest.approx(TONE_HZ, rel=0.002)
+    assert info.codec == "pcm_f32le"
+    assert info.sample_rate == 44_100
+    assert info.channels == 2
+    assert abs(info.duration_s - expected_duration) <= DURATION_TOLERANCE_S
+    assert abs(wav.duration_s - expected_duration) <= DURATION_TOLERANCE_S
+    assert not list(tmp_path.glob("*.partial*"))
+
+
+def test_combined_pitch_and_speed_render_applies_both_dimensions(
+    engine: RubberBandEngine,
+    media: FfmpegTool,
+    tone: Path,
+    tmp_path: Path,
+) -> None:
+    output = tmp_path / "tone-plus-3-at-90.wav"
+
+    engine.shift(
+        tone,
+        output,
+        semitones=3,
+        speed_percent=90,
+        cancel=CancelToken(),
+        log=LOG,
+    )
+
+    wav = read_wav(output)
+    measured = measure_frequency(wav)
+    expected = shifted_frequency(TONE_HZ, 3)
+    error_semitones = 12.0 * math.log2(measured / expected)
+    expected_duration = TONE_DURATION_S * 100.0 / 90.0
+    info = media.probe(output)
+    print(
+        f"+3 st / 90% | expected {expected:.3f} Hz {expected_duration:.3f} s | "
+        f"{measured:.3f} Hz {info.duration_s:.3f} s"
+    )
+
+    assert abs(error_semitones) <= SEMITONE_TOLERANCE
+    assert abs(info.duration_s - expected_duration) <= DURATION_TOLERANCE_S
+    assert not list(tmp_path.glob("*.partial*"))
+
+
+def test_the_original_pair_is_rejected_before_any_file_is_written(
+    engine: RubberBandEngine, tone: Path, tmp_path: Path
+) -> None:
+    output = tmp_path / "original.wav"
+
+    with pytest.raises(ValueError, match="Original"):
+        engine.shift(
+            tone,
+            output,
+            semitones=0,
+            speed_percent=100,
+            cancel=CancelToken(),
+            log=LOG,
+        )
+
+    assert not output.exists()
+    assert not list(tmp_path.glob("*.partial*"))
+
+
 def test_the_fixture_itself_measures_440_hz(tone: Path) -> None:
     """Control: the zero-crossing estimator must find the generated tone."""
     assert measure_frequency(read_wav(tone)) == pytest.approx(TONE_HZ, rel=0.002)
 
 
+@pytest.mark.parametrize(
+    ("semitones", "speed_percent"),
+    [(3, 100), (3, 90)],
+    ids=["pitch", "combined"],
+)
 def test_progress_is_monotonic_and_covers_both_passes(
-    engine: RubberBandEngine, tone: Path, tmp_path: Path
+    engine: RubberBandEngine,
+    tone: Path,
+    tmp_path: Path,
+    semitones: int,
+    speed_percent: int,
 ) -> None:
     events: list[tuple[float, str, str]] = []
 
     engine.shift(
         tone,
-        tmp_path / "progress.wav",
-        semitones=3,
+        tmp_path / f"progress-{semitones:+d}-{speed_percent}.wav",
+        semitones=semitones,
+        speed_percent=speed_percent,
         cancel=CancelToken(),
         log=LOG,
         progress=lambda fraction, stage, detail: events.append((fraction, stage, detail)),
@@ -405,6 +504,7 @@ def render(
     semitones: int,
     scope: RenderScope,
     job_id: str,
+    speed_percent: int = 100,
     events: list[tuple[float, str | None, str | None]] | None = None,
 ) -> PitchRenderSet:
     return run_pitch_job(
@@ -414,6 +514,7 @@ def render(
         media=media,
         source_id=source_id,
         semitones=semitones,
+        speed_percent=speed_percent,
         scope=scope,
         title="Pitch Fixture",
         artist="StemForge Tests",
@@ -469,6 +570,12 @@ def test_master_and_stems_renders_have_distinct_keys_and_never_cross_satisfy(
     )
     assert master.artifact.manifest["scope"] == "original"
     assert master.artifact.manifest["semitones"] == 3
+    assert master.artifact.manifest["speed_percent"] == 100
+    assert master.artifact.manifest["duration_s"] == pytest.approx(
+        TONE_DURATION_S, abs=DURATION_TOLERANCE_S
+    )
+    assert master.speed_percent == 100
+    assert master.duration_s == pytest.approx(TONE_DURATION_S, abs=DURATION_TOLERANCE_S)
     assert stems.artifact.manifest["scope"] == "stems"
     assert sorted(master.masters) == ["original"]
     assert sorted(stems.masters) == ["bass", "drums", "instrumental", "other", "vocals"]
@@ -505,6 +612,80 @@ def test_master_and_stems_renders_have_distinct_keys_and_never_cross_satisfy(
     )
     assert repeated.artifact.render_key == master.artifact.render_key
     assert len(list(store.renders_dir.iterdir())) == 2
+
+
+def test_a_job_renders_a_zero_semitone_speed_pair_and_keys_it_by_the_pair(
+    tmp_path: Path,
+    engine: RubberBandEngine,
+    media: FfmpegTool,
+    tone: Path,
+) -> None:
+    store = make_store(tmp_path)
+    source_id = commit_source(store, tone)
+
+    rendered = render(
+        store,
+        engine,
+        media,
+        source_id,
+        semitones=0,
+        speed_percent=90,
+        scope=RenderScope.ORIGINAL,
+        job_id="job-speed",
+    )
+
+    info = media.probe(rendered.masters["original"])
+    expected_duration = TONE_DURATION_S * 100.0 / 90.0
+    assert abs(info.duration_s - expected_duration) <= DURATION_TOLERANCE_S
+    assert rendered.semitones == 0
+    assert rendered.speed_percent == 90
+    assert rendered.duration_s == pytest.approx(expected_duration, abs=DURATION_TOLERANCE_S)
+    assert rendered.artifact.manifest["schema_version"] == 2
+    assert rendered.artifact.manifest["semitones"] == 0
+    assert rendered.artifact.manifest["speed_percent"] == 90
+    assert rendered.artifact.manifest["duration_s"] == pytest.approx(
+        expected_duration, abs=DURATION_TOLERANCE_S
+    )
+
+    repeated = render(
+        store,
+        engine,
+        media,
+        source_id,
+        semitones=0,
+        speed_percent=90,
+        scope=RenderScope.ORIGINAL,
+        job_id="job-speed-repeat",
+    )
+    assert repeated.artifact.render_key == rendered.artifact.render_key
+    assert len(list(store.renders_dir.iterdir())) == 1
+
+    other_speed = render(
+        store,
+        engine,
+        media,
+        source_id,
+        semitones=0,
+        speed_percent=50,
+        scope=RenderScope.ORIGINAL,
+        job_id="job-slower",
+    )
+    assert other_speed.artifact.render_key != rendered.artifact.render_key
+    assert len(list(store.renders_dir.iterdir())) == 2
+
+    with pytest.raises(ValueError, match="Original"):
+        render(
+            store,
+            engine,
+            media,
+            source_id,
+            semitones=0,
+            speed_percent=100,
+            scope=RenderScope.ORIGINAL,
+            job_id="job-original",
+        )
+    assert len(list(store.renders_dir.iterdir())) == 2
+    assert list(store.staging_dir.iterdir()) == []
 
 
 def test_shifted_instrumental_equals_the_sum_of_the_shifted_non_vocal_stems(
@@ -650,10 +831,12 @@ class CancellingEngine:
         dst: Path,
         *,
         semitones: int,
+        speed_percent: int = 100,
         cancel: CancelToken,
         log: logging.Logger,
         progress: object = None,
     ) -> None:
+        del semitones, speed_percent, log, progress
         shutil.copyfile(src, dst)
         self.shifts += 1
         cancel.cancel()
@@ -741,8 +924,17 @@ def test_a_broken_binary_override_is_coded_as_engine_missing(
     assert not (tmp_path / "out.wav").exists()
 
 
+@pytest.mark.parametrize(
+    ("semitones", "speed_percent"),
+    [(3, 100), (0, 90), (3, 90)],
+    ids=["pitch", "speed", "combined"],
+)
 def test_cancelling_the_real_cli_kills_the_process_and_removes_the_partial(
-    engine: RubberBandEngine, ffmpeg_path: Path, tmp_path: Path
+    engine: RubberBandEngine,
+    ffmpeg_path: Path,
+    tmp_path: Path,
+    semitones: int,
+    speed_percent: int,
 ) -> None:
     long_tone = tone_at(
         ffmpeg_path, tmp_path / "long.wav", frequency=440.0, duration=30.0, amplitude=0.2
@@ -753,7 +945,14 @@ def test_cancelling_the_real_cli_kills_the_process_and_removes_the_partial(
 
     def run() -> None:
         try:
-            engine.shift(long_tone, output, semitones=3, cancel=token, log=LOG)
+            engine.shift(
+                long_tone,
+                output,
+                semitones=semitones,
+                speed_percent=speed_percent,
+                cancel=token,
+                log=LOG,
+            )
         except BaseException as error:  # recorded for the assertion
             failure.append(error)
 

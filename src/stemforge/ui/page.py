@@ -41,7 +41,14 @@ from stemforge.application import (
     WorkspaceService,
 )
 from stemforge.domain.display import LabelRef, role_label_key
-from stemforge.domain.models import JobKind, OriginKind, RenderScope, Track
+from stemforge.domain.models import (
+    NEUTRAL_SPEED_PERCENT,
+    JobKind,
+    OriginKind,
+    RenderScope,
+    Track,
+    duration_or,
+)
 from stemforge.domain.roles import ALL_STEM_ROLES, INSTRUMENTAL_ROLE
 from stemforge.errors import StemForgeError
 from stemforge.integration.dialogs import (
@@ -88,6 +95,9 @@ POLL_INTERVAL_S: Final = 0.4
 # readable without sending a server round trip for every timeupdate.
 PLAYBACK_CLOCK_THROTTLE_S: Final = 1.0
 RECENT_VISIBLE: Final = 3
+# The visible A/B reason is referenced by the disabled B button's
+# aria-describedby so the explanation survives every transport rebuild.
+AB_REASON_ID: Final = "ab-reason"
 
 SHELL_CSS: Final = (
     theme.TOKENS_CSS
@@ -312,6 +322,17 @@ SHELL_CSS: Final = (
 .sf-semi-unit { font-size: 9.5px; color: var(--dim); text-transform: uppercase;
   letter-spacing: 0.08em; }
 .sf-pitch-status { font-size: 11.5px; color: var(--muted); margin: 8px 0 2px; }
+.sf-speed { display: flex; flex-direction: column; gap: 2px; margin-top: 10px; }
+.sf-speed-head { display: flex; align-items: baseline; justify-content: space-between;
+  gap: 8px; }
+.sf-speed-value { font-family: var(--mono); font-size: 12.5px; font-weight: 600; }
+.sf-speed-slider { margin: 0 0 2px; }
+.sf-speed-presets { display: flex; flex-wrap: wrap; gap: 4px; }
+.q-btn.sf-speed-preset { height: 20px; min-height: 20px; padding: 0 6px;
+  font-size: 10px; line-height: 1; color: var(--dim);
+  font-family: var(--mono); }
+.q-btn.sf-speed-preset.is-active { background: var(--accent-soft);
+  border: 1px solid var(--accent-line); color: var(--accent); }
 .sf-versions { display: flex; flex-direction: column; gap: 5px; margin-top: 12px; }
 .sf-versions-label { font-size: 10px; color: var(--dim); text-transform: uppercase;
   letter-spacing: 0.08em; font-weight: 600; }
@@ -454,6 +475,7 @@ class PitchJobSpec:
     track_id: str
     semitones: int
     scope: RenderScope
+    speed_percent: int = NEUTRAL_SPEED_PERCENT
 
 
 @dataclass(frozen=True, slots=True)
@@ -1048,11 +1070,16 @@ class WorkspacePage:
             self._active_key[track.track_id] = view.active.key
         return view
 
-    def _badges_for(self, row: OutputRowView, *, shift: str | None = None) -> tuple[str, ...]:
+    def _badges_for(self, row: OutputRowView, version: OutputVersion) -> tuple[str, ...]:
         if row.key == "original":
             return (i18n.t("page.badge_source"),)
+        pair: list[str] = []
+        if version.semitones != 0:
+            pair.append(formatting.format_semitones(version.semitones))
+        if version.speed_percent != NEUTRAL_SPEED_PERCENT:
+            pair.append(formatting.format_speed(version.speed_percent))
         if row.key == "master":
-            return (shift,) if shift is not None else ()
+            return tuple(pair)
         badges: list[str] = []
         if row.primary:
             badges.append(i18n.t("page.badge_primary"))
@@ -1060,8 +1087,7 @@ class WorkspacePage:
             badges.append(i18n.t("page.badge_sum"))
         if row.role in ALL_STEM_ROLES and not row.primary:
             badges.append(i18n.t("page.badge_stem"))
-        if shift is not None:
-            badges.append(shift)
+        badges.extend(pair)
         return tuple(badges)
 
     def _pitch_card(self, track: Track, active_key: str) -> None:
@@ -1074,11 +1100,15 @@ class WorkspacePage:
         rows = view.active.outputs
         current = self._current_row(track, rows)
         playing = self._loaded_track_id == track.track_id and self._is_playing
-        duration = track.duration_s or 0.0
+        duration = duration_or(view.active.duration_s, track.duration_s) or 0.0
         position = self._position_s if self._loaded_track_id == track.track_id else 0.0
         slider_max = duration if duration > 0 else 0.1
         self._seek_max = slider_max
         latest = view.latest
+        ab_version = view.ab_version
+        ab_reason = (
+            i18n.t("page.ab_needs_100_speed") if latest is not None and ab_version is None else None
+        )
         active_key = view.active.key
         version_label = formatting.label_text(view.active.label)
         unavailable = self._preview_unavailable(
@@ -1118,12 +1148,16 @@ class WorkspacePage:
                             .classes("sf-time-part")
                             .mark("elapsed")
                         )
-                        ui.label(
-                            i18n.t(
-                                "page.transport_duration",
-                                duration=formatting.format_duration(track.duration_s),
+                        (
+                            ui.label(
+                                i18n.t(
+                                    "page.transport_duration",
+                                    duration=formatting.format_duration(duration),
+                                )
                             )
-                        ).classes("sf-time-part")
+                            .classes("sf-time-part")
+                            .mark("transport-duration")
+                        )
                 self._seek_slider = (
                     ui.slider(
                         min=0.0,
@@ -1137,6 +1171,13 @@ class WorkspacePage:
                     .mark("seek")
                 )
                 self._seek_slider.set_enabled(self._playback_allowed() and current is not None)
+                if ab_reason is not None:
+                    (
+                        ui.label(ab_reason)
+                        .classes("sf-fineprint")
+                        .props(f"id={AB_REASON_ID}")
+                        .mark("ab-reason")
+                    )
             with ui.element("div").classes("sf-transport-right"):
                 with ui.element("div").classes("sf-ab"):
                     ui.label(i18n.t("page.ab_label")).classes("sf-ab-label").mark("ab-label")
@@ -1151,28 +1192,31 @@ class WorkspacePage:
                         .mark("ab-original")
                         .set_enabled(self._playback_allowed())
                     )
-                    (
+                    ab = (
                         ui.button(
-                            formatting.label_text(latest.label)
-                            if latest is not None
-                            else i18n.t("page.ab_latest_fallback"),
-                            on_click=lambda _=None: self._select_ab(track, "latest"),
+                            formatting.label_text(ab_version.label)
+                            if ab_version is not None
+                            else i18n.t("page.ab_render_fallback"),
+                            on_click=lambda _=None: self._select_ab(track, "render"),
                             color=None,
                         )
                         .props("flat dense no-caps")
-                        # B names the latest set, so a non-latest render leaves
-                        # neither side lit rather than mislabelling the active set.
+                        # B names one stable set, the newest Render at 100% Speed;
+                        # any other active Render leaves neither side lit rather
+                        # than mislabelling the active set.
                         .classes(
                             "sf-control"
                             + (
                                 " is-active"
-                                if latest is not None and active_key == latest.key
+                                if ab_version is not None and active_key == ab_version.key
                                 else ""
                             )
                         )
                         .mark("ab-preview", "ab-latest")
-                        .set_enabled(latest is not None and self._playback_allowed())
                     )
+                    if ab_reason is not None:
+                        ab.props(f"aria-describedby={AB_REASON_ID}")
+                    ab.set_enabled(ab_version is not None and self._playback_allowed())
                 export_key = current.export_key if current is not None else None
                 export = (
                     ui.button(
@@ -1311,9 +1355,6 @@ class WorkspacePage:
             classes += " is-playing"
         if unavailable:
             classes += " is-unavailable"
-        shift = (
-            formatting.format_semitones(version.semitones) if version.scope is not None else None
-        )
         with ui.element("div").classes(classes).mark("output-row", f"output-row-{row.key}"):
             play = (
                 ui.button(
@@ -1327,12 +1368,16 @@ class WorkspacePage:
             )
             self._apply_play_enabled(play, available=not unavailable)
             with ui.element("div").classes("sf-output-main"):
-                ui.label(formatting.label_text(row.label)).classes("sf-output-name")
-                badges = self._badges_for(row, shift=shift)
+                ui.label(formatting.label_text(row.label)).classes("sf-output-name").mark(
+                    "output-label", f"output-label-{row.key}"
+                )
+                badges = self._badges_for(row, version)
                 if badges:
                     with ui.element("div").classes("sf-output-badges"):
                         for badge in badges:
-                            ui.label(badge).classes("sf-stem-badge")
+                            ui.label(badge).classes("sf-stem-badge").mark(
+                                "output-badge", f"output-badge-{row.key}"
+                            )
                         if row.preview is not None and (
                             level_adjusted := formatting.level_adjusted_label(row.preview.gain_db)
                         ):
@@ -1341,7 +1386,12 @@ class WorkspacePage:
                             )
                 if unavailable:
                     self._repair_action(track, row, version)
-            ui.label(formatting.format_duration(track.duration_s)).classes("sf-output-duration")
+            row_duration = duration_or(version.duration_s, track.duration_s)
+            (
+                ui.label(formatting.format_duration(row_duration))
+                .classes("sf-output-duration")
+                .mark("output-duration", f"output-duration-{row.key}")
+            )
             export = (
                 ui.button(
                     icon="file_download",
@@ -1403,18 +1453,30 @@ class WorkspacePage:
         if version.scope is None or self._busy():
             return
         try:
-            job_id = self.service.render_pitch(track, version.semitones, version.scope)
+            job_id = self.service.render_pitch(
+                track,
+                version.semitones,
+                version.scope,
+                speed_percent=version.speed_percent,
+            )
         except StemForgeError as error:
             self._pitch.record_failure(
                 track.track_id,
                 JobFailure.from_error(error),
                 version.semitones,
                 version.scope,
+                version.speed_percent,
             )
             return
         except ValueError:
             return
-        self._pitch_job_started(job_id, track.track_id, version.semitones, version.scope)
+        self._pitch_job_started(
+            job_id,
+            track.track_id,
+            version.semitones,
+            version.scope,
+            version.speed_percent,
+        )
 
     def _outputs_placeholder(self, track: Track, *, running: bool) -> None:
         with ui.element("div").classes("sf-placeholder").mark("outputs-placeholder"):
@@ -1450,14 +1512,15 @@ class WorkspacePage:
                 return match
         return next((row for row in rows if row.preview is not None), None)
 
-    def _select_ab(self, track: Track, side: str) -> None:
-        if side == "original":
+    def _select_ab(self, track: Track, choice: str) -> None:
+        if choice == "original":
             self._select_version(track.track_id, "original")
             return
         view = self._effective_view(track)
+        ab_version = view.ab_version
         self._select_version(
             track.track_id,
-            view.latest.key if view.latest is not None else "original",
+            ab_version.key if ab_version is not None else "original",
         )
 
     def _select_version(self, track_id: str, key: str) -> None:
@@ -1940,12 +2003,14 @@ class WorkspacePage:
         track_id: str,
         semitones: int,
         scope: RenderScope,
+        speed_percent: int = NEUTRAL_SPEED_PERCENT,
     ) -> None:
         """Record which Track and request a Render Job belongs to."""
         self._pitch_jobs[job_id] = PitchJobSpec(
             track_id=track_id,
             semitones=semitones,
             scope=scope,
+            speed_percent=speed_percent,
         )
         self._pitch.clear_failure(track_id)
         self._watch_job(job_id)
@@ -2479,6 +2544,7 @@ class WorkspacePage:
                 ),
                 spec.semitones,
                 spec.scope,
+                spec.speed_percent,
             )
             self._refresh_all()
             return

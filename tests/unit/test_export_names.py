@@ -87,6 +87,16 @@ def test_suggested_names_follow_the_pinned_pattern() -> None:
     assert suggest_base_name("Song", semitones=-2) == "Song -2st"
 
 
+def test_a_non_neutral_speed_is_named_after_the_role_and_pitch() -> None:
+    assert suggest_base_name("Song", speed_percent=90) == "Song 90pct"
+    assert suggest_base_name("Song", semitones=3, speed_percent=90) == "Song +3st 90pct"
+    assert (
+        suggest_base_name("Song", role="vocals", semitones=3, speed_percent=90)
+        == "Song - Vocals +3st 90pct"
+    )
+    assert suggest_base_name("Song", speed_percent=100) == "Song"
+
+
 def test_filename_role_labels_stay_english_and_outside_the_catalog() -> None:
     assert dict(ROLE_LABELS) == {
         "original": "Original",
@@ -105,6 +115,19 @@ def test_a_long_title_keeps_the_role_suffix_and_the_base_cap() -> None:
 
     assert len(base) == MAX_BASE_CHARS
     assert base.endswith(" - Instrumental +12st")
+
+
+def test_a_long_title_keeps_the_speed_suffix_and_the_base_cap() -> None:
+    base = suggest_base_name(
+        "a" * 300,
+        role="instrumental",
+        semitones=12,
+        speed_percent=90,
+    )
+
+    assert len(base) == MAX_BASE_CHARS
+    assert base.endswith(" - Instrumental +12st 90pct")
+    assert base != suggest_base_name("a" * 300, role="instrumental", semitones=12)
 
 
 def test_export_filename_adds_the_extension_and_collision_suffix() -> None:

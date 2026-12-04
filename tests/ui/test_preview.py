@@ -88,19 +88,32 @@ class Harness:
         path.write_bytes(b"fake source bytes for " + name.encode())
         return path
 
-    def add_render(self, source_id: str, *, semitones: int = 3, gain_db: float = 0.0) -> str:
+    def add_render(
+        self,
+        source_id: str,
+        *,
+        semitones: int = 3,
+        speed_percent: int = 100,
+        duration_s: float | None = None,
+        gain_db: float = 0.0,
+        created_at: datetime | None = None,
+    ) -> str:
         """Commit a real render artifact so the A/B hook sees a newest preview."""
         key = f"render-{source_id[:8]}-{semitones}"
+        if speed_percent != 100:
+            key += f"-s{speed_percent}"
         staging = self.artifacts.stage("preview-ui-test")
         payload = b"render preview bytes"
         (staging / "original_preview.mp3").write_bytes(payload)
         manifest = {
-            "schema_version": 1,
+            "schema_version": 2,
             "kind": "render",
             "render_key": key,
             "source_id": source_id,
-            "created_at": datetime.now(UTC).isoformat(),
+            "created_at": (created_at or datetime.now(UTC)).isoformat(),
             "semitones": semitones,
+            "speed_percent": speed_percent,
+            "duration_s": duration_s,
             "scope": "original",
             "gain_db": gain_db,
             "files": [
@@ -115,17 +128,28 @@ class Harness:
         self.artifacts.commit_render(staging, key, manifest)
         return key
 
-    def add_stems_render(self, source_id: str, *, semitones: int = 3) -> str:
+    def add_stems_render(
+        self,
+        source_id: str,
+        *,
+        semitones: int = 3,
+        speed_percent: int = 100,
+        duration_s: float | None = None,
+    ) -> str:
         """Commit a real stems Render so a version tab offers member previews."""
         key = f"render-{source_id[:8]}-stems-{semitones}"
+        if speed_percent != 100:
+            key += f"-s{speed_percent}"
         staging = self.artifacts.stage("preview-ui-stems-render")
         manifest = {
-            "schema_version": 1,
+            "schema_version": 2,
             "kind": "render",
             "render_key": key,
             "source_id": source_id,
             "created_at": datetime.now(UTC).isoformat(),
             "semitones": semitones,
+            "speed_percent": speed_percent,
+            "duration_s": duration_s,
             "scope": "stems",
             "gain_db": 0.0,
             "files": self._preview_entries(staging, "render"),
@@ -300,6 +324,83 @@ async def test_transport_and_output_rows_drive_the_same_single_player(harness: H
         assert float(_only(user, "seek").value) == 42.0
 
 
+async def test_a_slowed_render_uses_its_rendered_length_for_transport_rows_and_seek(
+    harness: Harness,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        (track_id,) = await _import(harness, user, workspace_page, "Song.wav")
+        track = harness.service.snapshot().tracks[0]
+        rendered_s = DURATION_S * 100 / 90
+        render_key = harness.add_render(
+            track.source_id,
+            semitones=0,
+            speed_percent=90,
+            duration_s=rendered_s,
+        )
+        with user:
+            workspace_page.poll()
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker=f"output-tab-{render_key}")
+        assert _only(user, f"output-tab-{render_key}").text == "90%"
+
+        user.find(marker=f"output-tab-{render_key}").click()
+        await asyncio.sleep(0)
+        assert float(_only(user, "seek").props["max"]) == rendered_s
+        assert _only(user, "transport-duration").text == "/ 3:28"
+        assert _only(user, "output-duration-master").text == "3:28"
+
+        target = harness.service.pitch_render_preview_target(track, render_key, "original")
+        assert target is not None
+        assert _only(user, "player").props["src"] == target.url
+
+        user.find(marker="output-play-master").click()
+        player = _only(user, "player")
+        assert player.props["src"] == target.url
+        seeks: list[float] = []
+        monkeypatch.setattr(player, "seek", seeks.append)
+        _only(user, "seek").set_value(rendered_s)
+        assert seeks == [rendered_s]
+
+
+async def test_each_render_version_names_its_pair_in_its_tab_transport_and_badges(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        (track_id,) = await _import(harness, user, workspace_page, "Song.wav")
+        track = harness.service.snapshot().tracks[0]
+        pitched = harness.add_render(track.source_id, semitones=3)
+        pitched_slowed = harness.add_render(track.source_id, semitones=3, speed_percent=90)
+        slowed = harness.add_render(track.source_id, semitones=0, speed_percent=90)
+        with user:
+            workspace_page.poll()
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker=f"output-tab-{slowed}")
+
+        assert _only(user, "output-tab-original").text == "Original"
+        assert _only(user, f"output-tab-{pitched}").text == "+3"
+        assert _only(user, f"output-tab-{pitched_slowed}").text == "+3 · 90%"
+        assert _only(user, f"output-tab-{slowed}").text == "90%"
+
+        for key, tab, now, badges in (
+            (pitched, "+3", "Master · +3", {"+3"}),
+            (pitched_slowed, "+3 · 90%", "Master · +3 · 90%", {"+3", "90%"}),
+            (slowed, "90%", "Master · 90%", {"90%"}),
+        ):
+            user.find(marker=f"output-tab-{key}").click()
+            await asyncio.sleep(0)
+            assert _only(user, f"output-tab-{key}").text == tab
+            assert _only(user, "now-playing").text == now
+            assert _only(user, "output-label-master").text == "Master"
+            assert {
+                item.text for item in user.find(marker="output-badge-master").elements
+            } == badges
+
+        user.find(marker="output-tab-original").click()
+        await asyncio.sleep(0)
+        assert _only(user, "now-playing").text == "Original"
+
+
 async def test_the_playback_clock_updates_the_seek_bar_without_seeking(
     harness: Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -400,8 +501,9 @@ async def test_ab_swaps_original_and_newest_preview_in_one_player(harness: Harne
     async for user, workspace_page in _open_page(harness):
         (track_id,) = await _import(harness, user, workspace_page, "Shifted.wav")
 
-        # Without a render, B is disabled.
+        # Without a render, B is disabled and names the set it would compare.
         assert _enabled(user, "ab-preview") is False
+        assert _only(user, "ab-preview").text == "100% Render"
         assert _enabled(user, "ab-original") is True
 
         source_id = harness.service.snapshot().tracks[0].source_id
@@ -429,14 +531,137 @@ async def test_ab_swaps_original_and_newest_preview_in_one_player(harness: Harne
         assert len(user.find(marker="player").elements) == 1
 
 
-async def test_the_ab_shortcut_highlights_only_the_latest_render(harness: Harness) -> None:
-    """B is the latest render shortcut, not every shifted set."""
+async def test_ab_plays_the_newest_100_speed_set_when_a_slowed_set_is_newer(
+    harness: Harness,
+) -> None:
     async for user, workspace_page in _open_page(harness):
         (track_id,) = await _import(harness, user, workspace_page, "Shifted.wav")
 
         source_id = harness.service.snapshot().tracks[0].source_id
-        older = harness.add_render(source_id, semitones=3)
-        newer = harness.add_render(source_id, semitones=1)
+        hundred = harness.add_render(
+            source_id,
+            semitones=3,
+            created_at=datetime(2026, 1, 1, tzinfo=UTC),
+        )
+        slowed = harness.add_render(
+            source_id,
+            semitones=0,
+            speed_percent=90,
+            duration_s=200.0,
+            created_at=datetime(2026, 1, 2, tzinfo=UTC),
+        )
+        with user:
+            workspace_page.poll()
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker="ab-preview", content="+3")
+        await user.should_not_see(marker="ab-reason")
+
+        player = _player(user)
+        expected = f"/media/renders/{hundred}/original_preview.mp3"
+        assert _enabled(user, "ab-preview") is True
+        assert _only(user, "ab-preview").text == "+3"
+
+        user.find(marker="ab-preview").click()
+        await user.should_see(marker="now-playing", content=_shifted_master(3))
+        assert player.props["src"] == expected
+
+        # A slowed set may be active without becoming the B side or the label.
+        user.find(marker=f"output-tab-{slowed}").click()
+        await asyncio.sleep(0)
+        assert _only(user, "ab-preview").text == "+3"
+        assert "is-active" not in _only(user, "ab-preview").classes
+        user.find(marker="ab-preview").click()
+        await user.should_see(marker="now-playing", content=_shifted_master(3))
+        assert player.props["src"] == expected
+
+        # Original remains the 100% / 0 st reference.
+        user.find(marker="ab-original").click()
+        await user.should_see(marker="now-playing", content="Original")
+        assert player.props["src"] == harness.service.preview_targets(track_id)[0].url
+
+
+async def test_ab_is_disabled_with_a_visible_reason_when_no_render_is_at_100_speed(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        (track_id,) = await _import(harness, user, workspace_page, "Slowed.wav")
+
+        source_id = harness.service.snapshot().tracks[0].source_id
+        harness.add_render(source_id, semitones=0, speed_percent=90, duration_s=200.0)
+        with user:
+            workspace_page.poll()
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker="ab-reason")
+
+        assert _enabled(user, "ab-preview") is False
+        assert _only(user, "ab-preview").text == "100% Render"
+        reason = _only(user, "ab-reason")
+        assert reason.text == "A/B needs a Render set at 100% Speed."
+        assert _only(user, "ab-preview").props["aria-describedby"] == reason.props["id"]
+
+
+async def test_ab_without_any_render_has_no_speed_reason(harness: Harness) -> None:
+    async for user, _workspace_page in _open_page(harness):
+        await _import(harness, user, _workspace_page, "Plain.wav")
+
+        assert _enabled(user, "ab-preview") is False
+        await user.should_not_see(marker="ab-reason")
+
+
+async def test_degraded_playback_still_shows_the_speed_reason(tmp_path: Path) -> None:
+    report = preflight.PreflightReport(
+        checks=(
+            preflight.CheckResult(
+                name=preflight.CHECK_PREVIEW,
+                status=preflight.STATUS_DEGRADED,
+                message="GStreamer is missing mpg123audiodec.",
+                fatal=False,
+            ),
+        ),
+        fail_on_degraded=False,
+    )
+    harness = Harness(
+        root=tmp_path,
+        media=FakeMedia(duration_s=DURATION_S),
+        dialog=FakeDialog(),
+        preflight_report=report,
+    )
+    harness.runner.start()
+    try:
+        async for user, workspace_page in _open_page(harness):
+            (track_id,) = await _import(harness, user, workspace_page, "Quiet.wav")
+            source_id = harness.service.snapshot().tracks[0].source_id
+            harness.add_render(source_id, semitones=0, speed_percent=90, duration_s=200.0)
+            with user:
+                workspace_page.poll()
+            user.find(marker=f"track-row-{track_id}").click()
+
+            await user.should_see(marker="playback-banner")
+            await user.should_see(marker="ab-reason")
+            assert _enabled(user, "ab-preview") is False
+            reason = _only(user, "ab-reason")
+            assert reason.text == "A/B needs a Render set at 100% Speed."
+            assert _only(user, "ab-preview").props["aria-describedby"] == reason.props["id"]
+    finally:
+        harness.runner.stop(timeout=10)
+
+
+async def test_the_ab_shortcut_highlights_only_the_newest_100_speed_set(harness: Harness) -> None:
+    """B is the newest 100% Speed set, not every shifted set."""
+    async for user, workspace_page in _open_page(harness):
+        (track_id,) = await _import(harness, user, workspace_page, "Shifted.wav")
+
+        source_id = harness.service.snapshot().tracks[0].source_id
+        older = harness.add_render(
+            source_id,
+            semitones=3,
+            created_at=datetime(2026, 1, 1, tzinfo=UTC),
+        )
+        newer = harness.add_render(
+            source_id,
+            semitones=1,
+            created_at=datetime(2026, 1, 2, tzinfo=UTC),
+        )
         with user:
             workspace_page.poll()
         user.find(marker=f"track-row-{track_id}").click()
@@ -448,14 +673,14 @@ async def test_the_ab_shortcut_highlights_only_the_latest_render(harness: Harnes
         assert _only(user, "ab-preview").text == "+1"
         assert "is-active" not in _only(user, "ab-preview").classes
 
-        # A non-latest set leaves the B shortcut labelled but inactive.
+        # A non-newest set leaves the B shortcut labelled but inactive.
         user.find(marker=f"output-tab-{older}").click()
         await user.should_see(marker="now-playing", content=_shifted_master(3))
         assert _only(user, "ab-preview").text == "+1"
         assert "is-active" not in _only(user, "ab-preview").classes
         assert "is-active" in _only(user, f"output-tab-{older}").classes
 
-        # Only the latest render lights the shortcut.
+        # Only the newest 100% Speed set lights the shortcut.
         user.find(marker=f"output-tab-{newer}").click()
         await user.should_see(marker="now-playing", content=_shifted_master(1))
         assert "is-active" in _only(user, "ab-preview").classes

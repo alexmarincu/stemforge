@@ -250,28 +250,32 @@ def _commit_render(
     roles: Sequence[str],
     gain_db: float,
     created_at: str,
+    speed_percent: int = 100,
+    duration_s: float | None = None,
+    audio: Path | None = None,
 ) -> str:
     staging = store.stage(f"render-job-{key}")
     files = []
     for role in roles:
         target = staging / f"{role}.wav"
-        shutil.copyfile(canonical, target)
+        shutil.copyfile(audio or canonical, target)
         files.append(_entry(target, role))
-    store.commit_render(
-        staging,
-        key,
-        {
-            "schema_version": 1,
-            "kind": "render",
-            "source_id": SOURCE_ID,
-            "render_key": key,
-            "created_at": created_at,
-            "scope": scope,
-            "semitones": semitones,
-            "gain_db": gain_db,
-            "files": files,
-        },
-    )
+    manifest: dict[str, object] = {
+        "schema_version": 1,
+        "kind": "render",
+        "source_id": SOURCE_ID,
+        "render_key": key,
+        "created_at": created_at,
+        "scope": scope,
+        "semitones": semitones,
+        "gain_db": gain_db,
+        "files": files,
+    }
+    if speed_percent != 100 or duration_s is not None:
+        manifest["schema_version"] = 2
+        manifest["speed_percent"] = speed_percent
+        manifest["duration_s"] = duration_s
+    store.commit_render(staging, key, manifest)
     return key
 
 
@@ -567,6 +571,7 @@ def test_export_from_a_pitch_set_and_from_the_instrumental(
     assert abs(_peaks(media, shifted.path) - (source_peak - 1.0)) <= 0.1
     assert shifted.target_key == "render:render-original:original"
     assert shifted.manifest["semitones"] == 3
+    assert shifted.manifest["speed_percent"] == 100
     assert shifted.manifest["render_key"] == "render-original"
 
     assert instrumental.path.name == f"{TITLE} - Instrumental.mp3"
@@ -580,6 +585,62 @@ def test_export_from_a_pitch_set_and_from_the_instrumental(
     assert shifted_stem.target_key == "render:render-stems:vocals"
     assert shifted_stem.manifest["scope"] == "stems"
     assert shifted_stem.manifest["semitones"] == -2
+
+
+def test_a_slowed_render_exports_the_pair_the_rendered_duration_and_source_tags(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    store = _store(tmp_path)
+    canonical = _make_tone(ffmpeg_path, tmp_path / "tone.wav")
+    rendered_s = DURATION_S * 100 / 90
+    slowed = _make_tone(
+        ffmpeg_path,
+        tmp_path / "slowed.wav",
+        expression="0.5*sin(2*PI*396*t)|0.5*sin(2*PI*396*t)",
+        duration=rendered_s,
+    )
+    _commit_source(store, canonical)
+    _commit_render(
+        store,
+        canonical,
+        "render-speed",
+        scope="original",
+        semitones=3,
+        roles=("original",),
+        gain_db=-1.0,
+        created_at="2026-11-16T10:03:00+00:00",
+        speed_percent=90,
+        duration_s=rendered_s,
+        audio=slowed,
+    )
+    destination = tmp_path / "exports"
+    destination.mkdir()
+
+    target = next(
+        item
+        for item in export_targets(store, source_id=SOURCE_ID, title=TITLE)
+        if item.key == "render:render-speed:original"
+    )
+    assert target.speed_percent == 90
+    assert target.duration_s == pytest.approx(rendered_s, abs=0.05)
+
+    result = _export(store, media, target, ExportFormat.FLAC24, destination)
+
+    assert result.path.name == f"{TITLE} +3st 90pct.flac"
+    assert result.manifest["render_key"] == "render-speed"
+    assert result.manifest["semitones"] == 3
+    assert result.manifest["speed_percent"] == 90
+    assert result.manifest["duration_s"] == pytest.approx(rendered_s, abs=0.05)
+    assert result.manifest["duration_s"] != pytest.approx(DURATION_S)
+    assert result.duration_s == pytest.approx(rendered_s, abs=0.05)
+    for key, value in TAGS.items():
+        assert result.manifest["tags"][key] == value, key
+
+    info = media.probe(result.path)
+    for key, value in TAGS.items():
+        assert info.tags[key] == value, key
 
 
 # ---------------------------------------------------------------------------

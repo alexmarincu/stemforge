@@ -1,9 +1,11 @@
 # StemForge architecture
 
 StemForge is a desktop application that separates a Track into the Stems its
-Separation model declares and one Instrumental, shifts pitch without changing tempo, and
-exports the result through a native save dialog. It runs entirely on the user's machine: a NiceGUI page in a pywebview
-window, one serial Job queue, and a crash-isolated Demucs worker.
+Separation model declares and one Instrumental, renders one Pitch and Speed pair in a
+single Rubber Band pass that keeps Pitch's duration and Speed's pitch and formants, and
+exports the result through a native save dialog. It runs entirely on the user's machine: a
+NiceGUI page in a pywebview window, one serial Job queue, and a crash-isolated Demucs
+worker.
 
 This document describes the system as it is. The [README](README.md) tells the product
 story, [`GLOSSARY.md`](GLOSSARY.md) defines the vocabulary, and [`docs/adr/`](docs/adr/)
@@ -96,7 +98,7 @@ weights, and the user's filesystem are external.
 | Interface | Direction | Role | Failure handling |
 |---|---|---|---|
 | FFmpeg and ffprobe | Out | Probe, decode canonical WAV, encode MP3 previews and exports, measure peaks. | Coded `media.*` errors; a missing vendor binary is `preflight.bundle_damaged` (exit 8). |
-| Rubber Band | Out | Pitch shift the Track or each Stem with formants preserved. | `pitch.engine_missing` or `pitch.render_failed`; the Job leaves no partial output. |
+| Rubber Band | Out | Render one Pitch and Speed pair for the Track or each Stem in one pass, with formants preserved. | `pitch.engine_missing` or `pitch.render_failed`; the Job leaves no partial output. |
 | Deno and yt-dlp | Out | Extract and download one YouTube audio stream in-process. | Classified `import.youtube_*`, `import.network`, and extractor-drift errors. |
 | Pinned Separation models | In | `htdemucs`, `htdemucs_ft`, and `htdemucs_6s`, each downloaded per model from Hugging Face after one consent. | `separation.model_missing` or `separation.model_download_failed`; every weight file's SHA-256 is verified again before every Separation. |
 | GTK 3, WebKitGTK 4.1, Soup 3 | In | Native window on Linux. | Missing window stack is fatal for native mode (exit 3), but `run.sh` retries in browser mode. |
@@ -218,7 +220,7 @@ contract.
 | `ui` (package) | The NiceGUI page, theme tokens, formatting helpers, the error-code-to-catalogue mapping, failure view, and feature cards. The Outputs card renders the application's joined Track view; it owns no copy. | `page.py`, `theme.py`, `formatting.py`, `failure.py`, `toast.py`, `components/` | `application`, `integration`, `domain`, `errors`, `i18n` |
 | `application` (package) | The UI's one facade, shared Workspace state, Job ledger, per-feature collaborators, and the Outputs card's joined read. | `service.py` (`WorkspaceService`), `state.py` (`WorkspaceState`, `JobLedger`), `views.py`, `outputs.py`, `collaborators/` | `pipeline`, `jobs`, `engines`, `artifacts`, `models`, `settings`, `domain`, `platform`, `errors` |
 | `integration` (package) | The OS edge: native dialogs, the media route, window configuration, path opener, diagnostics. | `dialogs.py`, `media.py`, `window.py`, `shell.py`, `diagnostics.py`, `assets.py` | `artifacts`, `models`, `settings`, `pipeline.export_names`, `platform`, `errors`, `i18n` |
-| `pipeline` (package) | The Job bodies and pure helpers: import, YouTube import, Separation, Pitch Render, Export, Save original, model install. | `import_job.py`, `youtube_job.py`, `separation_job.py`, `pitch_job.py`, `export_job.py`, `export_batch_job.py`, `save_original_job.py`, `export_names.py`, `model_job.py`, `gain.py`, `source_manifest.py` | `jobs`, `engines`, `artifacts`, `models`, `settings`, `domain`, `worker_protocol`, `errors` |
+| `pipeline` (package) | The Job bodies and pure helpers: import, YouTube import, Separation, Render, Export, Save original, model install. | `import_job.py`, `youtube_job.py`, `separation_job.py`, `pitch_job.py`, `export_job.py`, `export_batch_job.py`, `save_original_job.py`, `export_names.py`, `model_job.py`, `gain.py`, `source_manifest.py` | `jobs`, `engines`, `artifacts`, `models`, `settings`, `domain`, `worker_protocol`, `errors` |
 | `jobs` (package) | Job values, the runner thread, immutable snapshots, cancellation. | `job.py`, `runner.py`, `models.py` | `domain`, `platform`, `errors` |
 | `engines` (package) | Adapters for FFmpeg/ffprobe, Rubber Band, the Separation worker, and yt-dlp. | `media.py`, `pitch.py`, `separation.py`, `youtube.py` | `domain`, `worker_protocol`, `platform`, `errors` |
 | `artifacts.py` (module) | The cache layout, manifest parsing, staging, promotion, lookup, and LRU eviction. | `ArtifactStore` | `platform`, `errors` |
@@ -336,7 +338,7 @@ Every mode returns a process exit code and never opens the workspace window.
 | `--self-test` | Checks the runtime, data roots, Bundle roots, assets, vendor binaries, and CPU torch build. | Emits a JSON report; `stemforge --self-test` is part of `scripts/check.sh`. |
 | `--smoke-test` | Runs the self-test, then boots the local server headlessly and polls `/` for HTTP 200. | Used by the frozen-bundle CI gate. |
 | `--smoke-separation [--model NAME]` | Runs a one-second synthetic WAV through the real worker with the named model's installed weights. | Never downloads; also asserts the worker's RSS ceiling. |
-| `--smoke-pipeline` | Decodes a synthetic tone with FFmpeg, shifts it one semitone with Rubber Band, and exports it with FFmpeg. | Needs no weights and no network; both frozen-bundle smoke scripts run it. |
+| `--smoke-pipeline` | Decodes a synthetic tone with FFmpeg, renders it +3 semitones at 90% Speed with Rubber Band, and exports it with FFmpeg. | Needs no weights and no network; both frozen-bundle smoke scripts run it. |
 | `--worker separation` | Internal dispatch to `workers.separation.run`. | Scanned before argparse, environment setup, and the instance lock, so a second process can still run the bundled worker. |
 
 The model-install Job precedes Separation: it verifies every installed file first (an
@@ -488,29 +490,42 @@ event, `3` model unavailable, `4` invalid input. A hard timeout reports
 Progress is monotonic: the worker owns 2%–88%, and validation, gain, and previews share
 the rest. The UI shows the stage label and, for a YouTube import, the byte detail.
 
-### 6.5 Pitch Render
+### 6.5 Render
 
-A Render is an explicit action, not an automatic consequence of Separation. It reads
-either the original Track's canonical WAV or every Stem the committed Separation
-produced.
+A Render is an explicit action, not an automatic consequence of Separation. It captures
+exactly one `(semitones, speed)` pair, reads either the original Track's canonical WAV or
+every Stem the committed Separation produced, and never modifies its inputs.
 
-- `scope=original` shifts the canonical master into one output.
-- `scope=stems` shifts each committed Stem, then sums that set's non-vocal Stems in
-  float32 to produce a shifted Instrumental: three for a four-Stem Separation, five
-  for Six stems.
-- Semitones are integers in `-12..+12`, excluding zero. Rubber Band runs as
-  `rubberband -3 -F -p <n> --ignore-clipping`, which selects R3, preserves formants, and
-  keeps the relative level of the Stems. The engine validates the output before renaming
-  its partial into place.
-- A Render set's identity (`render_key`) hashes the source id, the scope, the semitone
-  count, every input file hash, and the engine version/preset. A master Render can never
-  answer a stems request, and a changed input produces a new set.
-- The set records one presentation gain, encodes one preview per output, writes its
-  manifest last, and reuses an existing set without staging another.
+- `scope=original` renders the canonical master into one output.
+- `scope=stems` renders each committed Stem, then sums that set's non-vocal Stems in
+  float32 to produce an Instrumental: three for a four-Stem Separation, five for Six
+  stems.
+- Semitones are integers in `-12..+12`; Speed is an integer percentage in `50..150`;
+  `(0, 100)` is the Original and never a Render. One Rubber Band pass applies both:
+  `rubberband -3 -F [-p <semitones>] [--time <100 / speed>] --ignore-clipping`, which
+  selects R3, preserves formants, and keeps the relative level of the Stems. `-p` is
+  omitted at 0 semitones and `--time` at 100% Speed. The engine validates the output
+  duration against the input duration scaled by `100 / speed`, within the existing
+  50 ms tolerance, before renaming its partial into place.
+- A Render set's identity (`render_key`) hashes the source id, the scope, the pair, every
+  input file hash, and the engine version/preset. Speed is hashed only when it is not
+  100%, so every existing 100% key stays byte-for-byte valid and re-rendering a pair
+  remains a Cache hit. A master Render can never answer a stems request, and a changed
+  input produces a new set.
+- The set records one presentation gain, its `speed_percent`, and its rendered
+  `duration_s`, encodes one preview per output, writes its manifest last, and reuses an
+  existing set without staging another. Render manifests are schema version 2; a
+  version-1 Render reads as 100% Speed with no recorded duration and falls back to the
+  Track duration.
+- The space estimate is sized from the rendered duration (the input duration scaled by
+  `100 / speed`), not the Track duration.
 
 Each Render set is an independent Artifact. Rendering +3 does not modify the +1 set, and
 a later Separation does not invalidate earlier Render sets; the UI marks a stems Render
-based on an earlier Separation as stale rather than deleting it.
+based on an earlier Separation as stale rather than deleting it. One pair produces one
+Render set and one Output version, never a pitch × Speed matrix. A/B compares only at
+equal Speed: the Original is always 100% and 0 semitones, and the B side names the
+newest Render at 100%.
 
 ### 6.6 Export
 
@@ -519,8 +534,10 @@ normalises, never invents a gain, and never writes over the source audio or an e
 file.
 
 1. `WorkspaceService.export_targets` enumerates the master, the Separation outputs, and
-   every Render set, newest first. Each target carries its role, gain, semitones, scope,
-   and suggested Windows-safe base name.
+   every Render set, newest first. Each target carries its role, gain, semitones, Speed,
+   rendered duration, scope, and suggested Windows-safe base name. A non-100% Speed
+   appends `NNpct` after the pitch suffix, so `Song - Vocals +3st 90pct.flac` never
+   collides with the 100% name.
 2. The native save dialog returns an absolute path; `NativeSaveDialog` repairs a known
    audio extension to the selected format but never reinterprets a wrong extension as a
    format request.
@@ -535,8 +552,9 @@ file.
    partial; a hard crash is the one documented exception.
 
 The result carries the path, format, size, SHA-256, metadata, cover, and the manifest
-that was logged. The UI shows success or the coded failure; it never reads the cache
-store directly.
+that was logged. The export manifest records the target's role, scope, semitones,
+`speed_percent`, and measured duration. The UI shows success or the coded failure; it
+never reads the cache store directly.
 
 #### Batch Export
 
@@ -549,16 +567,18 @@ the whole batch, and the runner records one identity and one history entry.
    Vocals, Instrumental, Drums, Bass, Guitar and Piano when the set has them, Other.
    A two-output Separation exports two files; a four-Stem set exports five; a
    Six stems set exports seven; a stems Render exports every member its manifest
-   recorded. The master and other versions are never mixed in.
+   recorded, at the set's rendered length. The master and other versions are never
+   mixed in.
 2. `NativeFolderDialog` returns a trusted absolute existing directory. The sheet shows it
    with a "Choose folder…" action and remembers it as the preferred export directory; the
    Job still never creates a directory.
-3. The batch probes each planned target once, sums their durations into a single WAV-24
-   estimate, and checks free space before writing the first file. Each item keeps its own
-   free-space check as a backstop.
+3. The batch probes each planned target once, sums those rendered durations into a single
+   WAV-24 estimate, and checks free space before writing the first file. Each item keeps
+   its own free-space check as a backstop.
 4. The wrapper runs `run_export_job` per item, mapping item progress into one aggregate
-   fraction. The existing Windows-safe base name and ` (2)` collision sequence apply flat
-   in the chosen folder; nothing is overwritten.
+   fraction. Each item's Windows-safe base name carries its non-100% Speed as `NNpct`;
+   the ` (2)` collision sequence applies flat in the chosen folder, so nothing is
+   overwritten.
 5. Every item outcome is written to a lock-guarded `ExportService` record as it finishes.
    The runner's `result_keys` are only recorded on success, so they cannot carry the list.
 6. An item-level failure is recorded and the rest continue; after the loop the batch fails
@@ -903,11 +923,12 @@ is checked only by a deep verification (`verify_hashes=True`) or on commit, so a
 refresh never reads hundreds of megabytes of audio.
 
 The cache cap is 8 GiB by default and counts `sources/` and `renders/` only. A Job
-reserves its output estimate before staging: `enforce_cap(estimate)` evicts whole
-non-live sets oldest-first until `usage + estimate <= cap`, and raises
-`storage.cache_full` when everything left is live. A live Source protects every Render
-whose manifest names it. Eviction appends to `evictions.jsonl` and never touches the
-model store or the open Workspace.
+reserves an output estimate sized from the rendered duration — a 90% Render reserves the
+longer slowed output — before staging: `enforce_cap(estimate)` evicts whole non-live sets
+oldest-first until `usage + estimate <= cap`, and raises `storage.cache_full` when
+everything left is live. A live Source protects every Render whose manifest names it.
+Eviction appends to `evictions.jsonl` and never touches the model store or the open
+Workspace.
 
 Partial rules are uniform: a decoder, encoder, pitch engine, or Export writes a
 `.partial` file and renames it after validation. Partials are never played, exported, or
@@ -1027,5 +1048,5 @@ Known gaps, stated as current limits:
 ## 12. Glossary
 
 The shared vocabulary lives in [`GLOSSARY.md`](GLOSSARY.md). Use it as written: Track,
-Stem, Instrumental, Separation, Render, Export, Preview, Artifact, Job, Cache, Workspace,
-Source, Partial.
+Stem, Instrumental, Separation, Pitch shift, Speed, Render, Render set, Export, Preview,
+Artifact, Job, Cache, Workspace, Source, Partial.

@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Final
 
 from stemforge.artifacts import estimate_export_bytes
+from stemforge.domain.models import NEUTRAL_SPEED_PERCENT
 
 __all__ = [
     "MAX_BASE_CHARS",
@@ -82,13 +83,20 @@ def sanitize_base_name(name: str) -> str:
     return cleaned
 
 
-def suggest_base_name(title: str, *, role: str | None = None, semitones: int = 0) -> str:
+def suggest_base_name(
+    title: str,
+    *,
+    role: str | None = None,
+    semitones: int = 0,
+    speed_percent: int = NEUTRAL_SPEED_PERCENT,
+) -> str:
     """Build the suggested export name, without an extension.
 
     ``title`` for the original; ``title - Vocals`` for an unshifted output;
     ``title +3st`` for a shifted original; ``title - Vocals +3st`` for a shifted
-    stem. The title is sanitized first and shortened so the complete base stays
-    within :data:`MAX_BASE_CHARS`; the role and semitone suffix is never cut.
+    stem; a non-neutral Speed appends ``90pct`` after the role and pitch. The
+    title is sanitized first and shortened so the complete base stays within
+    :data:`MAX_BASE_CHARS`; the role, pitch, and Speed suffix is never cut.
     """
     suffix = ""
     if role is not None and role != "original":
@@ -96,6 +104,8 @@ def suggest_base_name(title: str, *, role: str | None = None, semitones: int = 0
         suffix += f" - {label}"
     if semitones:
         suffix += f" {semitones:+d}st"
+    if speed_percent != NEUTRAL_SPEED_PERCENT:
+        suffix += f" {speed_percent}pct"
 
     budget = MAX_BASE_CHARS - len(suffix)
     base = sanitize_base_name(title)

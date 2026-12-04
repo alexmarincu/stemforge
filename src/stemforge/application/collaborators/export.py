@@ -18,7 +18,13 @@ from stemforge.application.views import (
     SavedOriginal,
 )
 from stemforge.artifacts import ArtifactStore
-from stemforge.domain.models import ExportBatchItemState, JobKind, JobState, Track
+from stemforge.domain.models import (
+    ExportBatchItemState,
+    JobKind,
+    JobState,
+    Track,
+    duration_or,
+)
 from stemforge.engines.media import ExportFormat, MediaTool
 from stemforge.errors import StemForgeError
 from stemforge.jobs.job import Job, JobContext, JobRun
@@ -63,26 +69,37 @@ class _BatchOutcomeRecord:
             ExportBatchItem(
                 key=target.key,
                 state=ExportBatchItemState.NOT_EXPORTED,
+                duration_s=target.duration_s,
+                speed_percent=target.speed_percent,
                 label=target.label,
             )
             for target in targets
         ]
 
     def record(self, outcome: ExportBatchItemOutcome) -> None:
-        item = ExportBatchItem(
-            key=outcome.key,
-            state=outcome.state,
-            path=outcome.path,
-            label=outcome.label,
-            error_code=outcome.error.code if outcome.error is not None else None,
-            error_detail=outcome.error.detail if outcome.error is not None else None,
-            error_context=(
-                outcome.error.context if outcome.error is not None else MappingProxyType({})
-            ),
-        )
         with self._lock:
+            matched = next(
+                (item for item in self._items if item.key == outcome.key),
+                None,
+            )
+            item = ExportBatchItem(
+                key=outcome.key,
+                state=outcome.state,
+                path=outcome.path,
+                duration_s=duration_or(
+                    outcome.duration_s,
+                    matched.duration_s if matched is not None else None,
+                ),
+                speed_percent=outcome.speed_percent,
+                label=outcome.label,
+                error_code=outcome.error.code if outcome.error is not None else None,
+                error_detail=outcome.error.detail if outcome.error is not None else None,
+                error_context=(
+                    outcome.error.context if outcome.error is not None else MappingProxyType({})
+                ),
+            )
             self._items = [
-                item if existing.key == outcome.key else existing for existing in self._items
+                item if current.key == outcome.key else current for current in self._items
             ]
 
     def snapshot(self) -> ExportBatchResult:

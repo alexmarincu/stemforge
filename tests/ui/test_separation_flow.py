@@ -407,10 +407,13 @@ class Harness:
         source_id: str,
         *,
         semitones: int = 3,
+        speed_percent: int = 100,
         tag: str = "stems",
         inputs: Mapping[str, str] | None = None,
     ) -> str:
         key = f"ui-render-stems-{semitones:+d}-{tag}".replace("+", "p")
+        if speed_percent != 100:
+            key += f"-s{speed_percent}"
         staging = self.artifacts.stage(f"ui-render-job-{key}")
         files: list[Mapping[str, object]] = []
         for role in (*FOUR_STEMS, "instrumental"):
@@ -418,12 +421,13 @@ class Harness:
             (staging / f"{role}.wav").write_bytes(data)
             files.append(_file_entry(f"{role}.wav", role, data))
         manifest: dict[str, object] = {
-            "schema_version": 1,
+            "schema_version": 2,
             "kind": "render",
             "render_key": key,
             "source_id": source_id,
             "scope": "stems",
             "semitones": semitones,
+            "speed_percent": speed_percent,
             "gain_db": 0.0,
             "files": files,
         }
@@ -998,12 +1002,12 @@ async def test_primary_rows_are_visible_secondary_hidden_and_every_row_plays(
         assert _only(user, "export-source-label").text == "Drums"
         user.find(marker="export-cancel").click()
 
-        # A/B stays the transport's Original | latest-render shortcut; playing
-        # a stem does not repurpose it.
+        # A/B stays the transport's Original | newest-100%-Speed-set shortcut;
+        # playing a stem does not repurpose it.
         original = harness.service.preview_targets(track_id)[0]
         user.find(marker="output-play-vocals").click()
         assert player.props["src"].endswith("/vocals.mp3")
-        assert _only(user, "ab-preview").text == "Latest render"
+        assert _only(user, "ab-preview").text == "100% Render"
         assert _enabled(user, "ab-preview") is False
         user.find(marker="output-play-original").click()
         assert player.props["src"] == original.url
@@ -1350,6 +1354,13 @@ async def test_a_different_model_confirms_and_names_the_stale_render_sets(
             track = harness.service.snapshot().tracks[0]
             inputs = harness.add_separation(track.source_id, model="htdemucs")
             harness.add_stems_render(track.source_id, inputs=inputs)
+            harness.add_stems_render(
+                track.source_id,
+                semitones=3,
+                speed_percent=90,
+                tag="slow",
+                inputs=inputs,
+            )
             with user:
                 workspace_page.poll()
             await asyncio.sleep(0)
@@ -1360,7 +1371,9 @@ async def test_a_different_model_confirms_and_names_the_stale_render_sets(
             await user.should_see(marker="separation-replace-dialog")
             assert "Standard" in _only(user, "separation-replace-body").text
             assert "Fine-tuned" in _only(user, "separation-replace-body").text
-            assert "+3 stems" in _only(user, "separation-replace-stale").text
+            stale = _only(user, "separation-replace-stale").text
+            assert "+3 stems" in stale
+            assert "+3 · 90% stems" in stale
             assert _only(user, "separation-status").text == ("4 stems ready · Standard · CPU")
 
             user.find(marker="separation-replace-cancel").click()

@@ -82,7 +82,10 @@ ENGLISH_AVOIDED = re.compile(
     r"|\bsource\s+file\b"
     r"|\bpassthrough\s+export\b"
     r"|\bnative\s+export\b"
-    r"|\braw\s+export\b",
+    r"|\braw\s+export\b"
+    r"|\btempo\b"
+    r"|\btime[-\s]stretch\b"
+    r"|\bplayback\s+speed\b",
     re.IGNORECASE,
 )
 
@@ -97,6 +100,8 @@ ROMANIAN_AVOIDED = re.compile(
     r"|\bfi[șs]ier(?:ul)?\s+(?:brut|surs[ăa])\b"
     r"|(?<!audio )\bpist[ăa]\b(?!\s+audio)"
     r"|\b(?:încarc|încărc|adaug|adăug|ingere|inger)\w*"
+    r"|\btempo\b"
+    r"|\bvitez[ăa]\s+de\s+redare\b"
     r")",
     re.IGNORECASE,
 )
@@ -114,6 +119,8 @@ DOCUMENTED_AVOIDED = (
     "job",
     "fișier brut",
     "fișier sursă",
+    "tempo",
+    "viteză de redare",
 )
 
 # ``formatting`` keeps helpers, the error-copy mapping, and this layout cap; it
@@ -492,6 +499,19 @@ def test_the_terms_table_documents_every_avoided_rendering() -> None:
 
 def test_the_catalog_synonym_scan_rejects_load() -> None:
     assert _catalog_synonyms({"page.audio": "Load audio"}) == [("page.audio", "Load")]
+
+
+def test_the_catalog_synonym_scan_rejects_speed_synonyms() -> None:
+    assert _catalog_synonyms({"pitch.note": "Tempo preserved"}) == [("pitch.note", "Tempo")]
+    assert _catalog_synonyms({"pitch.note": "Time-stretch the audio"}) == [
+        ("pitch.note", "Time-stretch")
+    ]
+    assert _catalog_synonyms({"pitch.note": "Playback speed"}) == [("pitch.note", "Playback speed")]
+
+
+def test_the_romanian_scan_rejects_speed_synonyms() -> None:
+    assert ROMANIAN_AVOIDED.search("tempo")
+    assert ROMANIAN_AVOIDED.search("viteză de redare")
 
 
 def test_the_status_phrase_exemption_does_not_excuse_action_copy() -> None:

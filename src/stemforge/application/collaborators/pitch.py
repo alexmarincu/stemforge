@@ -9,14 +9,9 @@ from stemforge.application.renders import render_views
 from stemforge.application.state import JobLedger
 from stemforge.application.views import PitchSet
 from stemforge.artifacts import ArtifactStore
-from stemforge.domain.models import JobKind, RenderScope, Track
+from stemforge.domain.models import NEUTRAL_SPEED_PERCENT, JobKind, RenderScope, Track
 from stemforge.engines.media import MediaTool
-from stemforge.engines.pitch import (
-    MAX_SEMITONES,
-    MIN_SEMITONES,
-    PitchEngine,
-    validate_semitones,
-)
+from stemforge.engines.pitch import PitchEngine, validate_pitch_pair
 from stemforge.errors import StemForgeError
 from stemforge.jobs.job import Job, JobContext, JobRun
 from stemforge.pipeline.pitch_job import find_pitch_render, run_pitch_job
@@ -44,6 +39,8 @@ class PitchService:
                 semitones=view.semitones,
                 scope=view.scope,
                 created_at=view.artifact.created_at,
+                speed_percent=view.speed_percent,
+                duration_s=view.duration_s,
                 based_on_earlier_separation=view.based_on_earlier_separation,
                 label=view.label,
             )
@@ -55,23 +52,26 @@ class PitchService:
         track: Track,
         semitones: int,
         scope: RenderScope | str,
+        speed_percent: int = NEUTRAL_SPEED_PERCENT,
     ) -> PitchSet | None:
-        """The set that satisfies a Render request for ``(semitones, scope)``.
+        """The set that satisfies a Render request for ``(pair, scope)``.
 
         Scope is part of the query: a master render never answers a stems
-        request. A stems set built from an earlier separation is
-        not a cache hit for the current Stems, so Render is offered instead of
-        Open while the old set stays in the tabs.
+        request. The pair is too: ``(0, 100)`` is the Original, while
+        ``0`` semitones at any other Speed is a Render. A stems set built from
+        an earlier separation is not a cache hit for the current Stems, so
+        Render is offered instead of Open while the old set stays in the tabs.
         """
-        if isinstance(semitones, bool) or not isinstance(semitones, int):
-            return None
-        if not MIN_SEMITONES <= semitones <= MAX_SEMITONES or semitones == 0:
+        try:
+            shift, speed = validate_pitch_pair(semitones, speed_percent)
+        except ValueError:
             return None
         resolved_scope = RenderScope(scope)
         found = find_pitch_render(
             self._artifacts,
             source_id=track.source_id,
-            semitones=semitones,
+            semitones=shift,
+            speed_percent=speed,
             scope=resolved_scope,
         )
         sets = self.pitch_sets(track)
@@ -84,7 +84,8 @@ class PitchService:
                 return match
         for item in reversed(sets):
             if (
-                item.semitones == semitones
+                item.semitones == shift
+                and item.speed_percent == speed
                 and item.scope is resolved_scope
                 and not item.based_on_earlier_separation
             ):
@@ -96,14 +97,16 @@ class PitchService:
         track: Track,
         semitones: int,
         scope: RenderScope | str,
+        speed_percent: int = NEUTRAL_SPEED_PERCENT,
     ) -> str:
         """Submit one Pitch Render Job and return its id.
 
         The request is explicit: the UI's stepper never calls this by itself.
         ``scope`` is ``original`` for the default flow, or ``stems`` when the
-        user asks for the explicit stems action after a Separation.
+        user asks for the explicit stems action after a Separation. The pair is
+        part of the Job identity, so two pairs never dedupe into one Render.
         """
-        shift = validate_semitones(semitones)
+        shift, speed = validate_pitch_pair(semitones, speed_percent)
         resolved_scope = RenderScope(scope)
         pitch = self._pitch
         media = self._media
@@ -124,9 +127,10 @@ class PitchService:
                 track.source_id,
                 resolved_scope.value,
                 str(shift),
+                str(speed),
             ),
             title=track.title,
-            run=self._pitch_run(track, shift, resolved_scope, pitch, media),
+            run=self._pitch_run(track, shift, speed, resolved_scope, pitch, media),
         )
         return self._ledger.submit(
             job,
@@ -138,6 +142,7 @@ class PitchService:
         self,
         track: Track,
         semitones: int,
+        speed_percent: int,
         scope: RenderScope,
         pitch: PitchEngine,
         media: MediaTool,
@@ -150,14 +155,19 @@ class PitchService:
                 media=media,
                 source_id=track.source_id,
                 semitones=semitones,
+                speed_percent=speed_percent,
                 scope=scope,
                 title=track.title,
             )
-            return {
+            keys = {
                 "track_id": track.track_id,
                 "render_key": result.artifact.render_key,
                 "scope": result.scope.value,
                 "semitones": str(result.semitones),
+                "speed_percent": str(result.speed_percent),
             }
+            if result.duration_s is not None:
+                keys["duration_s"] = str(result.duration_s)
+            return keys
 
         return run

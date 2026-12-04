@@ -21,16 +21,18 @@ Layout::
 The store is the only writer of artifact files. It never parses a filename to
 infer state; manifests are the source of truth.
 
-Manifest schema (schema version 1; all paths are POSIX-relative to the manifest's
+Manifest schema (schema version 2; all paths are POSIX-relative to the manifest's
 own directory)::
 
     {
-      "schema_version": 1,
+      "schema_version": 2,
       "kind": "source" | "separation" | "render",
       "source_id": "<id>",          # separation and render
       "render_key": "<key>",        # render only
       "created_at": "<ISO-8601>",
       "gain_db": 0.0,               # optional
+      "speed_percent": 100,         # render only, optional
+      "duration_s": 123.4,          # render only, optional
       "files": [
         {"path": "canonical.wav", "role": "canonical",
          "size": 123, "sha256": "<64 hex>"}
@@ -42,9 +44,10 @@ recorded ``sha256`` is provenance and is checked only by a deep verification
 (``verify_hashes=True``) or when a set is committed. Routine lookups stay
 metadata-only so the UI never reads hundreds of megabytes of audio per refresh.
 Caller-specific fields (metadata, semitones, engine version,
-validation result) are preserved as written. A schema newer than
-:data:`SCHEMA_VERSION` is ignored by lookup and left untouched by the sweep, but
-remains eligible for LRU eviction.
+validation result) are preserved as written. The store accepts schema versions 1
+and 2; a version-1 Render reads as 100% Speed with no recorded duration. A schema
+newer than :data:`SCHEMA_VERSION` is ignored by lookup and left untouched by the
+sweep, but remains eligible for LRU eviction.
 """
 
 from __future__ import annotations
@@ -76,7 +79,9 @@ from stemforge.platform.storage import DEFAULT_CACHE_CAP_BYTES
 
 _LOG = logging.getLogger(__name__)
 
-SCHEMA_VERSION: Final = 1
+MIN_SCHEMA_VERSION: Final = 1
+SCHEMA_VERSION: Final = 2
+_RENDER_SPEED_SCHEMA_VERSION: Final = 2
 SOURCE_MANIFEST_NAME: Final = "source.json"
 ARTIFACT_MANIFEST_NAME: Final = "manifest.json"
 USED_MARKER_NAME: Final = ".used"
@@ -392,6 +397,36 @@ class RenderArtifact:
             if roles:
                 return roles
         return STEM_ROLES
+
+    @property
+    def speed_percent(self) -> int:
+        """The Speed this Render was produced at, an integer percentage.
+
+        A version-1 manifest predates Speed and reads as 100%; a version-2
+        manifest without the field does the same until a caller records it.
+        """
+        schema_version = self.manifest.get("schema_version")
+        if not isinstance(schema_version, int) or schema_version < _RENDER_SPEED_SCHEMA_VERSION:
+            return 100
+        value = self.manifest.get("speed_percent")
+        if isinstance(value, bool) or not isinstance(value, int):
+            return 100
+        return value
+
+    @property
+    def duration_s(self) -> float | None:
+        """The rendered duration recorded by a version-2 manifest, else ``None``.
+
+        Version 1 predates the field, so callers fall back to the Track's
+        duration rather than inventing one.
+        """
+        schema_version = self.manifest.get("schema_version")
+        if not isinstance(schema_version, int) or schema_version < _RENDER_SPEED_SCHEMA_VERSION:
+            return None
+        value = self.manifest.get("duration_s")
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        return float(value)
 
 
 # ---------------------------------------------------------------------------
@@ -1375,7 +1410,7 @@ def _read_manifest(
         return _ManifestResult(_ManifestStatus.INVALID)
     if version > SCHEMA_VERSION:
         return _ManifestResult(_ManifestStatus.NEWER)
-    if version != SCHEMA_VERSION:
+    if version < MIN_SCHEMA_VERSION:
         return _ManifestResult(_ManifestStatus.INVALID)
 
     if payload.get("kind") != expect_kind:
@@ -1521,7 +1556,11 @@ def _normalize_payload(
     payload = dict(manifest)
 
     version = payload.get("schema_version", SCHEMA_VERSION)
-    if version != SCHEMA_VERSION:
+    if (
+        not isinstance(version, int)
+        or isinstance(version, bool)
+        or not MIN_SCHEMA_VERSION <= version <= SCHEMA_VERSION
+    ):
         raise ValueError(f"unsupported manifest schema: {version!r}")
     payload["schema_version"] = SCHEMA_VERSION
 

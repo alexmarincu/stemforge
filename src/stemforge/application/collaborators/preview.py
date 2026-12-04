@@ -53,8 +53,8 @@ def _separation_member_key(set_key: str, stem: str) -> str:
 def _offered_render_scope(artifact: RenderArtifact) -> RenderScope | None:
     """The scope when the render is valid enough for the UI to offer it.
 
-    ``render_views`` drops a set whose scope or semitone record is invalid, so a
-    resolver that skips the semitone check can answer for a target the UI never
+    ``render_views`` drops a set whose scope or pair record is invalid, so a
+    resolver that skips the pair check can answer for a target the UI never
     showed. Both checks live here so the offer and the availability answer agree.
     """
     if render_semitones(artifact) is None:

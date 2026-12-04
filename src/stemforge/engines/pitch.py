@@ -1,11 +1,12 @@
 """``PitchEngine`` protocol and the Rubber Band CLI adapter.
 
 The only Rubber Band adapter in the application. It runs the
-vendored ``rubberband`` 4.0.0 CLI in R3/offline/formant mode with tempo
-unchanged, writes ``<name>.partial.wav`` inside the caller's directory, validates
-the result with ffprobe, and only then renames it into place. Cancellation kills
-the whole process group; every failure leaves no partial behind and surfaces as a
-coded :class:`~stemforge.errors.StemForgeError`:
+vendored ``rubberband`` 4.0.0 CLI in R3/offline/formant mode, applying one pitch
+and Speed pair in one pass, writes ``<name>.partial.wav`` inside the caller's
+directory, validates the result with ffprobe, and only then renames it into
+place. Cancellation kills the whole process group; every failure leaves no
+partial behind and surfaces as a coded
+:class:`~stemforge.errors.StemForgeError`:
 
 ``pitch.engine_missing``
     the CLI is absent or not executable.
@@ -14,11 +15,11 @@ coded :class:`~stemforge.errors.StemForgeError`:
     peak measurement failed.
 ``pitch.output_invalid``
     the produced WAV is unreadable or is not 44.1 kHz stereo float32 with the
-    input's duration (±50 ms).
+    input's duration scaled by ``100 / speed`` (±50 ms).
 
-Zero semitones is not a render: ``Render`` is disabled at ``0`` and the
-Original is shown instead, so the adapter rejects ``0`` as a caller error
-(``ValueError``) rather than producing a redundant ``+0`` set.
+The Original is the ``(0, 100)`` pair, so that pair is a caller error
+(``ValueError``) rather than a redundant Render. A ``0``-semitone request at
+any other Speed is valid: Speed alone transforms the input.
 """
 
 from __future__ import annotations
@@ -37,7 +38,18 @@ from typing import Final, Protocol
 
 from stemforge import errors
 from stemforge.domain.cancellation import CancelToken
-from stemforge.domain.models import RenderScope
+from stemforge.domain.models import (
+    MAX_SPEED_PERCENT as MAX_SPEED_PERCENT,
+)
+from stemforge.domain.models import (
+    MIN_SPEED_PERCENT as MIN_SPEED_PERCENT,
+)
+from stemforge.domain.models import (
+    NEUTRAL_SPEED_PERCENT as NEUTRAL_SPEED_PERCENT,
+)
+from stemforge.domain.models import (
+    RenderScope,
+)
 from stemforge.engines.media import CANONICAL_CHANNELS, CANONICAL_SAMPLE_RATE, FfmpegTool
 from stemforge.errors import JobCancelled, StemForgeError
 from stemforge.platform import binaries, process
@@ -73,22 +85,43 @@ ProgressSink = Callable[[float, str, str], None]
 # ---------------------------------------------------------------------------
 
 
-def validate_semitones(semitones: int) -> int:
-    """Return ``semitones`` or raise ``ValueError`` for an unusable shift.
-
-    The UI offers ``-12...+12`` and disables the action at ``0``;
-    the application never asks for a ``0`` render because the Original already
-    is that view.
-    """
+def _validate_semitone_range(semitones: int) -> int:
     if isinstance(semitones, bool) or not isinstance(semitones, int):
         raise ValueError(f"semitones must be an integer: {semitones!r}")
     if not MIN_SEMITONES <= semitones <= MAX_SEMITONES:
         raise ValueError(
             f"semitones must be between {MIN_SEMITONES} and {MAX_SEMITONES}: {semitones}"
         )
-    if semitones == 0:
-        raise ValueError("0 semitones is not a render; the Original is the 0-semitone view")
     return semitones
+
+
+def validate_speed(speed_percent: int) -> int:
+    """Return ``speed_percent`` or raise ``ValueError`` for an unusable Speed.
+
+    Speed is an integer percentage of the input's playback rate in
+    ``50...150``. ``100`` is the Original's Speed and changes nothing.
+    """
+    if isinstance(speed_percent, bool) or not isinstance(speed_percent, int):
+        raise ValueError(f"speed must be an integer: {speed_percent!r}")
+    if not MIN_SPEED_PERCENT <= speed_percent <= MAX_SPEED_PERCENT:
+        raise ValueError(
+            f"speed must be between {MIN_SPEED_PERCENT} and {MAX_SPEED_PERCENT}: {speed_percent}"
+        )
+    return speed_percent
+
+
+def validate_pitch_pair(semitones: int, speed_percent: int) -> tuple[int, int]:
+    """Return the ``(semitones, speed)`` pair or raise ``ValueError``.
+
+    A Render is one pitch and Speed pair. Every in-range pair is a Render
+    except ``(0, 100)``, which is the Original: neither dimension transforms
+    its input.
+    """
+    shift = _validate_semitone_range(semitones)
+    speed = validate_speed(speed_percent)
+    if shift == 0 and speed == NEUTRAL_SPEED_PERCENT:
+        raise ValueError("0 semitones at 100% Speed is the Original, not a Render")
+    return shift, speed
 
 
 def semitone_ratio(semitones: int) -> float:
@@ -113,6 +146,7 @@ def render_key_for(
     source_id: str,
     scope: RenderScope | str,
     semitones: int,
+    speed_percent: int = NEUTRAL_SPEED_PERCENT,
     input_hashes: Sequence[str],
     engine_version: str,
     sample_rate: int = CANONICAL_SAMPLE_RATE,
@@ -124,12 +158,13 @@ def render_key_for(
 ) -> str:
     """The content-addressed identity of one render set.
 
-    The key covers the source identity, the scope, the semitones, the sorted
-    input hashes, and the engine version/preset. Scope is part of the identity,
-    so a master render can never satisfy a stems request even when both exist at
-    the same semitone.
+    The key covers the source identity, the scope, the pitch and Speed pair,
+    the sorted input hashes, and the engine version/preset. Scope is part of the
+    identity, so a master render can never satisfy a stems request even when
+    both exist at the same pair. Speed enters the payload only when it is not
+    ``100``, so every pre-Speed key stays byte-for-byte valid.
     """
-    validate_semitones(semitones)
+    shift, speed = validate_pitch_pair(semitones, speed_percent)
     resolved_scope = RenderScope(scope)
     if not source_id:
         raise ValueError("source_id is required for a render key")
@@ -144,11 +179,13 @@ def render_key_for(
         "sample_rate": sample_rate,
         "channels": channels,
         "scope": resolved_scope.value,
-        "semitones": semitones,
+        "semitones": shift,
         "source_id": source_id,
         "window": window,
         "preset": preset,
     }
+    if speed != NEUTRAL_SPEED_PERCENT:
+        payload["speed_percent"] = speed
     encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.blake2b(encoded.encode("utf-8"), digest_size=32).hexdigest()
 
@@ -170,6 +207,7 @@ class PitchEngine(Protocol):
         dst: Path,
         *,
         semitones: int,
+        speed_percent: int = NEUTRAL_SPEED_PERCENT,
         cancel: CancelToken,
         log: logging.Logger,
         progress: ProgressSink | None = None,
@@ -366,22 +404,20 @@ class RubberBandEngine:
         dst: Path,
         *,
         semitones: int,
+        speed_percent: int = NEUTRAL_SPEED_PERCENT,
         cancel: CancelToken,
         log: logging.Logger,
         progress: ProgressSink | None = None,
     ) -> None:
-        validate_semitones(semitones)
+        shift, speed = validate_pitch_pair(semitones, speed_percent)
         cancel.check()
         executable = self.path
-        argv = [
-            str(executable),
-            "-3",
-            "-F",
-            "-p",
-            str(semitones),
-            "--ignore-clipping",
-            str(src),
-        ]
+        argv = [str(executable), "-3", "-F"]
+        if shift != 0:
+            argv.extend(["-p", str(shift)])
+        if speed != NEUTRAL_SPEED_PERCENT:
+            argv.extend(["--time", str(NEUTRAL_SPEED_PERCENT / speed)])
+        argv.extend(["--ignore-clipping", str(src)])
         partial = _partial_path(dst)
         dst.parent.mkdir(parents=True, exist_ok=True)
         _remove(partial)
@@ -395,7 +431,7 @@ class RubberBandEngine:
             if not reader.saw_percentage:
                 raise _render_failed("rubberband produced no progress output", path=src)
             reader.validating()
-            self._validate(src, partial)
+            self._validate(src, partial, speed)
             cancel.check()
             os.replace(partial, dst)
             reader.done()
@@ -490,7 +526,7 @@ class RubberBandEngine:
             thread.join(timeout=process.TERMINATE_GRACE_S)
         return returncode, "\n".join(stderr_lines)
 
-    def _validate(self, src: Path, partial: Path) -> None:
+    def _validate(self, src: Path, partial: Path, speed_percent: int) -> None:
         try:
             expected = self._media.probe(src)
         except JobCancelled:
@@ -512,7 +548,8 @@ class RubberBandEngine:
         if actual.channels != CANONICAL_CHANNELS:
             problems.append(f"channels={actual.channels}")
         if expected.duration_s > 0.0:
-            drift = abs(actual.duration_s - expected.duration_s)
+            rendered_duration = expected.duration_s * NEUTRAL_SPEED_PERCENT / speed_percent
+            drift = abs(actual.duration_s - rendered_duration)
             if drift > DURATION_TOLERANCE_S:
                 problems.append(f"duration_drift={drift:.3f}")
         if problems:

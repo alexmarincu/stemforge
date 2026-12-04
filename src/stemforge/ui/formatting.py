@@ -19,13 +19,22 @@ from typing import TYPE_CHECKING, Final
 from stemforge import errors, i18n
 from stemforge.domain.display import (
     EXPORT_SHIFTED_LABEL_KEY,
+    EXPORT_SHIFTED_SPEED_LABEL_KEY,
+    EXPORT_SPEED_LABEL_KEY,
     RENDER_LABEL_KEY,
     RENDER_MASTER_LABEL_KEY,
+    RENDER_SHIFT_SPEED_LABEL_KEY,
+    RENDER_SHIFT_SPEED_MASTER_LABEL_KEY,
+    RENDER_SHIFT_SPEED_STEMS_LABEL_KEY,
+    RENDER_SPEED_LABEL_KEY,
+    RENDER_SPEED_MASTER_LABEL_KEY,
+    RENDER_SPEED_STEMS_LABEL_KEY,
     RENDER_STEMS_LABEL_KEY,
     LabelRef,
+    render_label_key,
     role_label_key,
 )
-from stemforge.domain.models import OriginKind
+from stemforge.domain.models import NEUTRAL_SPEED_PERCENT, OriginKind
 
 if TYPE_CHECKING:
     from stemforge.application import JobView, SeparationModelView
@@ -132,9 +141,37 @@ def separation_model_label(model: SeparationModelView) -> str:
     return label_text(model.label, fallback=model.name)
 
 
-def stems_render_label(semitones: int) -> str:
-    """Name a stems Render set unambiguously in the replacement confirmation."""
-    return i18n.t("pitch.render.stems", semitones=format_semitones(semitones))
+def render_pair_label(
+    *,
+    scope: str,
+    collision: bool,
+    semitones: int,
+    speed_percent: int = NEUTRAL_SPEED_PERCENT,
+) -> str:
+    """Resolve a Render pair label from its scope and transformed dimensions."""
+    key = render_label_key(
+        scope=scope,
+        collision=collision,
+        semitones=semitones,
+        speed_percent=speed_percent,
+    )
+    context: dict[str, object] = {"semitones": semitones}
+    if speed_percent != NEUTRAL_SPEED_PERCENT:
+        context["speed"] = speed_percent
+    return display_label(key, context)
+
+
+def stems_render_label(
+    semitones: int,
+    speed_percent: int = NEUTRAL_SPEED_PERCENT,
+) -> str:
+    """Name a stems Render set by its pair in the replacement confirmation."""
+    return render_pair_label(
+        scope="stems",
+        collision=True,
+        semitones=semitones,
+        speed_percent=speed_percent,
+    )
 
 
 def separation_model_caption(model: SeparationModelView) -> str:
@@ -332,6 +369,11 @@ def format_semitones(semitones: int) -> str:
     return f"+{semitones}" if semitones > 0 else f"\u2212{abs(semitones)}"
 
 
+def format_speed(speed_percent: int) -> str:
+    """Format a Speed the way version tabs and the stepper do."""
+    return f"{speed_percent}%"
+
+
 def role_label(role: str) -> str:
     """The display name for one role, resolved from its stable role key.
 
@@ -345,6 +387,24 @@ def role_label(role: str) -> str:
     return role
 
 
+# The catalogue placeholders each render-time label family formats. A key
+# outside this map passes its context through unchanged.
+_LABEL_PLACEHOLDERS: Final[Mapping[str, tuple[str, ...]]] = {
+    EXPORT_SHIFTED_LABEL_KEY: ("role", "semitones"),
+    EXPORT_SPEED_LABEL_KEY: ("role", "semitones", "speed"),
+    EXPORT_SHIFTED_SPEED_LABEL_KEY: ("role", "semitones", "speed"),
+    RENDER_LABEL_KEY: ("semitones",),
+    RENDER_MASTER_LABEL_KEY: ("semitones",),
+    RENDER_STEMS_LABEL_KEY: ("semitones",),
+    RENDER_SPEED_LABEL_KEY: ("semitones", "speed"),
+    RENDER_SHIFT_SPEED_LABEL_KEY: ("semitones", "speed"),
+    RENDER_SPEED_MASTER_LABEL_KEY: ("semitones", "speed"),
+    RENDER_SPEED_STEMS_LABEL_KEY: ("semitones", "speed"),
+    RENDER_SHIFT_SPEED_MASTER_LABEL_KEY: ("semitones", "speed"),
+    RENDER_SHIFT_SPEED_STEMS_LABEL_KEY: ("semitones", "speed"),
+}
+
+
 def display_label(
     key: str | None,
     context: Mapping[str, object] | None = None,
@@ -354,26 +414,22 @@ def display_label(
     """Resolve a stable display code, falling back to the stored English label.
 
     Role codes render their catalogue name; render and shifted-export codes format
-    the semitone count at render time. Any other code is a catalogue template with
-    its context passed through as named placeholders.
+    their numeric context at render time. Any other code is a catalogue template
+    with its context passed through as named placeholders.
     """
     if not key or not i18n.has_message(key):
         return fallback
     values = dict(context or {})
-    if key == EXPORT_SHIFTED_LABEL_KEY:
-        role = values.get("role")
-        semitones = _int_value(values.get("semitones"), 0)
-        return i18n.t(
-            key,
-            role=role_label(role) if isinstance(role, str) else "",
-            semitones=format_semitones(semitones),
-        )
-    if key in {RENDER_LABEL_KEY, RENDER_MASTER_LABEL_KEY, RENDER_STEMS_LABEL_KEY}:
-        return i18n.t(
-            key,
-            semitones=format_semitones(_int_value(values.get("semitones"), 0)),
-        )
-    return i18n.t(key, **values)
+    placeholders = _LABEL_PLACEHOLDERS.get(key)
+    if placeholders is None:
+        return i18n.t(key, **values)
+    role = values.get("role")
+    arguments = {
+        "role": role_label(role) if isinstance(role, str) else "",
+        "semitones": format_semitones(_int_value(values.get("semitones"), 0)),
+        "speed": format_speed(_int_value(values.get("speed"), NEUTRAL_SPEED_PERCENT)),
+    }
+    return i18n.t(key, **{name: arguments[name] for name in placeholders})
 
 
 def label_text(label: LabelRef | None, *, fallback: str = "") -> str:
@@ -509,6 +565,20 @@ def export_batch_confirm(count: int) -> str:
 def export_batch_remaining(count: int) -> str:
     """The results bar's recovery action for the items that were not written."""
     return i18n.t("export.batch.remaining", count=count)
+
+
+def export_batch_item_label(
+    label: LabelRef | None,
+    *,
+    duration_s: float | None = None,
+    speed_percent: int = NEUTRAL_SPEED_PERCENT,
+    fallback: str = "",
+) -> str:
+    """One batch item's label, naming the rendered length only for a slowed set."""
+    text = label_text(label, fallback=fallback)
+    if speed_percent != NEUTRAL_SPEED_PERCENT and duration_s is not None:
+        text = f"{text} \u00b7 {format_duration(duration_s)}"
+    return text
 
 
 def export_batch_headline(

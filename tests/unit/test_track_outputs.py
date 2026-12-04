@@ -17,6 +17,8 @@ from stemforge.artifacts import ArtifactStore
 from stemforge.domain.display import (
     ORIGINAL_LABEL_KEY,
     RENDER_LABEL_KEY,
+    RENDER_SHIFT_SPEED_LABEL_KEY,
+    RENDER_SPEED_LABEL_KEY,
     SHIFTED_MASTER_LABEL_KEY,
     LabelRef,
     role_label_key,
@@ -114,6 +116,9 @@ def _commit_render(
     *,
     scope: str,
     semitones: int,
+    speed_percent: int = 100,
+    duration_s: float | None = None,
+    schema_version: int = 2,
     created_at: datetime | None = None,
     inputs: Mapping[str, str] | None = None,
     tag: str | None = None,
@@ -134,6 +139,8 @@ def _commit_render(
     ),
 ) -> str:
     key = f"render-{scope}-{semitones:+d}".replace("+", "p").replace("-", "m")
+    if speed_percent != 100:
+        key += f"-s{speed_percent}"
     if tag is not None:
         key += f"-{tag}"
     staging = store.stage(f"job-render-{key}")
@@ -156,15 +163,18 @@ def _commit_render(
                 (staging / f"{role}_preview.mp3").write_bytes(preview)
                 files.append(_file_entry(f"{role}_preview.mp3", f"{role}_preview", preview))
     manifest: dict[str, object] = {
-        "schema_version": 1,
+        "schema_version": schema_version,
         "kind": "render",
         "render_key": key,
         "source_id": SOURCE_ID,
         "scope": scope,
         "semitones": semitones,
+        "speed_percent": speed_percent,
         "gain_db": 0.0,
         "files": files,
     }
+    if duration_s is not None:
+        manifest["duration_s"] = duration_s
     if created_at is not None:
         manifest["created_at"] = created_at.isoformat()
     if inputs is not None:
@@ -315,6 +325,141 @@ def test_a_render_master_is_one_shifted_master_row(tmp_path: Path) -> None:
     assert row.preview is not None
     assert row.preview.key == f"render:{render_key}:original"
     assert row.export_key == f"render:{render_key}:original"
+
+
+def test_render_version_labels_distinguish_three_pairs_and_the_original(tmp_path: Path) -> None:
+    service, store, track = _service(tmp_path)
+    pitched = _commit_render(store, scope="original", semitones=3)
+    pitched_slowed = _commit_render(
+        store,
+        scope="original",
+        semitones=3,
+        speed_percent=90,
+        duration_s=200.0,
+    )
+    slowed = _commit_render(
+        store,
+        scope="original",
+        semitones=0,
+        speed_percent=90,
+        duration_s=200.0,
+    )
+
+    view = service.track_outputs(track, "original")
+
+    assert [version.key for version in view.versions] == [
+        "original",
+        pitched,
+        pitched_slowed,
+        slowed,
+    ]
+    assert [version.label.key for version in view.versions] == [
+        ORIGINAL_LABEL_KEY,
+        RENDER_LABEL_KEY,
+        RENDER_SHIFT_SPEED_LABEL_KEY,
+        RENDER_SPEED_LABEL_KEY,
+    ]
+    assert [(version.semitones, version.speed_percent) for version in view.versions] == [
+        (0, 100),
+        (3, 100),
+        (3, 90),
+        (0, 90),
+    ]
+
+
+def test_ab_version_is_the_newest_render_at_100_speed(tmp_path: Path) -> None:
+    service, store, track = _service(tmp_path)
+    _commit_render(
+        store,
+        scope="original",
+        semitones=3,
+        created_at=datetime(2026, 1, 1, tzinfo=UTC),
+    )
+    newest_hundred = _commit_render(
+        store,
+        scope="original",
+        semitones=-2,
+        created_at=datetime(2026, 1, 2, tzinfo=UTC),
+    )
+    _commit_render(
+        store,
+        scope="original",
+        semitones=0,
+        speed_percent=90,
+        duration_s=200.0,
+        created_at=datetime(2026, 1, 3, tzinfo=UTC),
+    )
+
+    view = service.track_outputs(track, "original")
+
+    assert view.latest is view.versions[-1]
+    assert view.latest.speed_percent == 90
+    assert view.ab_version is not None
+    assert view.ab_version.key == newest_hundred
+
+
+def test_ab_version_is_none_when_every_render_is_slowed(tmp_path: Path) -> None:
+    service, store, track = _service(tmp_path)
+    _commit_render(store, scope="original", semitones=3, speed_percent=90, duration_s=200.0)
+
+    view = service.track_outputs(track, "original")
+
+    assert view.latest is not None
+    assert view.ab_version is None
+
+
+def test_ab_version_is_none_for_an_original_only_track(tmp_path: Path) -> None:
+    service, _store, track = _service(tmp_path)
+
+    view = service.track_outputs(track, "original")
+
+    assert view.ab_version is None
+
+
+def test_a_speed_version_carries_its_pair_and_rendered_duration(tmp_path: Path) -> None:
+    service, store, track = _service(tmp_path)
+    render_key = _commit_render(
+        store,
+        scope="original",
+        semitones=0,
+        speed_percent=90,
+        duration_s=200.0,
+    )
+
+    view = service.track_outputs(track, render_key)
+
+    assert view.active.speed_percent == 90
+    assert view.active.duration_s == 200.0
+    assert view.versions[0].speed_percent == 100
+    assert view.versions[0].duration_s == 180.0
+
+
+@pytest.mark.parametrize("speed_percent", [0, 49, 151, 200])
+def test_a_render_with_an_out_of_range_speed_is_not_a_version(
+    tmp_path: Path,
+    speed_percent: int,
+) -> None:
+    service, store, track = _service(tmp_path)
+    _commit_render(store, scope="original", semitones=3, speed_percent=speed_percent)
+
+    view = service.track_outputs(track, "original")
+
+    assert [version.key for version in view.versions] == ["original"]
+
+
+def test_a_version_one_render_uses_the_original_pair_and_track_duration(tmp_path: Path) -> None:
+    service, store, track = _service(tmp_path)
+    render_key = _commit_render(
+        store,
+        scope="original",
+        semitones=3,
+        schema_version=1,
+    )
+
+    view = service.track_outputs(track, render_key)
+
+    assert view.active.speed_percent == 100
+    assert view.active.duration_s == 180.0
 
 
 def test_a_render_stems_version_orders_its_five_rows(tmp_path: Path) -> None:

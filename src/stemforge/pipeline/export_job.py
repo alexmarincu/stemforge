@@ -37,8 +37,14 @@ from stemforge.artifacts import (
     require_free_space,
 )
 from stemforge.domain.cancellation import CancelToken
-from stemforge.domain.display import EXPORT_SHIFTED_LABEL_KEY, LabelRef, role_label_key
-from stemforge.domain.models import RenderScope
+from stemforge.domain.display import (
+    EXPORT_SHIFTED_LABEL_KEY,
+    EXPORT_SHIFTED_SPEED_LABEL_KEY,
+    EXPORT_SPEED_LABEL_KEY,
+    LabelRef,
+    role_label_key,
+)
+from stemforge.domain.models import NEUTRAL_SPEED_PERCENT, RenderScope
 from stemforge.domain.progress import (
     DETAIL_EXPORT_CHECKING_DESTINATION,
     DETAIL_EXPORT_VERIFYING_TAGS,
@@ -90,13 +96,23 @@ __all__ = [
 ORIGINAL_ROLE: Final = "original"
 
 
-def english_target_label(role: str, semitones: int = 0) -> str:
+def english_target_label(
+    role: str,
+    semitones: int = 0,
+    speed_percent: int = NEUTRAL_SPEED_PERCENT,
+) -> str:
     """The English detail text a Job snapshot keeps for logs and the CLI.
 
-    It is not display copy: the UI resolves ``label`` through the catalogue.
+    It is not display copy: the UI resolves ``label`` through the catalogue. A
+    neutral pair keeps the role-only or role-and-pitch text; a non-neutral Speed
+    appends the percentage after the transformed dimensions.
     """
     label = ROLE_LABELS.get(role, role.replace("_", " ").title())
-    return f"{label} {semitones:+d} st" if semitones else label
+    if semitones:
+        label += f" {semitones:+d} st"
+    if speed_percent != NEUTRAL_SPEED_PERCENT:
+        label += f" \u00b7 {speed_percent}%"
+    return label
 
 
 STAGE_ENCODING: Final = "Encoding"
@@ -126,12 +142,19 @@ class ExportTarget:
     scope: str
     render_key: str | None
     title: str
+    speed_percent: int = NEUTRAL_SPEED_PERCENT
+    duration_s: float | None = None
     label: LabelRef = field(default_factory=LabelRef)
 
     @property
     def base_name(self) -> str:
         """The suggested filename, without an extension."""
-        return suggest_base_name(self.title, role=self.role, semitones=self.semitones)
+        return suggest_base_name(
+            self.title,
+            role=self.role,
+            semitones=self.semitones,
+            speed_percent=self.speed_percent,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -314,7 +337,11 @@ def run_export_job(
             0.05,
             STAGE_ENCODING,
             CodedText(
-                english_target_label(resolved.role, resolved.semitones),
+                english_target_label(
+                    resolved.role,
+                    resolved.semitones,
+                    resolved.speed_percent,
+                ),
                 code=resolved.label.key,
                 context=resolved.label.context,
             ),
@@ -495,10 +522,33 @@ def _render_target(render: RenderArtifact, role: str, title: str) -> ExportTarge
         scope=scope.value,
         render_key=render.render_key,
         title=title,
-        label=LabelRef(
-            key=EXPORT_SHIFTED_LABEL_KEY,
-            context={"role": role, "semitones": semitones},
-        ),
+        speed_percent=render.speed_percent,
+        duration_s=render.duration_s,
+        label=_render_export_label(role, semitones, render.speed_percent),
+    )
+
+
+def _render_export_label(role: str, semitones: int, speed_percent: int) -> LabelRef:
+    """The export sheet's source label for one Render set member.
+
+    A 100% set keeps the pre-Speed role and pitch codes; a slowed set uses the
+    Speed templates so the source names the pair.
+    """
+    if speed_percent == NEUTRAL_SPEED_PERCENT:
+        if semitones:
+            return LabelRef(
+                key=EXPORT_SHIFTED_LABEL_KEY,
+                context={"role": role, "semitones": semitones},
+            )
+        return LabelRef(key=role_label_key(role))
+    if semitones:
+        return LabelRef(
+            key=EXPORT_SHIFTED_SPEED_LABEL_KEY,
+            context={"role": role, "semitones": semitones, "speed": speed_percent},
+        )
+    return LabelRef(
+        key=EXPORT_SPEED_LABEL_KEY,
+        context={"role": role, "speed": speed_percent},
     )
 
 
@@ -709,6 +759,7 @@ def _manifest(
         "scope": target.scope,
         "render_key": target.render_key,
         "semitones": target.semitones,
+        "speed_percent": target.speed_percent,
         "format": fmt.value,
         "codec": info.codec,
         "sample_rate": info.sample_rate,

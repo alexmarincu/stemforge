@@ -17,7 +17,13 @@ from typing import cast
 
 from stemforge import errors
 from stemforge.artifacts import ArtifactStore, ClearReport, EvictionReport, SweepReport
-from stemforge.domain.models import ModelConsent, OriginKind, RenderScope, Track
+from stemforge.domain.models import (
+    NEUTRAL_SPEED_PERCENT,
+    ModelConsent,
+    OriginKind,
+    RenderScope,
+    Track,
+)
 from stemforge.domain.workspace import Workspace, WorkspaceSnapshot
 from stemforge.engines.media import ExportFormat as ExportFormat
 from stemforge.engines.media import MediaTool
@@ -345,18 +351,20 @@ class WorkspaceService:
         track: Track,
         semitones: int,
         scope: RenderScope | str,
+        speed_percent: int = NEUTRAL_SPEED_PERCENT,
     ) -> PitchSet | None:
-        """The set that satisfies a Render request for ``(semitones, scope)``."""
-        return self._pitch.pitch_set(track, semitones, scope)
+        """The set that satisfies a Render request for ``(pair, scope)``."""
+        return self._pitch.pitch_set(track, semitones, scope, speed_percent)
 
     def render_pitch(
         self,
         track: Track,
         semitones: int,
         scope: RenderScope | str,
+        speed_percent: int = NEUTRAL_SPEED_PERCENT,
     ) -> str:
         """Submit one Pitch Render Job and return its id."""
-        return self._pitch.render_pitch(track, semitones, scope)
+        return self._pitch.render_pitch(track, semitones, scope, speed_percent)
 
     # -- Separation --------------------------------------------------------
 

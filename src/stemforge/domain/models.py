@@ -1,8 +1,8 @@
 """Immutable domain models: Source, Track, and the Job vocabulary.
 
-Pure dataclasses only: no I/O, no logging, no configuration. Modules that come
-later own behaviour that needs the filesystem; this module owns the shapes and
-the values that cross the application seam.
+Pure values only: no I/O, no logging, no configuration. Modules that come later
+own behaviour that needs the filesystem; this module owns the shapes and the
+values that cross the application seam.
 """
 
 from __future__ import annotations
@@ -11,10 +11,23 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
+from typing import Final
+
+MIN_SPEED_PERCENT: Final = 50
+MAX_SPEED_PERCENT: Final = 150
+NEUTRAL_SPEED_PERCENT: Final = 100
 
 
 def _utcnow() -> datetime:
     return datetime.now(UTC)
+
+
+def duration_or(*candidates: float | None) -> float | None:
+    """The first recorded duration, falling back through the arguments."""
+    for candidate in candidates:
+        if candidate is not None:
+            return candidate
+    return None
 
 
 class OriginKind(StrEnum):
