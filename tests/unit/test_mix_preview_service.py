@@ -329,6 +329,55 @@ def test_every_stem_is_mixed_in_presentation_order_without_the_instrumental(
     assert set(expected) <= set(ALL_STEM_ROLES)
 
 
+def test_rapid_requests_cancel_the_in_flight_render_and_apply_only_the_latest(
+    tmp_path: Path,
+) -> None:
+    store, workspace, track = _deps(tmp_path)
+    _commit_separation(store)
+    media = _MixMedia()
+    service = MixPreviewService(store, workspace, media, debounce_s=0.05)
+
+    service.request_mix_preview(track, "original", MixerState.neutral(FOUR_STEMS))
+    first = _wait(service)
+    assert first.status == "ready"
+    first_path = store.tmp_dir / Path(first.url).name
+
+    media.gate = threading.Event()
+    calls_before = len(media.calls)
+    loud = MixerState.neutral(FOUR_STEMS).with_channel("vocals", MixerChannelState(gain_db=-6.0))
+    service.request_mix_preview(track, "original", loud)
+    deadline = time.monotonic() + 5.0
+    while len(media.calls) == calls_before and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert len(media.calls) > calls_before
+
+    latest = loud.with_channel("drums", MixerChannelState(gain_db=3.0)).with_channel(
+        "bass", MixerChannelState(gain_db=-3.0)
+    )
+    service.request_mix_preview(track, "original", latest)
+    pending = service.mix_preview_target(TRACK_ID)
+    assert pending.status == "rendering"
+    assert pending.key == first.key
+    assert pending.url == first.url
+
+    media.gate.set()
+    final = _wait(service)
+
+    assert final.status == "ready"
+    assert final.key != first.key
+    inputs, _dst, _gain, _fmt = media.calls[-1]
+    assert {stem.role: stem.gain_db for stem in inputs} == {
+        "vocals": -6.0,
+        "drums": 3.0,
+        "bass": -3.0,
+        "other": 0.0,
+    }
+    assert not first_path.exists()
+    final_path = store.tmp_dir / Path(final.url).name
+    assert final_path.is_file()
+    assert service.mix_preview_available(TRACK_ID, final.key) is True
+
+
 def test_stop_cancels_deletes_the_temp_file_and_clears_the_target(tmp_path: Path) -> None:
     store, workspace, track = _deps(tmp_path)
     _commit_separation(store)

@@ -20,11 +20,13 @@ import pytest
 from media_fake import FakeMedia
 from nicegui.testing.user_simulation import user_simulation
 
+from stemforge import errors
 from stemforge.application import ServiceEngines, WorkspaceService
 from stemforge.artifacts import ArtifactStore
 from stemforge.domain.models import OriginKind, Source, SourceMetadata, Track
 from stemforge.domain.roles import presentation_roles
 from stemforge.domain.workspace import Workspace
+from stemforge.errors import StemForgeError
 from stemforge.platform import preflight
 from stemforge.platform.paths import AppPaths
 from stemforge.settings import SettingsStore
@@ -337,6 +339,10 @@ def _count(user, marker: str) -> int:
 
 def _classes(user, marker: str) -> str:
     return str(_only(user, marker).classes)
+
+
+def _enabled(user, marker: str) -> bool:
+    return bool(_only(user, marker).enabled)
 
 
 def _temp_path(harness: Harness, url: str) -> Path:
@@ -890,7 +896,7 @@ async def test_reset_returns_every_gain_to_neutral_and_rerenders_when_on(
         assert _only(user, "player").props["src"] == reset.url
 
 
-async def test_a_gain_change_while_on_swaps_at_the_current_position_and_keeps_playing(
+async def test_a_gain_change_while_on_keeps_the_old_mix_audible_until_the_new_one_is_ready(
     harness: Harness,
 ) -> None:
     harness.add_separation()
@@ -903,7 +909,24 @@ async def test_a_gain_change_while_on_swaps_at_the_current_position_and_keeps_pl
         assert first.status == "ready"
 
         user.find(marker="player").trigger("timeupdate", 12.0)
+        gate = harness.media.block_mixing()
+        calls_before = harness.media.mix_calls
         await _set_gain(user, "vocals", -6)
+        deadline = time.monotonic() + 5.0
+        while harness.media.mix_calls == calls_before and time.monotonic() < deadline:
+            await asyncio.sleep(0.01)
+        assert harness.media.mix_calls > calls_before
+        await _poll(user, workspace_page)
+
+        assert _only(user, "player").props["src"] == first.url
+        assert workspace_page._position_s == 12.0
+        assert workspace_page._is_playing is True
+        assert _count(user, "mixer-badge-updating") == 1
+        assert "is-updating" in _classes(user, "mixer-card")
+        assert _enabled(user, "transport-play") is True
+        assert _count(user, "job-bar") == 0
+
+        gate.set()
         second = await _wait_new_mix(harness, first.key)
         await _poll(user, workspace_page)
 
@@ -912,7 +935,59 @@ async def test_a_gain_change_while_on_swaps_at_the_current_position_and_keeps_pl
         assert _only(user, "player").props["src"] == second.url
         assert workspace_page._position_s == 12.0
         assert workspace_page._is_playing is True
+        assert _count(user, "mixer-badge-updating") == 0
+        assert "is-updating" not in _classes(user, "mixer-card")
+        assert len(user.find(marker="player").elements) == 1
         assert _only(user, "now-playing").text == "Mixer · Original"
+
+
+async def test_rapid_changes_coalesce_and_only_the_latest_target_is_applied(
+    harness: Harness,
+) -> None:
+    harness.add_separation()
+    async for user, workspace_page in _open_page(harness):
+        await _select_track(user)
+
+        user.find(marker="mixer-toggle").click()
+        first = await _wait_mix(harness)
+        await _poll(user, workspace_page)
+        assert first.status == "ready"
+        user.find(marker="player").trigger("timeupdate", 20.0)
+
+        gate = harness.media.block_mixing()
+        calls_before = harness.media.mix_calls
+        await _set_gain(user, "vocals", -6)
+        deadline = time.monotonic() + 5.0
+        while harness.media.mix_calls == calls_before and time.monotonic() < deadline:
+            await asyncio.sleep(0.01)
+        await _poll(user, workspace_page)
+
+        in_flight = harness.service.mix_preview_target(TRACK_ID)
+        assert in_flight.status == "rendering"
+        assert in_flight.key == first.key
+        assert _only(user, "player").props["src"] == first.url
+
+        await _set_gain(user, "drums", 3)
+        await _set_gain(user, "bass", -3)
+        gate.set()
+        final = await _wait_new_mix(harness, first.key)
+        await _poll(user, workspace_page)
+
+        assert final.status == "ready"
+        assert final.key != first.key
+        assert {stem.role: stem.gain_db for stem in harness.media.last_mix or ()} == {
+            "vocals": -6,
+            "drums": 3,
+            "bass": -3,
+            "other": 0,
+        }
+        assert _only(user, "player").props["src"] == final.url
+        assert workspace_page._position_s == 20.0
+        assert workspace_page._is_playing is True
+        assert _count(user, "job-bar") == 0
+        assert _enabled(user, "transport-play") is True
+        mixes = [path for path in harness.artifacts.tmp_dir.iterdir() if path.suffix == ".flac"]
+        assert mixes == [_temp_path(harness, final.url)]
 
 
 async def test_a_paused_player_does_not_start_playing_for_a_gain_rerender(
@@ -930,13 +1005,114 @@ async def test_a_paused_player_does_not_start_playing_for_a_gain_rerender(
         await asyncio.sleep(0)
         assert workspace_page._is_playing is False
 
+        gate = harness.media.block_mixing()
+        calls_before = harness.media.mix_calls
         await _set_gain(user, "bass", 3)
+        deadline = time.monotonic() + 5.0
+        while harness.media.mix_calls == calls_before and time.monotonic() < deadline:
+            await asyncio.sleep(0.01)
+        await _poll(user, workspace_page)
+
+        assert _only(user, "player").props["src"] == first.url
+        assert workspace_page._position_s == 9.0
+        assert workspace_page._is_playing is False
+        assert _count(user, "mixer-badge-updating") == 1
+
+        gate.set()
         second = await _wait_new_mix(harness, first.key)
         await _poll(user, workspace_page)
 
         assert _only(user, "player").props["src"] == second.url
         assert workspace_page._position_s == 9.0
         assert workspace_page._is_playing is False
+        assert _count(user, "mixer-badge-updating") == 0
+
+
+async def test_a_failed_render_keeps_the_old_mix_playable_and_retry_recovers(
+    harness: Harness,
+) -> None:
+    harness.add_separation()
+    async for user, workspace_page in _open_page(harness):
+        await _select_track(user)
+
+        user.find(marker="mixer-toggle").click()
+        first = await _wait_mix(harness)
+        await _poll(user, workspace_page)
+        assert first.status == "ready"
+        user.find(marker="player").trigger("timeupdate", 15.0)
+
+        harness.media.fail_mix = StemForgeError(
+            errors.MEDIA_ENCODE_FAILED,
+            "fake mix failure",
+            retryable=True,
+        )
+        await _set_gain(user, "vocals", -6)
+        failed = await _wait_mix(harness)
+        await _poll(user, workspace_page)
+
+        assert failed.status == "failed"
+        assert failed.error_code == errors.MEDIA_ENCODE_FAILED
+        assert failed.key == first.key
+        assert failed.url == first.url
+        assert _only(user, "player").props["src"] == first.url
+        assert workspace_page._position_s == 15.0
+        assert workspace_page._is_playing is True
+        assert _enabled(user, "transport-play") is True
+        assert _count(user, "mixer-error") == 1
+        assert _only(user, "mixer-error-headline").text == "Couldn't encode the file."
+        assert _only(user, "mixer-retry").text == "Retry"
+
+        harness.media.fail_mix = None
+        user.find(marker="mixer-retry").click()
+        await asyncio.sleep(0)
+        recovered = await _wait_new_mix(harness, first.key)
+        await _poll(user, workspace_page)
+
+        assert recovered.status == "ready"
+        assert recovered.error_code is None
+        assert _count(user, "mixer-error") == 0
+        assert _only(user, "player").props["src"] == recovered.url
+        assert workspace_page._position_s == 15.0
+        assert workspace_page._is_playing is True
+
+
+async def test_a_failed_first_render_shows_the_error_and_does_not_play_nothing(
+    harness: Harness,
+) -> None:
+    harness.add_separation()
+    harness.media.fail_mix = StemForgeError(
+        errors.MEDIA_ENCODE_FAILED,
+        "fake mix failure",
+        retryable=True,
+    )
+    async for user, workspace_page in _open_page(harness):
+        await _select_track(user)
+
+        user.find(marker="mixer-toggle").click()
+        failed = await _wait_mix(harness)
+        await _poll(user, workspace_page)
+
+        assert failed.status == "failed"
+        assert failed.error_code == errors.MEDIA_ENCODE_FAILED
+        assert failed.url == ""
+        assert _only(user, "player").props["src"] == ""
+        assert workspace_page._is_playing is False
+        assert _enabled(user, "transport-play") is False
+        assert _count(user, "mixer-error") == 1
+        assert _only(user, "mixer-error-headline").text == "Couldn't encode the file."
+        assert _only(user, "mixer-retry").text == "Retry"
+        await user.should_see(marker="now-playing", content="Preview unavailable")
+
+        harness.media.fail_mix = None
+        user.find(marker="mixer-retry").click()
+        ready = await _wait_mix(harness)
+        await _poll(user, workspace_page)
+
+        assert ready.status == "ready"
+        assert _count(user, "mixer-error") == 0
+        assert _only(user, "player").props["src"] == ready.url
+        assert _enabled(user, "transport-play") is True
+        await user.should_see(marker="now-playing", content="Mixer · Original")
 
 
 async def test_gains_survive_a_switch_between_two_stem_bearing_versions(

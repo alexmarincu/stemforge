@@ -328,6 +328,7 @@
   "page.mixer_title": "Mixer",
   "page.mixer_toggle": "Mixer",
   "page.mixer_unavailable": "Mixer unavailable.",
+  "page.mixer_updating": "Updating",
   "page.now_playing_version": "{name} · {version}",
   "page.or": "or",
   "page.origin_local": "Local file",
