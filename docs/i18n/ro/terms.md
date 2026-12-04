@@ -74,6 +74,7 @@ definition, the definition wins and this table changes.
 | Clear YouTube cache | **Golește cache-ul YouTube** |
 | Close | **Închide** |
 | Copy diagnostics | **Copiază diagnosticul** |
+| Clipping | **Saturație** |
 | Details | **Detalii** |
 | Dismiss | **Închide** |
 | Drop audio files here | **Trage fișiere audio aici** |
@@ -87,6 +88,7 @@ definition, the definition wins and this table changes.
 | Language | **Limbă** |
 | Licence | **Licență** |
 | Licence files | **Fișiere de licență** |
+| Mute | **Mut** |
 | Open licences folder | **Deschide folderul de licențe** |
 | Open log | **Deschide jurnalul** |
 | Open log folder | **Deschide folderul jurnalelor** |
@@ -102,6 +104,7 @@ definition, the definition wins and this table changes.
 | Settings | **Setări** |
 | Show all | **Arată tot** |
 | Show less | **Arată mai puțin** |
+| Solo | **Solo** |
 | Storage | **Stocare** |
 | Sum | **sumă** |
 | Six stems | **Șase stemuri** |
