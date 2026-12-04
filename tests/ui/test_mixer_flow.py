@@ -19,6 +19,8 @@ from types import SimpleNamespace
 
 import pytest
 from media_fake import FakeMedia
+from nicegui.elements.button import Button
+from nicegui.elements.slider import Slider
 from nicegui.testing.user_simulation import user_simulation
 
 from stemforge import errors, i18n
@@ -67,6 +69,13 @@ def _ample_free_space(monkeypatch: pytest.MonkeyPatch) -> None:
         "stemforge.application.collaborators.mix.require_free_space",
         lambda *_args, **_kwargs: None,
     )
+
+
+@pytest.fixture(autouse=True)
+def _english_interface(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The assertions name English copy explicitly; the host locale never decides."""
+    monkeypatch.setattr(i18n, "system_locale", lambda: "en_US.UTF-8")
+    assert i18n.set_language("en") == "en"
 
 
 @dataclass
@@ -830,6 +839,9 @@ async def test_a_missing_master_disables_the_mixer_and_shows_the_separation_repa
         assert _count(user, "mixer-unavailable") == 1
         assert _only(user, "mixer-repair-copy").text == i18n.t("page.outputs_repair_separate")
         assert _only(user, "mixer-repair").text == i18n.t("page.outputs_repair_separate_action")
+        assert _only(user, "mixer-repair").props["aria-label"] == i18n.t(
+            "page.outputs_repair_separate_action"
+        )
         assert harness.media.mix_calls == 0
         assert harness.service.mix_preview_target(TRACK_ID).status == "idle"
         assert list(harness.artifacts.tmp_dir.iterdir()) == []
@@ -864,6 +876,9 @@ async def test_a_stems_render_missing_a_master_shows_the_render_repair(
         assert _count(user, "mixer-unavailable") == 1
         assert _only(user, "mixer-repair-copy").text == i18n.t("page.outputs_repair_render")
         assert _only(user, "mixer-repair").text == i18n.t("page.outputs_repair_render_action")
+        assert _only(user, "mixer-repair").props["aria-label"] == i18n.t(
+            "page.outputs_repair_render_action"
+        )
         assert harness.media.mix_calls == 0
         assert harness.service.mix_preview_target(TRACK_ID).status == "idle"
         assert list(harness.artifacts.tmp_dir.iterdir()) == []
@@ -1161,6 +1176,7 @@ async def test_a_failed_render_keeps_the_old_mix_playable_and_retry_recovers(
         assert _count(user, "mixer-error") == 1
         assert _only(user, "mixer-error-headline").text == "Couldn't encode the file."
         assert _only(user, "mixer-retry").text == "Retry"
+        assert _only(user, "mixer-retry").props["aria-label"] == "Retry"
 
         harness.media.fail_mix = None
         user.find(marker="mixer-retry").click()
@@ -1201,6 +1217,7 @@ async def test_a_failed_first_render_shows_the_error_and_does_not_play_nothing(
         assert _count(user, "mixer-error") == 1
         assert _only(user, "mixer-error-headline").text == "Couldn't encode the file."
         assert _only(user, "mixer-retry").text == "Retry"
+        assert _only(user, "mixer-retry").props["aria-label"] == "Retry"
         await user.should_see(marker="now-playing", content="Preview unavailable")
 
         harness.media.fail_mix = None
@@ -1246,15 +1263,89 @@ async def test_each_row_exposes_mute_and_solo_toggles_with_pressed_state(
     async for user, _workspace_page in _open_page(harness):
         await _select_track(user)
 
-        for role in FOUR_STEMS:
+        for role, stem in (
+            ("vocals", "Vocals"),
+            ("drums", "Drums"),
+            ("bass", "Bass"),
+            ("other", "Other"),
+        ):
             mute = _only(user, f"mixer-mute-{role}")
             solo = _only(user, f"mixer-solo-{role}")
             assert mute.text == "M"
             assert solo.text == "S"
-            assert mute.props["aria-label"] == "Mute"
-            assert solo.props["aria-label"] == "Solo"
+            assert mute.props["aria-label"] == f"Mute {stem}"
+            assert solo.props["aria-label"] == f"Solo {stem}"
             assert mute.props["aria-pressed"] == "false"
             assert solo.props["aria-pressed"] == "false"
+
+
+async def test_every_mixer_and_transport_control_has_an_accessible_name(
+    harness: Harness,
+) -> None:
+    harness.add_separation()
+    async for user, workspace_page in _open_page(harness):
+        await _select_track(user)
+
+        for role, stem in (
+            ("vocals", "Vocals"),
+            ("drums", "Drums"),
+            ("bass", "Bass"),
+            ("other", "Other"),
+        ):
+            assert _only(user, f"mixer-gain-{role}").props["aria-label"] == (
+                f"Mixer gain for {stem}"
+            )
+            assert _only(user, f"mixer-db-{role}").props["aria-label"] == f"Mixer gain for {stem}"
+
+        assert _only(user, "mixer-reset").props["aria-label"] == "Reset"
+        toggle = _only(user, "mixer-toggle")
+        assert toggle.props["aria-label"] == "Mixer"
+        assert toggle.props["aria-pressed"] == "false"
+
+        user.find(marker="mixer-toggle").click()
+        await _wait_mix(harness)
+        await _poll(user, workspace_page)
+
+        assert _only(user, "mixer-toggle").props["aria-pressed"] == "true"
+
+
+async def test_the_mixer_rows_keep_presentation_order_and_standard_controls(
+    harness: Harness,
+) -> None:
+    harness.add_separation(stems=SIX_STEMS)
+    async for user, _workspace_page in _open_page(harness):
+        await _select_track(user)
+
+        card = _only(user, "mixer-card")
+        positions: dict[str, int] = {}
+        controls = {}
+        for index, element in enumerate(card.descendants(include_self=True)):
+            for marker in element._markers:
+                positions.setdefault(marker, index)
+                controls[marker] = element
+
+        rows = [role for role in presentation_roles(SIX_STEMS) if role != "instrumental"]
+        row_positions = [positions[f"mixer-row-{role}"] for role in rows]
+        assert row_positions == sorted(row_positions)
+        assert _count(user, "mixer-row-instrumental") == 0
+
+        for role in rows:
+            order = (
+                f"mixer-row-{role}",
+                f"mixer-stem-{role}",
+                f"mixer-mute-{role}",
+                f"mixer-solo-{role}",
+                f"mixer-gain-{role}",
+                f"mixer-db-{role}",
+            )
+            assert [positions[marker] for marker in order] == sorted(
+                positions[marker] for marker in order
+            )
+            assert isinstance(controls[f"mixer-mute-{role}"], Button)
+            assert isinstance(controls[f"mixer-solo-{role}"], Button)
+            assert isinstance(controls[f"mixer-gain-{role}"], Slider)
+            for marker in (f"mixer-mute-{role}", f"mixer-solo-{role}", f"mixer-gain-{role}"):
+                assert "tabindex" not in controls[marker].props
 
 
 async def _click_toggle(user, marker: str) -> None:

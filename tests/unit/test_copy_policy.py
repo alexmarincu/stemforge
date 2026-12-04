@@ -85,7 +85,10 @@ ENGLISH_AVOIDED = re.compile(
     r"|\braw\s+export\b"
     r"|\btempo\b"
     r"|\btime[-\s]stretch\b"
-    r"|\bplayback\s+speed\b",
+    r"|\bplayback\s+speed\b"
+    r"|\bvolume\b"
+    r"|\bfader\b"
+    r"|\bmix\b",
     re.IGNORECASE,
 )
 
@@ -102,6 +105,10 @@ ROMANIAN_AVOIDED = re.compile(
     r"|\b(?:încarc|încărc|adaug|adăug|ingere|inger)\w*"
     r"|\btempo\b"
     r"|\bvitez[ăa]\s+de\s+redare\b"
+    r"|\bvolum\w*"
+    r"|\bfader\w*"
+    r"|\bmixaj\w*"
+    r"|\bmix\b"
     r")",
     re.IGNORECASE,
 )
@@ -121,6 +128,9 @@ DOCUMENTED_AVOIDED = (
     "fișier sursă",
     "tempo",
     "viteză de redare",
+    "volum",
+    "fader",
+    "mixaj",
 )
 
 # ``formatting`` keeps helpers, the error-copy mapping, and this layout cap; it
@@ -512,6 +522,21 @@ def test_the_catalog_synonym_scan_rejects_speed_synonyms() -> None:
 def test_the_romanian_scan_rejects_speed_synonyms() -> None:
     assert ROMANIAN_AVOIDED.search("tempo")
     assert ROMANIAN_AVOIDED.search("viteză de redare")
+
+
+def test_the_catalog_synonym_scan_rejects_mixer_synonyms() -> None:
+    assert _catalog_synonyms({"mixer.gain": "Volume"}) == [("mixer.gain", "Volume")]
+    assert _catalog_synonyms({"mixer.gain": "Fader"}) == [("mixer.gain", "Fader")]
+    assert _catalog_synonyms({"mixer.title": "Mix the stems"}) == [("mixer.title", "Mix")]
+    assert _catalog_synonyms({"mixer.title": "Mixer"}) == []
+
+
+def test_the_romanian_scan_rejects_mixer_synonyms() -> None:
+    assert ROMANIAN_AVOIDED.search("volum")
+    assert ROMANIAN_AVOIDED.search("fader")
+    assert ROMANIAN_AVOIDED.search("mixaj")
+    assert ROMANIAN_AVOIDED.search("mix")
+    assert ROMANIAN_AVOIDED.search("Mixer") is None
 
 
 def test_the_status_phrase_exemption_does_not_excuse_action_copy() -> None:
