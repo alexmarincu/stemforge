@@ -60,6 +60,18 @@ _Avoid_: UI language, language pack.
 
 A long-running local operation with observable progress and cancellation: import, download, decode, Render, Separation, or Export.
 
+## Mixer
+
+The per-Stem mute, solo, and Mixer gain controls over the Stems of the active Output version. A Mixer shapes Preview; it never rewrites an Artifact or the Artifact set's presentation gain.
+
+_Avoid_: fader, volume, mix.
+
+## Mixer gain
+
+A per-Stem gain in decibels that the Mixer applies on top of the Artifact set's presentation gain. It is never written into an Artifact.
+
+_Avoid_: volume, level, fader.
+
 ## Model weights
 
 The pretrained parameters of a Separation model, downloaded separately for each model. They are a third-party download, not part of StemForge's licensed bundle, and are not covered by its GPL-3.0 licence.
@@ -93,6 +105,12 @@ A transformed version of a Track or Stem shifted by an integer number of semiton
 ## Portable build
 
 The Windows Bundle distributed as an archive with no installer. "Portable" describes the absence of installation, not where StemForge keeps its data.
+
+## Presentation gain
+
+The one static attenuation an Artifact set records when its loudest sample exceeds full scale. It is applied when Previews and Exports are encoded and never written into master Artifacts.
+
+_Avoid_: normalization, safety gain, set gain.
 
 ## Preflight
 
