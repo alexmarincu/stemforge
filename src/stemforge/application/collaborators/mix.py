@@ -25,7 +25,7 @@ from typing import Final
 from urllib.parse import quote
 
 from stemforge import errors
-from stemforge.application.renders import RenderView, render_views
+from stemforge.application.renders import RenderView, render_scope, render_views
 from stemforge.application.state import WorkspaceState
 from stemforge.application.views import MixerState, MixPreviewTarget
 from stemforge.artifacts import (
@@ -163,6 +163,34 @@ class MixPreviewService:
             if session is None or session.path is None or session.target.key != key:
                 return False
             return session.path.is_file()
+
+    def mix_preview_version_available(self, track: Track, version_key: str) -> bool:
+        """Whether every Stem master the version needs still resolves.
+
+        The page asks before it offers or starts the Mixer, so a missing master
+        never becomes an idle target or a partial mix.
+        """
+        return self._resolve(track, version_key) is not None
+
+    def mix_preview_version_roles(self, track: Track, version_key: str) -> tuple[str, ...]:
+        """The version's Stem roles even when a master is gone.
+
+        The card needs the role list to name the repair; availability stays a
+        separate answer so a missing master never looks playable.
+        """
+        if version_key == "original":
+            separation = self._artifacts.find_separation(track.source_id, require_files=False)
+            if separation is None:
+                return ()
+            return _mix_roles(separation.stem_roles)
+        artifact = self._artifacts.find_render(version_key, require_files=False)
+        if (
+            artifact is None
+            or artifact.source_id != track.source_id
+            or render_scope(artifact) is not RenderScope.STEMS
+        ):
+            return ()
+        return _mix_roles(artifact.stem_roles)
 
     # -- resolution ---------------------------------------------------------
 

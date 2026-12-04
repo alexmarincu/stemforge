@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -20,7 +21,7 @@ import pytest
 from media_fake import FakeMedia
 from nicegui.testing.user_simulation import user_simulation
 
-from stemforge import errors
+from stemforge import errors, i18n
 from stemforge.application import ServiceEngines, WorkspaceService
 from stemforge.artifacts import ArtifactStore
 from stemforge.domain.models import OriginKind, Source, SourceMetadata, Track
@@ -250,6 +251,22 @@ class Harness:
             },
         )
         return key
+
+    def drop_master_file_entry(self, key: str, role: str) -> None:
+        """Leave a Stem advertised by the manifest but without a master file."""
+        artifact = self.artifacts.find_render(key)
+        assert artifact is not None
+        payload = json.loads(artifact.manifest_path.read_text(encoding="utf-8"))
+        payload["files"] = [
+            entry
+            for entry in payload["files"]
+            if not (
+                isinstance(entry, Mapping)
+                and entry.get("role") == role
+                and entry.get("path") == f"{role}.wav"
+            )
+        ]
+        artifact.manifest_path.write_text(json.dumps(payload), encoding="utf-8")
 
 
 @pytest.fixture
@@ -785,12 +802,17 @@ async def test_degraded_preview_hides_the_mixer_and_starts_no_render(
         await _select_track(user)
 
         await user.should_see(marker="playback-banner")
+        await user.should_see(content=i18n.t("error.preflight.preview_unavailable.headline"))
+        await user.should_see(content=i18n.t("error.preflight.preview_unavailable.action"))
         assert _count(user, "mixer-card") == 0
         assert _count(user, "mixer-toggle") == 0
         assert harness.media.mix_calls == 0
+        assert harness.service.mix_preview_target(TRACK_ID).status == "idle"
 
 
-async def test_a_missing_master_never_renders_a_partial_mix(harness: Harness) -> None:
+async def test_a_missing_master_disables_the_mixer_and_shows_the_separation_repair(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
     harness.add_separation()
     separation = harness.artifacts.find_separation(SOURCE_ID)
     assert separation is not None
@@ -798,14 +820,92 @@ async def test_a_missing_master_never_renders_a_partial_mix(harness: Harness) ->
     assert vocals is not None
     vocals.unlink()
 
-    async for user, _workspace_page in _open_page(harness):
+    async for user, workspace_page in _open_page(harness):
         await _select_track(user)
 
         assert harness.service.track_outputs(harness.track, "original").has_separation is False
-        assert _count(user, "mixer-card") == 0
-        assert _count(user, "mixer-toggle") == 0
+        assert _count(user, "mixer-card") == 1
+        assert _count(user, "mixer-toggle") == 1
+        assert _enabled(user, "mixer-toggle") is False
+        assert _count(user, "mixer-unavailable") == 1
+        assert _only(user, "mixer-repair-copy").text == i18n.t("page.outputs_repair_separate")
+        assert _only(user, "mixer-repair").text == i18n.t("page.outputs_repair_separate_action")
         assert harness.media.mix_calls == 0
         assert harness.service.mix_preview_target(TRACK_ID).status == "idle"
+        assert list(harness.artifacts.tmp_dir.iterdir()) == []
+
+        requested: list[str] = []
+        monkeypatch.setattr(
+            workspace_page._separation,
+            "request_separation",
+            lambda track, calls=requested: calls.append(track.track_id),
+        )
+        user.find(marker="mixer-repair").click()
+        await asyncio.sleep(0)
+
+        assert requested == [TRACK_ID]
+
+
+async def test_a_stems_render_missing_a_master_shows_the_render_repair(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    harness.add_separation()
+    stems = harness.add_stems_render()
+    harness.drop_master_file_entry(stems, "vocals")
+
+    async for user, workspace_page in _open_page(harness):
+        await _select_track(user)
+        user.find(marker=f"output-tab-{stems}").click()
+        await asyncio.sleep(0)
+
+        assert _count(user, "mixer-card") == 1
+        assert _count(user, "mixer-toggle") == 1
+        assert _enabled(user, "mixer-toggle") is False
+        assert _count(user, "mixer-unavailable") == 1
+        assert _only(user, "mixer-repair-copy").text == i18n.t("page.outputs_repair_render")
+        assert _only(user, "mixer-repair").text == i18n.t("page.outputs_repair_render_action")
+        assert harness.media.mix_calls == 0
+        assert harness.service.mix_preview_target(TRACK_ID).status == "idle"
+        assert list(harness.artifacts.tmp_dir.iterdir()) == []
+
+        rendered: list[tuple[str, str]] = []
+        monkeypatch.setattr(
+            workspace_page,
+            "_rerender",
+            lambda track, version, calls=rendered: calls.append((track.track_id, version.key)),
+        )
+        user.find(marker="mixer-repair").click()
+        await asyncio.sleep(0)
+
+        assert rendered == [(TRACK_ID, stems)]
+
+
+async def test_a_master_that_disappears_while_playing_stops_the_mix(
+    harness: Harness,
+) -> None:
+    harness.add_separation()
+    async for user, workspace_page in _open_page(harness):
+        await _select_track(user)
+        user.find(marker="mixer-toggle").click()
+        target = await _wait_mix(harness)
+        await _poll(user, workspace_page)
+        assert target.status == "ready"
+        temp = _temp_path(harness, target.url)
+        assert temp.is_file()
+
+        separation = harness.artifacts.find_separation(SOURCE_ID)
+        assert separation is not None
+        vocals = separation.path_for("vocals")
+        assert vocals is not None
+        vocals.unlink()
+
+        await _poll(user, workspace_page)
+
+        assert harness.service.mix_preview_target(TRACK_ID).status == "idle"
+        assert not temp.exists()
+        assert _only(user, "player").props["src"] != target.url
+        assert _count(user, "mixer-unavailable") == 1
+        assert _enabled(user, "mixer-toggle") is False
 
 
 async def test_each_row_exposes_the_shared_gain_range_and_a_live_readout(harness: Harness) -> None:

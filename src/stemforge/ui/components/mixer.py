@@ -59,6 +59,9 @@ class MixerCard:
         on_mute: ToggleCallback,
         on_solo: ToggleCallback,
         clipping: bool = False,
+        repair_label: str | None = None,
+        repair_action: str | None = None,
+        on_repair: Callable[[], None] | None = None,
     ) -> None:
         self._current_track_id = track.track_id
         self._readouts = {}
@@ -67,6 +70,8 @@ class MixerCard:
             classes += " is-active"
         if updating:
             classes += " is-updating"
+        if unavailable:
+            classes += " is-unavailable"
         if clipping:
             classes += " is-clipping"
         with ui.element("section").classes(classes).mark("mixer-card", "mixer"):
@@ -92,8 +97,29 @@ class MixerCard:
             for role in roles:
                 self._row(role, state, on_gain, on_mute, on_solo)
             if unavailable:
-                ui.label(i18n.t("page.mixer_unavailable")).classes("sf-fineprint").mark(
-                    "mixer-unavailable"
+                self._unavailable(repair_label, repair_action, on_repair)
+
+    def _unavailable(
+        self,
+        repair_label: str | None,
+        repair_action: str | None,
+        on_repair: Callable[[], None] | None,
+    ) -> None:
+        """The Repair block; a missing master names its Artifact, not an error."""
+        with ui.element("div").classes("sf-mixer-unavailable").mark("mixer-unavailable"):
+            ui.label(repair_label or i18n.t("page.mixer_unavailable")).classes("sf-fineprint").mark(
+                "mixer-repair-copy"
+            )
+            if repair_action is not None and on_repair is not None:
+                (
+                    ui.button(
+                        repair_action,
+                        on_click=lambda _=None: on_repair(),
+                        color=None,
+                    )
+                    .props("flat dense no-caps size=sm")
+                    .classes("sf-control sf-mixer-repair")
+                    .mark("mixer-repair")
                 )
 
     def _error(self, error_code: str, on_retry: Callable[[], None] | None) -> None:

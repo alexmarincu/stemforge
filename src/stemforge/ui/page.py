@@ -654,7 +654,6 @@ class WorkspacePage:
         self._mixer_states: dict[str, MixerState] = {}
         self._mixer_on: set[str] = set()
         self._mixer_dry: dict[str, TransportSource] = {}
-        self._mixer_unavailable: set[str] = set()
         self._mixer_last: dict[str, tuple[str, str, str | None]] = {}
         self._mixer_card = MixerCard()
         self._pitch = PitchCard(
@@ -1166,21 +1165,26 @@ class WorkspacePage:
     def _separation_card(self, track: Track) -> None:
         self._separation.build(track, busy=self._busy())
 
-    def _mixer_roles(self, view: TrackOutputView) -> tuple[str, ...]:
+    def _mixer_roles(self, track: Track, view: TrackOutputView) -> tuple[str, ...]:
         """The active version's Stem roles in presentation order, no Instrumental.
 
         Output rows already carry the version's Stem set; a master Render has a
-        single ``master``/``original`` row and therefore no Mixer.
+        single ``master``/``original`` row and therefore no Mixer. A set whose
+        master is gone keeps its recorded roles so the card can name the repair.
         """
         version = view.active
         if version.scope is not None and version.scope is not RenderScope.STEMS:
             return ()
-        roles = (row.role for row in version.outputs if row.role in ALL_STEM_ROLES)
-        return tuple(
+        roles = tuple(
             role
-            for role in presentation_roles(roles)
+            for role in presentation_roles(
+                row.role for row in version.outputs if row.role in ALL_STEM_ROLES
+            )
             if role in ALL_STEM_ROLES and role != INSTRUMENTAL_ROLE
         )
+        if roles:
+            return roles
+        return self.service.mix_preview_version_roles(track, version.key)
 
     def _mixer_state(self, track_id: str, roles: Sequence[str]) -> MixerState:
         state = self._mixer_states.get(track_id)
@@ -1192,29 +1196,49 @@ class WorkspacePage:
     def _mixer(self, track: Track, view: TrackOutputView) -> None:
         if not self._playback_allowed():
             return
-        roles = self._mixer_roles(view)
+        roles = self._mixer_roles(track, view)
         if not roles:
             return
+        available = self.service.mix_preview_version_available(track, view.active.key)
+        source_on = track.track_id in self._mixer_on and available
         target = self.service.mix_preview_target(track.track_id)
+        repair_label, repair_action, on_repair = self._mixer_repair(track, view)
         clip_peak = target.clip_peak_dbfs
         self._mixer_card.build(
             track,
             roles=roles,
             state=self._mixer_state(track.track_id, roles),
-            source_on=track.track_id in self._mixer_on,
+            source_on=source_on,
             on_gain=lambda role, gain_db: self._set_mixer_gain(track, view, role, gain_db),
             on_reset=lambda: self._reset_mixer(track, view),
             on_retry=lambda: self._retry_mixer(track, view),
-            updating=(
-                track.track_id in self._mixer_on
-                and target.status == "rendering"
-                and bool(target.url)
-            ),
+            updating=(source_on and target.status == "rendering" and bool(target.url)),
             error_code=target.error_code if target.status == "failed" else None,
-            unavailable=track.track_id in self._mixer_unavailable,
+            unavailable=not available,
             on_mute=lambda role, muted: self._set_mixer_mute(track, view, role, muted),
             on_solo=lambda role, soloed: self._set_mixer_solo(track, view, role, soloed),
             clipping=clip_peak is not None and clip_peak > 0.0,
+            repair_label=repair_label if not available else None,
+            repair_action=repair_action if not available else None,
+            on_repair=on_repair if not available else None,
+        )
+
+    def _mixer_repair(
+        self,
+        track: Track,
+        view: TrackOutputView,
+    ) -> tuple[str, str, Callable[[], None]]:
+        """The existing repair for the active version's kind, naming its Artifact."""
+        if view.active.scope is not None:
+            return (
+                i18n.t("page.outputs_repair_render"),
+                i18n.t("page.outputs_repair_render_action"),
+                lambda: self._rerender(track, view.active),
+            )
+        return (
+            i18n.t("page.outputs_repair_separate"),
+            i18n.t("page.outputs_repair_separate_action"),
+            lambda: self._separation.request_separation(track),
         )
 
     def _set_mixer_gain(
@@ -1225,7 +1249,7 @@ class WorkspacePage:
         gain_db: float,
     ) -> None:
         """Store one row's gain and re-render only while the Mixer source is on."""
-        state = self._mixer_state(track.track_id, self._mixer_roles(view))
+        state = self._mixer_state(track.track_id, self._mixer_roles(track, view))
         channel = replace(state.channel(role), gain_db=gain_db)
         self._mixer_states[track.track_id] = state.with_channel(role, channel)
         self._rerender_mixer(track, view)
@@ -1238,7 +1262,7 @@ class WorkspacePage:
         muted: bool,
     ) -> None:
         """Apply one row's Mute; muting clears Solo so the two never coexist."""
-        state = self._mixer_state(track.track_id, self._mixer_roles(view))
+        state = self._mixer_state(track.track_id, self._mixer_roles(track, view))
         channel = state.channel(role)
         channel = (
             replace(channel, muted=True, soloed=False) if muted else replace(channel, muted=False)
@@ -1255,7 +1279,7 @@ class WorkspacePage:
         soloed: bool,
     ) -> None:
         """Apply one row's Solo; soloing clears Mute so the two never coexist."""
-        state = self._mixer_state(track.track_id, self._mixer_roles(view))
+        state = self._mixer_state(track.track_id, self._mixer_roles(track, view))
         channel = state.channel(role)
         channel = (
             replace(channel, soloed=True, muted=False) if soloed else replace(channel, soloed=False)
@@ -1266,7 +1290,7 @@ class WorkspacePage:
 
     def _reset_mixer(self, track: Track, view: TrackOutputView) -> None:
         """Return every channel to neutral, keeping the Mixer source as it was."""
-        roles = self._mixer_roles(view)
+        roles = self._mixer_roles(track, view)
         if not roles:
             return
         self._mixer_states[track.track_id] = self._mixer_state(track.track_id, roles).reset(roles)
@@ -1274,6 +1298,9 @@ class WorkspacePage:
 
     def _rerender_mixer(self, track: Track, view: TrackOutputView) -> None:
         if track.track_id not in self._mixer_on:
+            return
+        if not self.service.mix_preview_version_available(track, view.active.key):
+            self._mixer_off(track)
             return
         state = self._mixer_states[track.track_id]
         self.service.request_mix_preview(track, view.active.key, state)
@@ -1304,8 +1331,11 @@ class WorkspacePage:
         )
         active_key = view.active.key
         version_label = formatting.label_text(view.active.label)
-        mixer_roles = self._mixer_roles(view)
-        mixer_on = track.track_id in self._mixer_on
+        mixer_roles = self._mixer_roles(track, view)
+        mixer_available = bool(mixer_roles) and self.service.mix_preview_version_available(
+            track, view.active.key
+        )
+        mixer_on = track.track_id in self._mixer_on and mixer_available
         mixer_source = self._mixer_source(track.track_id) if mixer_on else None
         mixer_target = self.service.mix_preview_target(track.track_id) if mixer_on else None
         unavailable = self._preview_unavailable(
@@ -1435,16 +1465,24 @@ class WorkspacePage:
                         ab.props(f"aria-describedby={AB_REASON_ID}")
                     ab.set_enabled(ab_version is not None and self._playback_allowed())
                 if mixer_roles and self._playback_allowed():
-                    (
+                    toggle = (
                         ui.button(
                             i18n.t("page.mixer_toggle"),
                             on_click=lambda _=None: self._toggle_mixer(track, view),
                             color=None,
                         )
                         .props("flat dense no-caps")
-                        .classes("sf-control sf-mixer-toggle" + (" is-active" if mixer_on else ""))
+                        .classes(
+                            "sf-control sf-mixer-toggle"
+                            + (" is-active" if mixer_on else "")
+                            + ("" if mixer_available else " is-unavailable")
+                        )
                         .mark("mixer-toggle")
                     )
+                    toggle.set_enabled(mixer_available)
+                    if not mixer_available:
+                        reason = i18n.t("page.mixer_unavailable")
+                        toggle.props(f'aria-label="{reason}"').tooltip(reason)
                 export_key = current.export_key if current is not None else None
                 export = (
                     ui.button(
@@ -1764,7 +1802,7 @@ class WorkspacePage:
         mixer_on = track_id in self._mixer_on
         view = self._effective_view(track, key)
         self._active_key[track_id] = view.active.key
-        roles = self._mixer_roles(view)
+        roles = self._mixer_roles(track, view)
         manages_player = self._loaded_track_id == track_id or (
             self._loaded_track_id is None and self._selected_id == track_id
         )
@@ -1795,12 +1833,13 @@ class WorkspacePage:
                     self._player.set_source(self._loaded_source.url)
                     self._player.seek(0.0)
         if mixer_on:
-            if roles:
-                if track_id == self._selected_id:
-                    self._mixer_unavailable.discard(track_id)
+            if roles and track_id == self._selected_id:
+                if self.service.mix_preview_version_available(track, view.active.key):
                     state = self._mixer_state(track_id, roles)
                     self.service.request_mix_preview(track, view.active.key, state)
-            else:
+                else:
+                    self._stop_mixer_for(track_id)
+            elif not roles:
                 # A version without Stems hides the Mixer; the per-Track gains
                 # stay in the state for the next stem-bearing version.
                 self._stop_mixer_for(track_id)
@@ -1835,6 +1874,10 @@ class WorkspacePage:
         if track is None:
             return
         if track_id in self._mixer_on:
+            view = self._effective_view(track)
+            if not self.service.mix_preview_version_available(track, view.active.key):
+                self._mixer_off(track)
+                return
             source = self._mixer_source(track_id)
             if source is not None:
                 self._toggle_source(source)
@@ -1860,17 +1903,14 @@ class WorkspacePage:
         if track.track_id in self._mixer_on:
             self._mixer_off(track)
             return
-        roles = self._mixer_roles(view)
+        roles = self._mixer_roles(track, view)
         if not roles:
+            return
+        if not self.service.mix_preview_version_available(track, view.active.key):
+            self._detail.refresh()
             return
         state = self._mixer_state(track.track_id, roles)
         self.service.request_mix_preview(track, view.active.key, state)
-        target = self.service.mix_preview_target(track.track_id)
-        if target.status == "idle":
-            self._mixer_unavailable.add(track.track_id)
-            self._detail.refresh()
-            return
-        self._mixer_unavailable.discard(track.track_id)
         source = self._loaded_source
         if source is not None and source.is_row and source.track_id == track.track_id:
             self._mixer_dry[track.track_id] = source
@@ -1888,7 +1928,6 @@ class WorkspacePage:
         position = self._position_s
         self.service.stop_mix_preview(track.track_id)
         self._mixer_on.discard(track.track_id)
-        self._mixer_unavailable.discard(track.track_id)
         self._mixer_last.pop(track.track_id, None)
         if not was_mixer:
             self._refresh_playback()
@@ -1939,7 +1978,6 @@ class WorkspacePage:
         self.service.stop_mix_preview(track_id)
         self._mixer_on.discard(track_id)
         self._mixer_dry.pop(track_id, None)
-        self._mixer_unavailable.discard(track_id)
         self._leave_mixer_source(track_id)
 
     def _suspend_mixer_for(self, track_id: str) -> None:
@@ -1951,7 +1989,6 @@ class WorkspacePage:
         self._mixer_last.pop(track_id, None)
         self.service.stop_mix_preview(track_id)
         self._mixer_dry.pop(track_id, None)
-        self._mixer_unavailable.discard(track_id)
         self._leave_mixer_source(track_id)
 
     def _leave_mixer_source(self, track_id: str) -> None:
@@ -1981,8 +2018,8 @@ class WorkspacePage:
         if track is None:
             return
         view = self._effective_view(track)
-        roles = self._mixer_roles(view)
-        if not roles:
+        roles = self._mixer_roles(track, view)
+        if not roles or not self.service.mix_preview_version_available(track, view.active.key):
             self._stop_mixer_for(track_id)
             return
         self.service.request_mix_preview(
@@ -2004,6 +2041,15 @@ class WorkspacePage:
         for track_id in tuple(self._mixer_on):
             if track_id != self._selected_id:
                 continue
+            track = next(
+                (item for item in self.service.snapshot().tracks if item.track_id == track_id),
+                None,
+            )
+            if track is not None:
+                view = self._effective_view(track)
+                if not self.service.mix_preview_version_available(track, view.active.key):
+                    self._mixer_off(track)
+                    continue
             target = self.service.mix_preview_target(track_id)
             signature = (target.status, target.key, target.error_code)
             changed = self._mixer_last.get(track_id) != signature

@@ -367,6 +367,14 @@ class WorkspaceService:
         """Whether the loaded temporary mix still exists and matches its key."""
         return self._mix.mix_preview_available(track_id, key)
 
+    def mix_preview_version_available(self, track: Track, version_key: str) -> bool:
+        """Whether a version's required Stem masters all resolve for the Mixer."""
+        return self._mix.mix_preview_version_available(track, version_key)
+
+    def mix_preview_version_roles(self, track: Track, version_key: str) -> tuple[str, ...]:
+        """The version's Stem roles, retained when a master needs repair."""
+        return self._mix.mix_preview_version_roles(track, version_key)
+
     # -- Pitch -------------------------------------------------------------
 
     def pitch_sets(self, track: Track) -> tuple[PitchSet, ...]:
