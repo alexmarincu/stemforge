@@ -14,6 +14,7 @@ import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from media_fake import FakeMedia
@@ -36,6 +37,8 @@ pytestmark = pytest.mark.ui
 DURATION_S = 42.0
 SOURCE_ID = "source-mixer"
 TRACK_ID = "track-mixer"
+SECOND_SOURCE_ID = "source-mixer-2"
+SECOND_TRACK_ID = "track-mixer-2"
 FOUR_STEMS = ("vocals", "drums", "bass", "other")
 SIX_STEMS = (*FOUR_STEMS, "guitar", "piano")
 
@@ -73,6 +76,7 @@ class Harness:
     paths: AppPaths = field(init=False)
     settings: SettingsStore = field(init=False)
     artifacts: ArtifactStore = field(init=False)
+    workspace: Workspace = field(init=False)
     service: WorkspaceService = field(init=False)
     context: page.UiContext = field(init=False)
     track: Track = field(init=False)
@@ -82,13 +86,13 @@ class Harness:
         self.settings = SettingsStore(self.paths)
         self.artifacts = ArtifactStore(self.paths)
         self.track = self._add_source()
-        workspace = Workspace()
-        workspace.add_track(self.track)
+        self.workspace = Workspace()
+        self.workspace.add_track(self.track)
         self.service = WorkspaceService(
             self.settings,
             paths=self.paths,
             artifacts=self.artifacts,
-            workspace=workspace,
+            workspace=self.workspace,
             engines=ServiceEngines(media=self.media),
         )
         self.context = page.UiContext(
@@ -97,20 +101,26 @@ class Harness:
             preflight=self.preflight_report,
         )
 
-    def _add_source(self) -> Track:
-        staging = self.artifacts.stage("ui-mixer-source")
+    def _add_source(
+        self,
+        *,
+        source_id: str = SOURCE_ID,
+        track_id: str = TRACK_ID,
+        title: str = "Song",
+    ) -> Track:
+        staging = self.artifacts.stage(f"ui-mixer-source-{source_id}")
         canonical = b"canonical-audio"
         preview = b"source-preview"
         (staging / "canonical.wav").write_bytes(canonical)
         (staging / "original_preview.mp3").write_bytes(preview)
         source = self.artifacts.commit_source(
             staging,
-            SOURCE_ID,
+            source_id,
             {
                 "schema_version": 1,
                 "kind": "source",
-                "source_id": SOURCE_ID,
-                "metadata": {"title": "Song", "duration_s": DURATION_S},
+                "source_id": source_id,
+                "metadata": {"title": title, "duration_s": DURATION_S},
                 "files": [
                     _entry("canonical.wav", "canonical", canonical),
                     _entry("original_preview.mp3", "preview", preview),
@@ -120,42 +130,60 @@ class Harness:
         preview_path = source.path_for("preview")
         assert preview_path is not None
         return Track(
-            track_id=TRACK_ID,
+            track_id=track_id,
             source=Source(
-                source_id=SOURCE_ID,
-                origin="/music/song.wav",
+                source_id=source_id,
+                origin=f"/music/{title.lower()}.wav",
                 origin_kind=OriginKind.FILE,
-                metadata=SourceMetadata(title="Song", duration_s=DURATION_S),
+                metadata=SourceMetadata(title=title, duration_s=DURATION_S),
                 preview_path=preview_path,
             ),
-            title="Song",
+            title=title,
         )
 
-    def add_separation(self, *, stems: Sequence[str] = FOUR_STEMS, version: str = "v1") -> None:
+    def add_track(
+        self,
+        *,
+        source_id: str = SECOND_SOURCE_ID,
+        track_id: str = SECOND_TRACK_ID,
+        title: str = "Second",
+    ) -> Track:
+        """Add a Track the page has never selected, so its Mixer starts fresh."""
+        track = self._add_source(source_id=source_id, track_id=track_id, title=title)
+        self.workspace.add_track(track)
+        return track
+
+    def add_separation(
+        self,
+        *,
+        source_id: str = SOURCE_ID,
+        stems: Sequence[str] = FOUR_STEMS,
+        version: str = "v1",
+    ) -> None:
         """Commit real ``{role}.wav`` masters plus their MP3 previews."""
-        staging = self.artifacts.stage(f"ui-mixer-separation-{version}")
+        staging = self.artifacts.stage(f"ui-mixer-separation-{source_id}-{version}")
         files: list[Mapping[str, object]] = []
         for role in (*stems, "instrumental"):
-            data = f"{version}-{role}-master".encode()
+            data = f"{source_id}-{version}-{role}-master".encode()
             (staging / f"{role}.wav").write_bytes(data)
             files.append(_entry(f"{role}.wav", role, data))
-            preview = f"{version}-{role}-preview".encode()
+            preview = f"{source_id}-{version}-{role}-preview".encode()
             (staging / f"{role}_preview.mp3").write_bytes(preview)
             files.append(_entry(f"{role}_preview.mp3", f"{role}_preview", preview))
         self.artifacts.commit_separation(
             staging,
-            SOURCE_ID,
+            source_id,
             {
                 "schema_version": 1,
                 "kind": "separation",
-                "source_id": SOURCE_ID,
+                "source_id": source_id,
                 "stems": list(stems),
                 "files": files,
             },
         )
 
-    def add_master_render(self, *, key: str = "render-master") -> str:
-        staging = self.artifacts.stage(f"ui-mixer-{key}")
+    def add_master_render(self, *, source_id: str = SOURCE_ID, key: str = "render-master") -> str:
+        staging = self.artifacts.stage(f"ui-mixer-{source_id}-{key}")
         master = f"{key}-master".encode()
         preview = f"{key}-preview".encode()
         (staging / "original.wav").write_bytes(master)
@@ -167,7 +195,7 @@ class Harness:
                 "schema_version": 2,
                 "kind": "render",
                 "render_key": key,
-                "source_id": SOURCE_ID,
+                "source_id": source_id,
                 "scope": "original",
                 "semitones": 3,
                 "speed_percent": 100,
@@ -181,15 +209,19 @@ class Harness:
         return key
 
     def add_stems_render(
-        self, *, key: str = "render-stems", stems: Sequence[str] = FOUR_STEMS
+        self,
+        *,
+        source_id: str = SOURCE_ID,
+        key: str = "render-stems",
+        stems: Sequence[str] = FOUR_STEMS,
     ) -> str:
-        staging = self.artifacts.stage(f"ui-mixer-{key}")
+        staging = self.artifacts.stage(f"ui-mixer-{source_id}-{key}")
         files: list[Mapping[str, object]] = []
         for role in (*stems, "instrumental"):
-            data = f"{key}-{role}-master".encode()
+            data = f"{source_id}-{key}-{role}-master".encode()
             (staging / f"{role}.wav").write_bytes(data)
             files.append(_entry(f"{role}.wav", role, data))
-            preview = f"{key}-{role}-preview".encode()
+            preview = f"{source_id}-{key}-{role}-preview".encode()
             (staging / f"{role}_preview.mp3").write_bytes(preview)
             files.append(_entry(f"{role}_preview.mp3", f"{role}_preview", preview))
         self.artifacts.commit_render(
@@ -199,12 +231,22 @@ class Harness:
                 "schema_version": 2,
                 "kind": "render",
                 "render_key": key,
-                "source_id": SOURCE_ID,
+                "source_id": source_id,
                 "scope": "stems",
                 "semitones": 3,
                 "speed_percent": 100,
                 "gain_db": 0.0,
                 "files": files,
+                "inputs": [
+                    {
+                        "role": role,
+                        "artifact": f"stems/{role}.wav",
+                        "sha256": hashlib.sha256(
+                            f"{source_id}-{key}-{role}-master".encode()
+                        ).hexdigest(),
+                    }
+                    for role in stems
+                ],
             },
         )
         return key
@@ -233,15 +275,15 @@ async def _open_page(harness: Harness):
         await simulation.__aexit__(None, None, None)
 
 
-async def _select_track(user) -> None:
-    await user.should_see(marker=f"track-row-{TRACK_ID}")
-    user.find(marker=f"track-row-{TRACK_ID}").click()
+async def _select_track(user, track_id: str = TRACK_ID) -> None:
+    await user.should_see(marker=f"track-row-{track_id}")
+    user.find(marker=f"track-row-{track_id}").click()
     await asyncio.sleep(0)
     await user.should_see(marker="track-detail")
 
 
-async def _refresh(user) -> None:
-    user.find(marker=f"track-row-{TRACK_ID}").click()
+async def _refresh(user, track_id: str = TRACK_ID) -> None:
+    user.find(marker=f"track-row-{track_id}").click()
     await asyncio.sleep(0)
     await user.should_see(marker="track-detail")
 
@@ -252,14 +294,34 @@ async def _poll(user, workspace_page: page.WorkspacePage) -> None:
     await asyncio.sleep(0)
 
 
-async def _wait_mix(harness: Harness, timeout: float = 5.0):
+async def _wait_mix(harness: Harness, track_id: str = TRACK_ID, timeout: float = 5.0):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        target = harness.service.mix_preview_target(TRACK_ID)
+        target = harness.service.mix_preview_target(track_id)
         if target.status != "rendering":
             return target
         await asyncio.sleep(0.01)
     raise AssertionError("the Mixer render did not settle")
+
+
+def _snapshot(
+    job_id: str,
+    state: str,
+    *,
+    error_code: str | None = None,
+    error_detail: str | None = None,
+    retryable: bool = False,
+) -> SimpleNamespace:
+    """The fields ``_finish_separation_job`` reads from a finished Job."""
+    return SimpleNamespace(
+        job_id=job_id,
+        state=SimpleNamespace(value=state),
+        error_code=error_code,
+        error_detail=error_detail,
+        retryable=retryable,
+        error_context={},
+        log_path=None,
+    )
 
 
 def _only(user, marker: str):
@@ -292,10 +354,15 @@ async def _set_gain(user, role: str, value: float) -> None:
     await asyncio.sleep(0)
 
 
-async def _wait_new_mix(harness: Harness, previous_key: str, timeout: float = 5.0):
+async def _wait_new_mix(
+    harness: Harness,
+    previous_key: str,
+    track_id: str = TRACK_ID,
+    timeout: float = 5.0,
+):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        target = harness.service.mix_preview_target(TRACK_ID)
+        target = harness.service.mix_preview_target(track_id)
         if target.status not in ("idle", "rendering") and target.key != previous_key:
             return target
         await asyncio.sleep(0.01)
@@ -393,13 +460,56 @@ async def test_turning_the_mixer_off_deletes_the_file_and_returns_to_the_dry_row
         await user.should_see(marker="now-playing", content="Original")
 
 
-async def test_a_version_switch_turns_the_mixer_off_and_never_plays_a_stale_mix(
+async def test_a_switch_between_stem_bearing_versions_keeps_the_source_and_gains(
+    harness: Harness,
+) -> None:
+    harness.add_separation()
+    stems = harness.add_stems_render()
+    async for user, workspace_page in _open_page(harness):
+        await _select_track(user)
+        await _set_gain(user, "vocals", -6)
+        await _set_gain(user, "drums", 3)
+
+        user.find(marker="mixer-toggle").click()
+        first = await _wait_mix(harness)
+        await _poll(user, workspace_page)
+        assert first.status == "ready"
+        user.find(marker="player").trigger("timeupdate", 12.0)
+
+        user.find(marker=f"output-tab-{stems}").click()
+        await asyncio.sleep(0)
+
+        assert _count(user, "mixer-card") == 1
+        assert "is-active" in _classes(user, "mixer-toggle")
+        assert float(_only(user, "mixer-gain-vocals").value) == -6
+        assert float(_only(user, "mixer-gain-drums").value) == 3
+
+        second = await _wait_new_mix(harness, first.key)
+        await _poll(user, workspace_page)
+
+        assert second.status == "ready"
+        assert second.url != first.url
+        assert _only(user, "player").props["src"] == second.url
+        assert workspace_page._is_playing is True
+        assert workspace_page._position_s == 0.0
+        assert {stem.role: stem.gain_db for stem in harness.media.last_mix or ()} == {
+            "vocals": -6,
+            "drums": 3,
+            "bass": 0,
+            "other": 0,
+        }
+        assert not _temp_path(harness, first.url).exists()
+
+
+async def test_a_version_without_stems_turns_the_mixer_off_but_keeps_the_gains(
     harness: Harness,
 ) -> None:
     harness.add_separation()
     master = harness.add_master_render()
     async for user, workspace_page in _open_page(harness):
         await _select_track(user)
+        await _set_gain(user, "vocals", -6)
+        await _set_gain(user, "drums", 3)
 
         user.find(marker="mixer-toggle").click()
         target = await _wait_mix(harness)
@@ -418,6 +528,226 @@ async def test_a_version_switch_turns_the_mixer_off_and_never_plays_a_stale_mix(
         player = _only(user, "player")
         assert player.props["src"] != target.url
         assert player.props["src"] == f"/media/renders/{master}/original_preview.mp3"
+
+        user.find(marker="output-tab-original").click()
+        await asyncio.sleep(0)
+
+        assert _count(user, "mixer-card") == 1
+        assert _count(user, "mixer-toggle") == 1
+        assert "is-active" not in _classes(user, "mixer-toggle")
+        assert float(_only(user, "mixer-gain-vocals").value) == -6
+        assert float(_only(user, "mixer-gain-drums").value) == 3
+
+        user.find(marker="mixer-toggle").click()
+        restored = await _wait_mix(harness)
+        await _poll(user, workspace_page)
+        assert restored.status == "ready"
+        assert {stem.role: stem.gain_db for stem in harness.media.last_mix or ()} == {
+            "vocals": -6,
+            "drums": 3,
+            "bass": 0,
+            "other": 0,
+        }
+
+
+async def test_ab_turns_the_mixer_off_and_the_next_enable_restores_the_gains(
+    harness: Harness,
+) -> None:
+    harness.add_separation()
+    stems = harness.add_stems_render()
+    async for user, workspace_page in _open_page(harness):
+        await _select_track(user)
+        await _set_gain(user, "vocals", -6)
+        await _set_gain(user, "drums", 3)
+
+        user.find(marker="mixer-toggle").click()
+        target = await _wait_mix(harness)
+        await _poll(user, workspace_page)
+        assert target.status == "ready"
+
+        user.find(marker="ab-preview").click()
+        await asyncio.sleep(0)
+
+        assert workspace_page._active_key[TRACK_ID] == stems
+        assert _count(user, "mixer-card") == 1
+        assert "is-active" not in _classes(user, "mixer-toggle")
+        assert harness.service.mix_preview_target(TRACK_ID).status == "idle"
+        assert float(_only(user, "mixer-gain-vocals").value) == -6
+        assert float(_only(user, "mixer-gain-drums").value) == 3
+
+        user.find(marker="mixer-toggle").click()
+        restored = await _wait_mix(harness)
+        await _poll(user, workspace_page)
+
+        assert restored.status == "ready"
+        assert _only(user, "player").props["src"] == restored.url
+        assert {stem.role: stem.gain_db for stem in harness.media.last_mix or ()} == {
+            "vocals": -6,
+            "drums": 3,
+            "bass": 0,
+            "other": 0,
+        }
+
+
+async def test_a_successful_separation_resets_the_gains_and_turns_the_source_off(
+    harness: Harness,
+) -> None:
+    harness.add_separation()
+    async for user, workspace_page in _open_page(harness):
+        await _select_track(user)
+        await _set_gain(user, "vocals", -6)
+        await _set_gain(user, "drums", 3)
+
+        user.find(marker="mixer-toggle").click()
+        target = await _wait_mix(harness)
+        await _poll(user, workspace_page)
+        assert target.status == "ready"
+
+        harness.add_separation(stems=SIX_STEMS, version="v6")
+        with user:
+            workspace_page._separation_job_started("job-separation", "separate", TRACK_ID)
+            workspace_page._finish_separation_job(_snapshot("job-separation", "succeeded"))
+        await asyncio.sleep(0)
+
+        assert _count(user, "mixer-card") == 1
+        assert "is-active" not in _classes(user, "mixer-toggle")
+        assert harness.service.mix_preview_target(TRACK_ID).status == "idle"
+        for role in SIX_STEMS:
+            assert float(_only(user, f"mixer-gain-{role}").value) == 0
+            assert _only(user, f"mixer-db-{role}").text == "0.0 dB"
+
+
+@pytest.mark.parametrize("outcome", ["failed", "cancelled"])
+async def test_a_failed_or_cancelled_separation_keeps_the_mixer_state(
+    harness: Harness,
+    outcome: str,
+) -> None:
+    harness.add_separation()
+    async for user, workspace_page in _open_page(harness):
+        await _select_track(user)
+        await _set_gain(user, "vocals", -6)
+        await _set_gain(user, "drums", 3)
+
+        user.find(marker="mixer-toggle").click()
+        target = await _wait_mix(harness)
+        await _poll(user, workspace_page)
+        assert target.status == "ready"
+
+        with user:
+            workspace_page._separation_job_started("job-separation", "separate", TRACK_ID)
+            workspace_page._finish_separation_job(
+                _snapshot(
+                    "job-separation",
+                    outcome,
+                    error_code="separation.engine_error" if outcome == "failed" else None,
+                    error_detail="reason=fake" if outcome == "failed" else None,
+                    retryable=True,
+                )
+            )
+        await asyncio.sleep(0)
+
+        assert "is-active" in _classes(user, "mixer-toggle")
+        assert float(_only(user, "mixer-gain-vocals").value) == -6
+        assert float(_only(user, "mixer-gain-drums").value) == 3
+        assert harness.service.mix_preview_target(TRACK_ID).status == "ready"
+
+
+async def test_a_track_switch_suspends_and_reselecting_restores_the_mix(
+    harness: Harness,
+) -> None:
+    harness.add_separation()
+    harness.add_track()
+    harness.add_separation(source_id=SECOND_SOURCE_ID, version="second")
+    async for user, workspace_page in _open_page(harness):
+        await _select_track(user)
+        await _set_gain(user, "vocals", -6)
+
+        user.find(marker="mixer-toggle").click()
+        target = await _wait_mix(harness)
+        await _poll(user, workspace_page)
+        assert target.status == "ready"
+        temp = _temp_path(harness, target.url)
+        assert temp.is_file()
+
+        await _select_track(user, SECOND_TRACK_ID)
+        await _poll(user, workspace_page)
+
+        assert harness.service.mix_preview_target(TRACK_ID).status == "idle"
+        assert not temp.exists()
+        assert _count(user, "mixer-card") == 1
+        assert "is-active" not in _classes(user, "mixer-toggle")
+        for role in FOUR_STEMS:
+            assert float(_only(user, f"mixer-gain-{role}").value) == 0
+
+        await _select_track(user, TRACK_ID)
+        restored = await _wait_mix(harness)
+        await _poll(user, workspace_page)
+
+        assert restored.status == "ready"
+        assert "is-active" in _classes(user, "mixer-toggle")
+        assert float(_only(user, "mixer-gain-vocals").value) == -6
+        assert _only(user, "player").props["src"] == restored.url
+        assert workspace_page._is_playing is True
+
+
+async def test_six_to_four_to_six_shares_roles_and_defaults_absent_ones_to_neutral(
+    harness: Harness,
+) -> None:
+    harness.add_separation(stems=SIX_STEMS)
+    four = harness.add_stems_render(stems=FOUR_STEMS)
+    async for user, _workspace_page in _open_page(harness):
+        await _select_track(user)
+
+        await _set_gain(user, "vocals", -6)
+        await _set_gain(user, "drums", 3)
+        await _set_gain(user, "guitar", -9)
+
+        user.find(marker=f"output-tab-{four}").click()
+        await asyncio.sleep(0)
+
+        for role in FOUR_STEMS:
+            assert _count(user, f"mixer-row-{role}") == 1
+        assert _count(user, "mixer-row-guitar") == 0
+        assert _count(user, "mixer-row-piano") == 0
+        assert float(_only(user, "mixer-gain-vocals").value) == -6
+        assert float(_only(user, "mixer-gain-drums").value) == 3
+
+        user.find(marker="output-tab-original").click()
+        await asyncio.sleep(0)
+
+        for role in SIX_STEMS:
+            assert _count(user, f"mixer-row-{role}") == 1
+        assert float(_only(user, "mixer-gain-vocals").value) == -6
+        assert float(_only(user, "mixer-gain-guitar").value) == -9
+        assert float(_only(user, "mixer-gain-piano").value) == 0
+
+        user.find(marker=f"output-tab-{four}").click()
+        await asyncio.sleep(0)
+        assert _count(user, "mixer-row-guitar") == 0
+        assert float(_only(user, "mixer-gain-vocals").value) == -6
+
+
+async def test_roles_added_by_a_six_stem_version_start_neutral(harness: Harness) -> None:
+    harness.add_separation(stems=FOUR_STEMS)
+    six = harness.add_stems_render(stems=SIX_STEMS)
+    async for user, _workspace_page in _open_page(harness):
+        await _select_track(user)
+        await _set_gain(user, "vocals", -6)
+
+        user.find(marker=f"output-tab-{six}").click()
+        await asyncio.sleep(0)
+
+        for role in SIX_STEMS:
+            assert _count(user, f"mixer-row-{role}") == 1
+        assert float(_only(user, "mixer-gain-vocals").value) == -6
+        assert float(_only(user, "mixer-gain-guitar").value) == 0
+        assert float(_only(user, "mixer-gain-piano").value) == 0
+
+        user.find(marker="output-tab-original").click()
+        await asyncio.sleep(0)
+
+        assert _count(user, "mixer-row-guitar") == 0
+        assert float(_only(user, "mixer-gain-vocals").value) == -6
 
 
 def test_the_startup_sweep_deletes_a_leftover_mix(harness: Harness) -> None:

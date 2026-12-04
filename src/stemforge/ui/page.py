@@ -1702,6 +1702,9 @@ class WorkspacePage:
         return next((row for row in rows if row.preview is not None), None)
 
     def _select_ab(self, track: Track, choice: str) -> None:
+        # A/B is a dry comparison: it always turns the Mixer source off while
+        # keeping every per-Track gain so the next enable restores the shape.
+        self._stop_mixer_for(track.track_id)
         if choice == "original":
             self._select_version(track.track_id, "original")
             return
@@ -1720,9 +1723,10 @@ class WorkspacePage:
         )
         if track is None:
             return
-        self._stop_mixer_for(track_id)
+        mixer_on = track_id in self._mixer_on
         view = self._effective_view(track, key)
         self._active_key[track_id] = view.active.key
+        roles = self._mixer_roles(view)
         manages_player = self._loaded_track_id == track_id or (
             self._loaded_track_id is None and self._selected_id == track_id
         )
@@ -1752,6 +1756,16 @@ class WorkspacePage:
                 ):
                     self._player.set_source(self._loaded_source.url)
                     self._player.seek(0.0)
+        if mixer_on:
+            if roles:
+                if track_id == self._selected_id:
+                    self._mixer_unavailable.discard(track_id)
+                    state = self._mixer_state(track_id, roles)
+                    self.service.request_mix_preview(track, view.active.key, state)
+            else:
+                # A version without Stems hides the Mixer; the per-Track gains
+                # stay in the state for the next stem-bearing version.
+                self._stop_mixer_for(track_id)
         self._refresh_playback()
 
     def _toggle_stems(self, track: Track) -> None:
@@ -1875,7 +1889,12 @@ class WorkspacePage:
         self._refresh_playback()
 
     def _stop_mixer_for(self, track_id: str) -> None:
-        """Version/A/B/Track changes turn the Mixer source off (ADR 0023)."""
+        """Turn the Mixer source off, keeping the per-Track gains for the next enable.
+
+        A/B and a version without Stems use this: the temporary file is deleted
+        and the player leaves the Mixer source, but the state survives so the
+        next toggle restores it.
+        """
         self._mixer_last.pop(track_id, None)
         if track_id not in self._mixer_on and track_id not in self._mixer_states:
             return
@@ -1883,6 +1902,22 @@ class WorkspacePage:
         self._mixer_on.discard(track_id)
         self._mixer_dry.pop(track_id, None)
         self._mixer_unavailable.discard(track_id)
+        self._leave_mixer_source(track_id)
+
+    def _suspend_mixer_for(self, track_id: str) -> None:
+        """Leave a Track's temporary mix on a Track switch but keep its intent.
+
+        The temp file is deleted when the Track leaves; selecting the Track
+        again re-requests the mix from its retained state.
+        """
+        self._mixer_last.pop(track_id, None)
+        self.service.stop_mix_preview(track_id)
+        self._mixer_dry.pop(track_id, None)
+        self._mixer_unavailable.discard(track_id)
+        self._leave_mixer_source(track_id)
+
+    def _leave_mixer_source(self, track_id: str) -> None:
+        """Pause the one player when it is carrying this Track's mix."""
         source = self._loaded_source
         if source is not None and source.track_id == track_id and not source.is_row:
             if self._player is not None:
@@ -1891,15 +1926,46 @@ class WorkspacePage:
             self._position_s = 0.0
             self._loaded_source = None
 
-    def _poll_mixer(self) -> None:
-        """Reflect each Mixer render's status and swap the one player when ready.
+    def _reset_mixer_for(self, track_id: str) -> None:
+        """Drop a Track's Mixer state and source, as a new Separation does."""
+        self._stop_mixer_for(track_id)
+        self._mixer_dry.pop(track_id, None)
+        self._mixer_states.pop(track_id, None)
 
-        The card is rebuilt only when the status signature changes, so a poll
-        does not restart playback. A re-render replaces the file under a loaded
-        Mixer source and keeps the clock and play state; a paused player stays
-        paused, and a failed render leaves the last good source loaded.
+    def _resume_mixer_for(self, track_id: str) -> None:
+        """Re-request a retained Mixer source when its Track is selected again."""
+        if track_id not in self._mixer_on:
+            return
+        track = next(
+            (item for item in self.service.snapshot().tracks if item.track_id == track_id),
+            None,
+        )
+        if track is None:
+            return
+        view = self._effective_view(track)
+        roles = self._mixer_roles(view)
+        if not roles:
+            self._stop_mixer_for(track_id)
+            return
+        self.service.request_mix_preview(
+            track,
+            view.active.key,
+            self._mixer_state(track_id, roles),
+        )
+
+    def _poll_mixer(self) -> None:
+        """Reflect the selected Track's Mixer status and swap the one player when ready.
+
+        Only the selected Track may take the transport: a suspended Track keeps
+        its source intent until it is selected again. The card is rebuilt only
+        when the status signature changes, so a poll does not restart playback.
+        A re-render replaces the file under a loaded Mixer source and keeps the
+        clock and play state; a paused player stays paused, and a failed render
+        leaves the last good source loaded.
         """
         for track_id in tuple(self._mixer_on):
+            if track_id != self._selected_id:
+                continue
             target = self.service.mix_preview_target(track_id)
             signature = (target.status, target.key, target.error_code)
             changed = self._mixer_last.get(track_id) != signature
@@ -2863,6 +2929,9 @@ class WorkspacePage:
             self._separation.clear_failure(track_id)
         else:
             self._separation.record_success(track_id)
+            # A new Separation is a new Stem set: its Mixer starts neutral and
+            # off, while a failed or cancelled run leaves the old state alone.
+            self._reset_mixer_for(track_id)
         self._refresh_all()
 
     def _finish_model_job(self, snapshot: JobView) -> None:
@@ -2935,12 +3004,11 @@ class WorkspacePage:
     def _on_import_success(self, snapshot: JobView) -> None:
         track_id = snapshot.result_keys.get("track_id")
         if track_id is not None:
+            if self._selected_id is not None and self._selected_id != track_id:
+                self._suspend_mixer_for(self._selected_id)
             self._selected_id = track_id
             self._active_key[track_id] = "original"
-            self._mixer_states.pop(track_id, None)
-            self._mixer_on.discard(track_id)
-            self._mixer_dry.pop(track_id, None)
-            self._mixer_unavailable.discard(track_id)
+            self._reset_mixer_for(track_id)
             self._unavailable_previews = {
                 pair for pair in self._unavailable_previews if pair[0] != track_id
             }
@@ -3045,8 +3113,7 @@ class WorkspacePage:
 
     def _remove_track(self, track: Track, dialog: ui.dialog) -> None:
         dialog.close()
-        self._stop_mixer_for(track.track_id)
-        self._mixer_states.pop(track.track_id, None)
+        self._reset_mixer_for(track.track_id)
         if self._loaded_track_id == track.track_id:
             self._pause()
             self._loaded_track_id = None
@@ -3182,8 +3249,11 @@ class WorkspacePage:
         return None
 
     def _select_track(self, track_id: str) -> None:
-        if self._selected_id is not None and self._selected_id != track_id:
-            self._stop_mixer_for(self._selected_id)
+        switching = self._selected_id != track_id
+        if switching and self._selected_id is not None:
+            # Leaving a Track deletes its temporary mix; its source intent and
+            # gains stay so selecting it again can restore them.
+            self._suspend_mixer_for(self._selected_id)
         if track_id != self._loaded_track_id and self._is_playing:
             self._pause()
         if track_id != self._loaded_track_id:
@@ -3194,6 +3264,8 @@ class WorkspacePage:
             if self._player is not None:
                 self._player.seek(0.0)
         self._selected_id = track_id
+        if switching:
+            self._resume_mixer_for(track_id)
         self._sync_title()
         self._tracks.refresh()
         self._detail.refresh()
