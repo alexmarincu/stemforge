@@ -1237,3 +1237,212 @@ async def test_gains_survive_a_switch_between_two_stem_bearing_versions(
         assert float(_only(user, "mixer-gain-vocals").value) == -6
         assert float(_only(user, "mixer-gain-drums").value) == 3
         assert harness.media.mix_calls == 0
+
+
+async def test_each_row_exposes_mute_and_solo_toggles_with_pressed_state(
+    harness: Harness,
+) -> None:
+    harness.add_separation()
+    async for user, _workspace_page in _open_page(harness):
+        await _select_track(user)
+
+        for role in FOUR_STEMS:
+            mute = _only(user, f"mixer-mute-{role}")
+            solo = _only(user, f"mixer-solo-{role}")
+            assert mute.text == "M"
+            assert solo.text == "S"
+            assert mute.props["aria-label"] == "Mute"
+            assert solo.props["aria-label"] == "Solo"
+            assert mute.props["aria-pressed"] == "false"
+            assert solo.props["aria-pressed"] == "false"
+
+
+async def _click_toggle(user, marker: str) -> None:
+    user.find(marker=marker).click()
+    await asyncio.sleep(0)
+
+
+async def test_mute_and_solo_are_mutually_exclusive_and_multiple_solos_are_allowed(
+    harness: Harness,
+) -> None:
+    harness.add_separation()
+    async for user, _workspace_page in _open_page(harness):
+        await _select_track(user)
+
+        await _click_toggle(user, "mixer-mute-vocals")
+        assert _only(user, "mixer-mute-vocals").props["aria-pressed"] == "true"
+        assert _only(user, "mixer-solo-vocals").props["aria-pressed"] == "false"
+        assert "is-muted" in _classes(user, "mixer-row-vocals")
+        assert "is-soloed" not in _classes(user, "mixer-row-vocals")
+
+        await _click_toggle(user, "mixer-solo-vocals")
+        assert _only(user, "mixer-mute-vocals").props["aria-pressed"] == "false"
+        assert _only(user, "mixer-solo-vocals").props["aria-pressed"] == "true"
+        assert "is-muted" not in _classes(user, "mixer-row-vocals")
+        assert "is-soloed" in _classes(user, "mixer-row-vocals")
+
+        await _click_toggle(user, "mixer-solo-vocals")
+        assert _only(user, "mixer-solo-vocals").props["aria-pressed"] == "false"
+        assert "is-soloed" not in _classes(user, "mixer-row-vocals")
+
+        await _click_toggle(user, "mixer-mute-vocals")
+        await _click_toggle(user, "mixer-mute-vocals")
+        assert _only(user, "mixer-mute-vocals").props["aria-pressed"] == "false"
+        assert "is-muted" not in _classes(user, "mixer-row-vocals")
+
+        await _click_toggle(user, "mixer-solo-drums")
+        await _click_toggle(user, "mixer-solo-bass")
+
+        for role in ("drums", "bass"):
+            assert _only(user, f"mixer-solo-{role}").props["aria-pressed"] == "true"
+            assert "is-soloed" in _classes(user, f"mixer-row-{role}")
+        for role in ("vocals", "other"):
+            assert _only(user, f"mixer-solo-{role}").props["aria-pressed"] == "false"
+            assert "is-soloed" not in _classes(user, f"mixer-row-{role}")
+
+
+async def test_mute_and_solo_changes_rerender_with_the_filtering_flags(
+    harness: Harness,
+) -> None:
+    harness.add_separation()
+    async for user, workspace_page in _open_page(harness):
+        await _select_track(user)
+
+        user.find(marker="mixer-toggle").click()
+        first = await _wait_mix(harness)
+        await _poll(user, workspace_page)
+        assert first.status == "ready"
+
+        await _click_toggle(user, "mixer-mute-vocals")
+        muted = await _wait_new_mix(harness, first.key)
+        await _poll(user, workspace_page)
+        assert muted.status == "ready"
+        assert {stem.role: (stem.muted, stem.soloed) for stem in harness.media.last_mix or ()} == {
+            "vocals": (True, False),
+            "drums": (False, False),
+            "bass": (False, False),
+            "other": (False, False),
+        }
+
+        await _click_toggle(user, "mixer-mute-vocals")
+        unmuted = await _wait_new_mix(harness, muted.key)
+        await _poll(user, workspace_page)
+        assert unmuted.status == "ready"
+        assert not any(stem.muted or stem.soloed for stem in harness.media.last_mix or ())
+
+        await _click_toggle(user, "mixer-solo-drums")
+        one_solo = await _wait_new_mix(harness, unmuted.key)
+        await _poll(user, workspace_page)
+        assert one_solo.status == "ready"
+        assert {stem.role: (stem.muted, stem.soloed) for stem in harness.media.last_mix or ()} == {
+            "vocals": (False, False),
+            "drums": (False, True),
+            "bass": (False, False),
+            "other": (False, False),
+        }
+
+        await _click_toggle(user, "mixer-solo-bass")
+        two_solos = await _wait_new_mix(harness, one_solo.key)
+        await _poll(user, workspace_page)
+        assert two_solos.status == "ready"
+        assert {stem.role: (stem.muted, stem.soloed) for stem in harness.media.last_mix or ()} == {
+            "vocals": (False, False),
+            "drums": (False, True),
+            "bass": (False, True),
+            "other": (False, False),
+        }
+
+
+@pytest.mark.parametrize(("peak_dbfs", "clipping"), [(-6.0, False), (0.0, False), (0.01, True)])
+async def test_the_clipping_badge_follows_the_post_gain_peak(
+    tmp_path: Path,
+    peak_dbfs: float,
+    clipping: bool,
+) -> None:
+    harness = Harness(
+        root=tmp_path,
+        media=FakeMedia(duration_s=DURATION_S, mix_peak_dbfs=peak_dbfs),
+    )
+    harness.add_separation()
+    async for user, workspace_page in _open_page(harness):
+        await _select_track(user)
+
+        user.find(marker="mixer-toggle").click()
+        target = await _wait_mix(harness)
+        await _poll(user, workspace_page)
+
+        assert target.status == "ready"
+        assert target.clip_peak_dbfs == peak_dbfs
+        assert _count(user, "mixer-badge-clipping") == (1 if clipping else 0)
+        assert ("is-clipping" in _classes(user, "mixer-card")) is clipping
+
+
+async def test_a_neutral_mix_can_clip_and_a_quiet_replacement_clears_the_badge(
+    tmp_path: Path,
+) -> None:
+    harness = Harness(
+        root=tmp_path,
+        media=FakeMedia(duration_s=DURATION_S, mix_peak_dbfs=0.5),
+    )
+    harness.add_separation()
+    async for user, workspace_page in _open_page(harness):
+        await _select_track(user)
+
+        user.find(marker="mixer-toggle").click()
+        loud = await _wait_mix(harness)
+        await _poll(user, workspace_page)
+
+        assert loud.status == "ready"
+        assert {stem.role: stem.gain_db for stem in harness.media.last_mix or ()} == {
+            "vocals": 0,
+            "drums": 0,
+            "bass": 0,
+            "other": 0,
+        }
+        assert not any(stem.muted or stem.soloed for stem in harness.media.last_mix or ())
+        assert _only(user, "mixer-badge-clipping").text == "Clipping"
+        assert "is-clipping" in _classes(user, "mixer-card")
+
+        harness.media.mix_peak_dbfs = -3.0
+        await _click_toggle(user, "mixer-mute-vocals")
+        quiet = await _wait_new_mix(harness, loud.key)
+        await _poll(user, workspace_page)
+
+        assert quiet.status == "ready"
+        assert _count(user, "mixer-badge-clipping") == 0
+        assert "is-clipping" not in _classes(user, "mixer-card")
+
+
+async def test_muting_and_soloing_while_off_update_state_without_a_render(
+    harness: Harness,
+) -> None:
+    harness.add_separation()
+    async for user, workspace_page in _open_page(harness):
+        await _select_track(user)
+
+        await _click_toggle(user, "mixer-mute-vocals")
+        await _click_toggle(user, "mixer-solo-drums")
+
+        assert _only(user, "mixer-mute-vocals").props["aria-pressed"] == "true"
+        assert _only(user, "mixer-solo-drums").props["aria-pressed"] == "true"
+        assert "is-muted" in _classes(user, "mixer-row-vocals")
+        assert "is-soloed" in _classes(user, "mixer-row-drums")
+        assert harness.media.mix_calls == 0
+        assert harness.service.mix_preview_target(TRACK_ID).status == "idle"
+
+        await _refresh(user)
+        assert _only(user, "mixer-mute-vocals").props["aria-pressed"] == "true"
+        assert _only(user, "mixer-solo-drums").props["aria-pressed"] == "true"
+        assert harness.media.mix_calls == 0
+
+        user.find(marker="mixer-toggle").click()
+        target = await _wait_mix(harness)
+        await _poll(user, workspace_page)
+
+        assert target.status == "ready"
+        assert {stem.role: (stem.muted, stem.soloed) for stem in harness.media.last_mix or ()} == {
+            "vocals": (True, False),
+            "drums": (False, True),
+            "bass": (False, False),
+            "other": (False, False),
+        }

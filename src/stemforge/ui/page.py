@@ -1203,6 +1203,7 @@ class WorkspacePage:
         source_on = track.track_id in self._mixer_on and available
         target = self.service.mix_preview_target(track.track_id)
         repair_label, repair_action, on_repair = self._mixer_repair(track, view)
+        clip_peak = target.clip_peak_dbfs
         self._mixer_card.build(
             track,
             roles=roles,
@@ -1214,6 +1215,9 @@ class WorkspacePage:
             updating=(source_on and target.status == "rendering" and bool(target.url)),
             error_code=target.error_code if target.status == "failed" else None,
             unavailable=not available,
+            on_mute=lambda role, muted: self._set_mixer_mute(track, view, role, muted),
+            on_solo=lambda role, soloed: self._set_mixer_solo(track, view, role, soloed),
+            clipping=clip_peak is not None and clip_peak > 0.0,
             repair_label=repair_label if not available else None,
             repair_action=repair_action if not available else None,
             on_repair=on_repair if not available else None,
@@ -1250,6 +1254,40 @@ class WorkspacePage:
         self._mixer_states[track.track_id] = state.with_channel(role, channel)
         self._rerender_mixer(track, view)
 
+    def _set_mixer_mute(
+        self,
+        track: Track,
+        view: TrackOutputView,
+        role: str,
+        muted: bool,
+    ) -> None:
+        """Apply one row's Mute; muting clears Solo so the two never coexist."""
+        state = self._mixer_state(track.track_id, self._mixer_roles(track, view))
+        channel = state.channel(role)
+        channel = (
+            replace(channel, muted=True, soloed=False) if muted else replace(channel, muted=False)
+        )
+        self._mixer_states[track.track_id] = state.with_channel(role, channel)
+        self._rerender_mixer(track, view)
+        self._detail.refresh()
+
+    def _set_mixer_solo(
+        self,
+        track: Track,
+        view: TrackOutputView,
+        role: str,
+        soloed: bool,
+    ) -> None:
+        """Apply one row's Solo; soloing clears Mute so the two never coexist."""
+        state = self._mixer_state(track.track_id, self._mixer_roles(track, view))
+        channel = state.channel(role)
+        channel = (
+            replace(channel, soloed=True, muted=False) if soloed else replace(channel, soloed=False)
+        )
+        self._mixer_states[track.track_id] = state.with_channel(role, channel)
+        self._rerender_mixer(track, view)
+        self._detail.refresh()
+
     def _reset_mixer(self, track: Track, view: TrackOutputView) -> None:
         """Return every channel to neutral, keeping the Mixer source as it was."""
         roles = self._mixer_roles(track, view)
@@ -1260,6 +1298,9 @@ class WorkspacePage:
 
     def _rerender_mixer(self, track: Track, view: TrackOutputView) -> None:
         if track.track_id not in self._mixer_on:
+            return
+        if not self.service.mix_preview_version_available(track, view.active.key):
+            self._mixer_off(track)
             return
         state = self._mixer_states[track.track_id]
         self.service.request_mix_preview(track, view.active.key, state)

@@ -207,6 +207,17 @@ def test_neutral_mixer_state_defaults_to_zero_db_unmuted_and_unsoloed() -> None:
     assert soloed.audible_roles(FOUR_STEMS) == ("bass",)
 
 
+def test_mute_wins_when_a_channel_carries_both_mute_and_solo() -> None:
+    state = MixerState.neutral(FOUR_STEMS).with_channel(
+        "drums", MixerChannelState(muted=True, soloed=True)
+    )
+
+    assert state.audible_roles(FOUR_STEMS) == ("vocals", "bass", "other")
+
+    another_solo = state.with_channel("bass", MixerChannelState(soloed=True))
+    assert another_solo.audible_roles(FOUR_STEMS) == ("bass",)
+
+
 def test_each_role_gain_reaches_the_mix_inputs(tmp_path: Path) -> None:
     store, workspace, track = _deps(tmp_path)
     _commit_separation(store, gain_db=-1.5)
