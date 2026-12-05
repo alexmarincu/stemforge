@@ -5,9 +5,10 @@
 <h1 align="center">StemForge</h1>
 
 <p align="center">
-  <b>Local stem separation, Pitch and Speed, and export.</b><br>
-  Take a song apart on your own machine: four or six stems, an Instrumental, and
-  Render sets at any Pitch and Speed, with no account and no upload.
+  <b>Local stem separation, a per-Stem Mixer, Pitch and Speed, and export.</b><br>
+  Take a song apart on your own machine: four or six stems, an Instrumental, a
+  per-Stem Mixer, and Render sets at any Pitch and Speed, with no account and no
+  upload.
 </p>
 
 <p align="center">
@@ -35,7 +36,8 @@ Separation model: vocals, drums, bass, and other, plus guitar and piano with Six
 Vocals and Instrumental are the two primary outputs. From there you can shift Pitch by
 up to twelve semitones and set Speed from 50% to 150%: Pitch keeps the duration, Speed
 keeps the pitch and formants, and one Render captures both. Preview every version,
-A/B the 100% Speed sets against the Original, and export WAV, FLAC, or MP3.
+balance the Stems with the Mixer's gain, mute, and solo, A/B the 100% Speed sets against
+the Original, and export WAV, FLAC, or MP3.
 
 Everything runs on your machine. There is no account and no telemetry, and your audio
 is never uploaded. StemForge uses the network only to download a separation model
@@ -46,17 +48,24 @@ Settings.
 ## Screenshots
 
 <p align="center">
-  <img src="docs/screenshots/workspace.png" width="900" alt="The StemForge Workspace with a separated track: Outputs lists the Original, Vocals, Instrumental, Drums, Bass, and Other, and the Pitch &amp; Speed card sits at 100%.">
+  <img src="docs/screenshots/workspace.png" width="900" alt="The StemForge Workspace with the demo Track after a Separation: the transport sits above the Mixer card's four Stem rows at 0.0 dB, the Pitch &amp; Speed card is at 100%, and Outputs lists the Original, Vocals, and Instrumental.">
 </p>
 <p align="center">
-  <sub>The Workspace after a Separation: the Original source, then Vocals, Instrumental, Drums, Bass, and Other; the Pitch &amp; Speed card sits at 100%.</sub>
+  <sub>The Workspace after a Separation: the Mixer card lists the four Stems at neutral gain, the Pitch &amp; Speed card sits at 100%, and the primary outputs come first.</sub>
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/pitch.png" width="900" alt="The Pitch &amp; Speed card set to plus 3 semitones and 90% Speed, with the +3 · 90% version selected and every output listed as shifted.">
+  <img src="docs/screenshots/pitch.png" width="900" alt="The Pitch &amp; Speed card set to plus 3 semitones and 90% Speed, with the +3 · 90% version selected and the rendered Vocals and Instrumental listed at 0:22.">
 </p>
 <p align="center">
-  <sub>A +3 semitone / 90% Speed Render of every Stem and the Instrumental, with the older 100% Render still available for A/B.</sub><br>
+  <sub>A +3 semitone / 90% Speed Render, with the +3 · 90% version active and the older 100% and +2 Render sets still available for A/B.</sub>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/mixer.png" width="900" alt="The Mixer on the +3 · 90% Render: the Mixer toggle is active, now-playing reads Mixer · +3 · 90%, Vocals is soloed in amber at +3.0 dB, Drums sits at −2.0 dB, Bass at +1.5 dB, and Other at 0.0 dB.">
+</p>
+<p align="center">
+  <sub>The Mixer on the +3 · 90% Render: solo Vocals and trim Drums and Bass with per-Stem gain. The Mixer is session-only and per Track, and it never rewrites an Artifact.</sub><br>
   <sub>Screenshots use a synthesised demo track.</sub>
 </p>
 
@@ -79,8 +88,9 @@ Settings.
     </td>
     <td width="33%" valign="top">
       <h3>Listen before you commit</h3>
-      Preview any Artifact in the app, A/B it against the Original or the newest
-      Render at 100% Speed, then export through a native save dialog.
+      Preview any Artifact, set per-Stem gain, mute, or solo in the Mixer, A/B
+      against the Original or the newest Render at 100% Speed, then export
+      through a native save dialog.
     </td>
   </tr>
   <tr>
@@ -120,6 +130,9 @@ Settings.
   cancellation stay available throughout.
 - **The Workspace is a session, not a project library.** Tracks and their Artifacts
   live in a cache that survives restarts; the list of open Tracks does not.
+- **The Mixer is a session setting.** Gain, mute, and solo are per Track and reset
+  when the app closes; they shape Preview only and never change an Artifact or an
+  Export.
 - **On Linux, Preview needs the GStreamer stack.** Without it StemForge still separates
   and exports, announces the degraded mode in the app, and never fails silently.
 
@@ -189,6 +202,10 @@ Job so the window stays responsive.
 4. **Export** copies an Artifact to a location you choose through a native save
    dialog. An Artifact never overwrites the source audio.
 
+The Mixer shapes Preview without touching that pipeline: per-Stem gain, mute, and solo
+are summed into a temporary lossless file and played through the same transport.
+Artifacts, manifests, and Exports never see the Mixer state.
+
 The [architecture decision records](docs/adr/) explain why the pipeline looks like
 this, from the canonical audio format to the one-worker job queue.
 
@@ -234,7 +251,7 @@ tests exercise torch and Demucs. Bundle and installer builds live in
 | Path | What it covers |
 |---|---|
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | How the system is put together: packages, Jobs, the worker boundary, deployment, and crosscutting rules. |
-| [`GLOSSARY.md`](GLOSSARY.md) | The shared vocabulary: Track, Stem, Instrumental, Separation, Pitch shift, Speed, Render, Render set, Artifact, Export. |
+| [`GLOSSARY.md`](GLOSSARY.md) | The shared vocabulary: Track, Stem, Instrumental, Separation, Mixer, Pitch shift, Speed, Render, Render set, Artifact, Export. |
 | [`DESIGN.md`](DESIGN.md) | The app shell's visual language: palette, typography, component patterns, layout, and the agent checklist. |
 | [`docs/adr/`](docs/adr/) | Accepted architecture decisions and their consequences. |
 | [`scripts/check.sh`](scripts/check.sh) | The local CI gate. |
