@@ -327,8 +327,11 @@ failure icon for unavailable; the named repair is the state.
 padding, and a 14 px flex gap. The 42 px round play button is the one large control.
 `sf-transport-main` holds a baseline line and the Waveform. `sf-now-title` is 12.5 px at weight
 600 and ellipses; the time is 10.5 px mono dim. `sf-waveform` is a 36 px positioned strip that draws
-the peak envelope as an inline SVG: the played portion is `accent`, the remainder `line2`, and the
-2 px playhead is `accent`. A transparent range input fills the strip so click, drag, arrow keys,
+the peak envelope on two stacked canvases: the base is `line2`, the played overlay is `accent`
+clipped to the position, and the 2 px playhead is `accent`. The server hands the strip its
+normalised amplitudes as data and the page paints each bitmap once when the transport arrives and
+again after a resize settles, never on a frame loop. The placeholder is a dashed `line2` baseline.
+A transparent range input fills the strip so click, drag, arrow keys,
 Home/End, and focus stay native. `sf-transport-right` holds the A/B group, the Mixer toggle, and the
 compact Export button. `sf-ab` is a `well` field with a `line` border, 8 px radius, and 2 px padding;
 its label is 9.5 px uppercase dim. `sf-ab .q-btn.is-active` adds `accent-soft`, `accent`, and an
@@ -348,9 +351,9 @@ element, `.sf-player`, serves the whole page with `preload=none`; changing versi
 and position.
 
 **Classes.** `sf-transport`, `sf-play-lg`, `sf-transport-main`, `sf-transport-line`, `sf-now-title`,
-`sf-transport-time`, `sf-waveform`, `sf-waveform-svg`, `sf-waveform-played`, `sf-waveform-playhead`,
-`sf-waveform-hit`, `is-mix`, `is-placeholder`, `sf-transport-right`, `sf-ab`, `sf-ab-label`,
-`is-active`, `sf-player`.
+`sf-transport-time`, `sf-waveform`, `sf-waveform-canvas`, `sf-waveform-played`,
+`sf-waveform-playhead`, `sf-waveform-hit`, `sf-waveform-svg`, `is-mix`, `is-placeholder`,
+`sf-transport-right`, `sf-ab`, `sf-ab-label`, `is-active`, `sf-player`.
 
 **Do.** Keep one player and one transport for the page. Route every play action through the same
 preview state, including the Mixer source. Keep the seek control native underneath the drawing so

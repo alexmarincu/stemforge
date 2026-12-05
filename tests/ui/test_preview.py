@@ -11,7 +11,6 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -321,12 +320,12 @@ def _waveform_sidecar(harness: Harness) -> Path:
     return path
 
 
-def _drawn_y_bounds(markup: str) -> tuple[float, float]:
-    """The lowest and highest drawn y coordinate in the strip's SVG markup."""
-    pairs = re.findall(r"(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)", markup)
-    ys = [float(y) for _x, y in pairs]
-    assert ys, "the Waveform SVG drew no points"
-    return min(ys), max(ys)
+def _peaks(user) -> list[float]:
+    """The normalised amplitudes the strip hands to its canvases."""
+    strip = _only(user, "waveform")
+    raw = strip.props.get("data-peaks")
+    assert raw, "the Waveform strip carries no peaks"
+    return [float(value) for value in json.loads(raw)]
 
 
 def _shifted_master(semitones: int) -> str:
@@ -418,9 +417,12 @@ async def test_the_transport_draws_the_waveform_around_one_native_seek_input(
         assert "sf-waveform" in strip.classes
         assert "is-placeholder" not in strip.classes
         assert "is-mix" not in strip.classes
-        svg = _only(user, "waveform-svg")
-        assert "<path" in svg.content
-        assert "sf-waveform-played" in svg.content
+        peaks = _peaks(user)
+        assert len(peaks) == 1_000
+        assert all(0.0 <= peak <= 1.0 for peak in peaks)
+        canvases = list(user.find(marker="waveform-canvas").elements)
+        assert len(canvases) == 2
+        assert "sf-waveform-played" in canvases[1].classes
         assert "sf-waveform-playhead" in _only(user, "waveform-playhead").classes
 
         seek = _only(user, "seek")
@@ -448,11 +450,10 @@ async def test_a_quiet_waveform_is_normalised_to_the_full_strip_height(
     async for user, workspace_page in _open_page(harness):
         await _import(harness, user, workspace_page, "Quiet.wav")
 
-        low, high = _drawn_y_bounds(_only(user, "waveform-svg").content)
+        peaks = _peaks(user)
 
-        assert 0.0 <= low < high <= 36.0
-        assert low <= 2.0
-        assert high >= 34.0
+        assert min(peaks) == 1.0
+        assert max(peaks) == 1.0
 
 
 async def test_a_hot_waveform_is_scaled_into_the_strip_without_overflow(
@@ -462,11 +463,10 @@ async def test_a_hot_waveform_is_scaled_into_the_strip_without_overflow(
     async for user, workspace_page in _open_page(harness):
         await _import(harness, user, workspace_page, "Hot.wav")
 
-        low, high = _drawn_y_bounds(_only(user, "waveform-svg").content)
+        peaks = _peaks(user)
 
-        assert 0.0 <= low < high <= 36.0
-        assert low <= 2.0
-        assert high >= 34.0
+        assert min(peaks) == 1.0
+        assert max(peaks) == 1.0
 
 
 def test_the_waveform_focus_ring_is_drawn_by_focus_within() -> None:
@@ -537,8 +537,8 @@ async def test_switching_versions_and_ab_swap_the_strip_and_reset_the_position(
 
         player = _player(user)
         assert "is-placeholder" not in _only(user, "waveform").classes
-        original_svg = _only(user, "waveform-svg").content
-        assert "<path" in original_svg
+        original_peaks = _only(user, "waveform").props["data-peaks"]
+        assert original_peaks
 
         user.find(marker="transport-play").click()
         user.find(marker="player").trigger("timeupdate", 42.0)
@@ -547,8 +547,8 @@ async def test_switching_versions_and_ab_swap_the_strip_and_reset_the_position(
         user.find(marker=f"output-tab-{render_key}").click()
         await asyncio.sleep(0)
         assert "is-placeholder" not in _only(user, "waveform").classes
-        render_svg = _only(user, "waveform-svg").content
-        assert render_svg != original_svg
+        render_peaks = _only(user, "waveform").props["data-peaks"]
+        assert render_peaks != original_peaks
         assert _only(user, "elapsed").text == "0:00"
         assert float(_only(user, "seek").props["value"]) == 0.0
         assert len(user.find(marker="player").elements) == 1
@@ -556,10 +556,10 @@ async def test_switching_versions_and_ab_swap_the_strip_and_reset_the_position(
 
         user.find(marker="ab-preview").click()
         await asyncio.sleep(0)
-        assert _only(user, "waveform-svg").content == render_svg
+        assert _only(user, "waveform").props["data-peaks"] == render_peaks
         user.find(marker="ab-original").click()
         await asyncio.sleep(0)
-        assert _only(user, "waveform-svg").content == original_svg
+        assert _only(user, "waveform").props["data-peaks"] == original_peaks
         assert len(user.find(marker="player").elements) == 1
 
 
@@ -576,26 +576,26 @@ async def test_each_stem_row_draws_its_own_waveform(harness: Harness) -> None:
         user.find(marker=f"output-tab-{render_key}").click()
         await user.should_see(marker="output-play-vocals")
         assert "is-placeholder" not in _only(user, "waveform").classes
-        vocals_svg = _only(user, "waveform-svg").content
+        vocals_peaks = _only(user, "waveform").props["data-peaks"]
 
         user.find(marker="output-play-instrumental").click()
         await asyncio.sleep(0)
-        instrumental_svg = _only(user, "waveform-svg").content
+        instrumental_peaks = _only(user, "waveform").props["data-peaks"]
         assert "is-placeholder" not in _only(user, "waveform").classes
 
         user.find(marker="output-play-vocals").click()
         await asyncio.sleep(0)
-        assert _only(user, "waveform-svg").content == vocals_svg
+        assert _only(user, "waveform").props["data-peaks"] == vocals_peaks
 
         user.find(marker="outputs-show-more").click()
         await asyncio.sleep(0)
         user.find(marker="output-play-drums").click()
         await asyncio.sleep(0)
-        drums_svg = _only(user, "waveform-svg").content
+        drums_peaks = _only(user, "waveform").props["data-peaks"]
         assert "is-placeholder" not in _only(user, "waveform").classes
 
-        assert vocals_svg != instrumental_svg
-        assert vocals_svg != drums_svg
+        assert vocals_peaks != instrumental_peaks
+        assert vocals_peaks != drums_peaks
         assert len(user.find(marker="player").elements) == 1
 
 
@@ -612,20 +612,20 @@ async def test_switching_a_separation_row_swaps_the_waveform_without_recreating_
         await user.should_see(marker="output-play-vocals")
 
         player = _player(user)
-        original_svg = _only(user, "waveform-svg").content
+        original_peaks = _only(user, "waveform").props["data-peaks"]
         assert "is-placeholder" not in _only(user, "waveform").classes
 
         user.find(marker="output-play-vocals").click()
         await asyncio.sleep(0)
-        vocals_svg = _only(user, "waveform-svg").content
+        vocals_peaks = _only(user, "waveform").props["data-peaks"]
         assert "is-placeholder" not in _only(user, "waveform").classes
-        assert vocals_svg != original_svg
+        assert vocals_peaks != original_peaks
         assert _player(user) is player
         assert len(user.find(marker="player").elements) == 1
 
         user.find(marker="output-play-original").click()
         await asyncio.sleep(0)
-        assert _only(user, "waveform-svg").content == original_svg
+        assert _only(user, "waveform").props["data-peaks"] == original_peaks
         assert _player(user) is player
         assert len(user.find(marker="player").elements) == 1
 

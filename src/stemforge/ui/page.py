@@ -14,6 +14,7 @@ the whole page. Pitch and Separation contribute requests and job state only.
 from __future__ import annotations
 
 import contextlib
+import json
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -136,42 +137,94 @@ SEEK_PROGRESS_JS: Final = """
 
 WAVEFORM_VIEW_WIDTH: Final = 1_000.0
 WAVEFORM_HEIGHT: Final = 36.0
-_WAVEFORM_HEADROOM: Final = 1.0
+
+# A canvas strip is one bitmap, so a page-wide repaint does not re-lay out a
+# thousand-point path; the drawing only changes when a new transport arrives or
+# the window settles after a resize. This is event-driven, not a frame loop.
+WAVEFORM_DRAW_JS: Final = """
+const sfDrawWaveform = (canvas, peaks, dpr) => {
+  const cssWidth = Math.max(1, canvas.clientWidth || 1000);
+  const width = Math.round(cssWidth * dpr);
+  const height = Math.round(36 * dpr);
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.clearRect(0, 0, width, height);
+  ctx.fillStyle = getComputedStyle(canvas).color;
+  const middle = height / 2;
+  const reach = middle - dpr;
+  const step = width / peaks.length;
+  ctx.beginPath();
+  ctx.moveTo(0, middle);
+  peaks.forEach((peak, index) => {
+    ctx.lineTo((index + 0.5) * step, middle - peak * reach);
+  });
+  for (let index = peaks.length - 1; index >= 0; index -= 1) {
+    ctx.lineTo((index + 0.5) * step, middle + peaks[index] * reach);
+  }
+  ctx.closePath();
+  ctx.fill();
+};
+window.sfDrawWaveforms = () => {
+  const dpr = window.devicePixelRatio || 1;
+  document.querySelectorAll('.sf-waveform[data-peaks]').forEach((strip) => {
+    const peaks = JSON.parse(strip.dataset.peaks || '[]');
+    strip.querySelectorAll('canvas.sf-waveform-canvas').forEach((canvas) => {
+      sfDrawWaveform(canvas, peaks, dpr);
+    });
+  });
+};
+new MutationObserver((records) => {
+  for (const record of records) {
+    if (record.type === 'attributes') {
+      window.sfDrawWaveforms();
+      return;
+    }
+    for (const node of record.addedNodes) {
+      if (!(node instanceof Element)) continue;
+      if (
+        node.matches('.sf-waveform[data-peaks]') ||
+        node.querySelector('.sf-waveform[data-peaks]')
+      ) {
+        window.sfDrawWaveforms();
+        return;
+      }
+    }
+  }
+}).observe(document.body, {
+  childList: true,
+  subtree: true,
+  attributes: true,
+  attributeFilter: ['data-peaks'],
+});
+let sfWaveformResize;
+window.addEventListener('resize', () => {
+  clearTimeout(sfWaveformResize);
+  sfWaveformResize = setTimeout(window.sfDrawWaveforms, 150);
+});
+window.sfDrawWaveforms();
+"""
 
 
-def _waveform_peaks_path(waveform: WaveformView) -> str:
-    """The filled silhouette of one envelope in the strip's view box.
+def _waveform_amplitudes(waveform: WaveformView) -> list[float]:
+    """One envelope normalised to the strip's drawable 0-1 range.
 
-    Every non-silent envelope is normalised by its own loudest peak, so a quiet
-    Stem fills the strip and a hot master scales down instead of clipping. The
+    Every non-silent envelope is scaled by its own loudest peak, so a quiet Stem
+    fills the strip and a hot master scales down instead of clipping. The
     normalisation is draw-time only: the sidecar and the cache keep the measured
-    linear amplitudes. The path leaves a one-pixel headroom at the top and
-    bottom of the 36 px strip.
+    linear amplitudes.
     """
     peaks = waveform.peaks or (0.0,)
     loudest = max(peaks)
     scale = 1.0 / loudest if loudest > 0.0 else 1.0
+    return [round(min(1.0, max(0.0, peak * scale)), 4) for peak in peaks]
+
+
+def _waveform_placeholder_markup() -> str:
+    """The dashed baseline drawn when an output has no readable envelope."""
     middle = WAVEFORM_HEIGHT / 2
-    reach = middle - _WAVEFORM_HEADROOM
-    step = WAVEFORM_VIEW_WIDTH / len(peaks)
-    top: list[str] = []
-    bottom: list[str] = []
-    for index, peak in enumerate(peaks):
-        x = round((index + 0.5) * step, 1)
-        amplitude = min(1.0, max(0.0, peak * scale)) * reach
-        top.append(f"{x:.1f} {middle - amplitude:.1f}")
-        bottom.append(f"{x:.1f} {middle + amplitude:.1f}")
-    points = " L".join([*top, *reversed(bottom)])
-    return f"M{points} Z"
-
-
-def _waveform_markup(waveform: WaveformView | None) -> str:
-    """The SVG content for one envelope, or its dashed placeholder baseline."""
-    if waveform is None:
-        middle = WAVEFORM_HEIGHT / 2
-        return f'<line x1="0" y1="{middle}" x2="{WAVEFORM_VIEW_WIDTH}" y2="{middle}"/>'
-    path = _waveform_peaks_path(waveform)
-    return f'<path d="{path}"/><g class="sf-waveform-played"><path d="{path}"/></g>'
+    return f'<line x1="0" y1="{middle}" x2="{WAVEFORM_VIEW_WIDTH}" y2="{middle}"/>'
 
 
 SHELL_CSS: Final = (
@@ -382,10 +435,10 @@ SHELL_CSS: Final = (
 .sf-progress .q-slider__selection { border-radius: inherit; }
 .sf-waveform { position: relative; width: 100%; height: 36px; }
 .sf-waveform-svg { display: block; width: 100%; height: 36px; }
-.sf-waveform-svg > path { fill: var(--line2); stroke: var(--line2); stroke-width: 0.6; }
-.sf-waveform-played { clip-path: inset(0 calc(100% - var(--sf-progress, 0) * 100%) 0 0);
+.sf-waveform-canvas { display: block; width: 100%; height: 36px; color: var(--line2); }
+.sf-waveform-played { position: absolute; inset: 0; color: var(--accent);
+  clip-path: inset(0 calc(100% - var(--sf-progress, 0) * 100%) 0 0);
   transition: clip-path 120ms linear; }
-.sf-waveform-played path { fill: var(--accent); stroke: var(--accent); }
 .sf-waveform-playhead { position: absolute; top: 0; bottom: 0; width: 2px;
   left: calc(var(--sf-progress, 0) * 100%); transform: translateX(-1px);
   background: var(--accent); transition: left 120ms linear; pointer-events: none; }
@@ -396,7 +449,7 @@ SHELL_CSS: Final = (
 .sf-waveform-hit:disabled { cursor: default; }
 .sf-waveform.is-placeholder .sf-waveform-svg line { stroke: var(--line2);
   stroke-width: 1.5; stroke-dasharray: 4 5; }
-.sf-waveform.is-mix .sf-waveform-svg { opacity: 0.45; }
+.sf-waveform.is-mix .sf-waveform-canvas { opacity: 0.45; }
 .sf-transport-right { display: flex; align-items: center; gap: 8px; flex: none; }
 .sf-ab { display: inline-flex; align-items: center; gap: 2px; padding: 2px;
   background: var(--well); border: 1px solid var(--line); border-radius: 8px; }
@@ -797,6 +850,7 @@ class WorkspacePage:
         self._client = context.client
         self._set_window_title(i18n.t("app.name"))
         ui.add_css(SHELL_CSS)
+        ui.add_body_html(f"<script>{WAVEFORM_DRAW_JS}</script>")
         theme.apply().mark("theme-colors")
         ui.dark_mode(True)
         with ui.element("div").classes("sf-shell"):
@@ -1537,22 +1591,40 @@ class WorkspacePage:
                             .classes("sf-time-part")
                             .mark("transport-duration")
                         )
-                with (
+                strip = (
                     ui.element("div")
                     .classes(strip_classes)
                     .props(f'data-duration="{duration:.6f}"')
                     .style(f"--sf-progress: {progress:.6f}")
                     .mark("waveform")
-                ):
-                    (
-                        ui.html(_waveform_markup(waveform), sanitize=False, tag="svg")
-                        .classes("sf-waveform-svg")
-                        .props(
-                            f'viewBox="0 0 {WAVEFORM_VIEW_WIDTH:g} {WAVEFORM_HEIGHT:g}" '
-                            'preserveAspectRatio="none" aria-hidden="true" focusable="false"'
+                )
+                if waveform is not None:
+                    peaks = json.dumps(_waveform_amplitudes(waveform), separators=(",", ":"))
+                    strip.props(f'data-peaks="{peaks}"')
+                with strip:
+                    if waveform is None:
+                        (
+                            ui.html(_waveform_placeholder_markup(), sanitize=False, tag="svg")
+                            .classes("sf-waveform-svg")
+                            .props(
+                                f'viewBox="0 0 {WAVEFORM_VIEW_WIDTH:g} {WAVEFORM_HEIGHT:g}" '
+                                'preserveAspectRatio="none" aria-hidden="true" focusable="false"'
+                            )
+                            .mark("waveform-svg")
                         )
-                        .mark("waveform-svg")
-                    )
+                    else:
+                        (
+                            ui.element("canvas")
+                            .classes("sf-waveform-canvas")
+                            .props('aria-hidden="true"')
+                            .mark("waveform-canvas")
+                        )
+                        (
+                            ui.element("canvas")
+                            .classes("sf-waveform-canvas sf-waveform-played")
+                            .props('aria-hidden="true"')
+                            .mark("waveform-canvas")
+                        )
                     (
                         ui.element("div")
                         .classes("sf-waveform-playhead")

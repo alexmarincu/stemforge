@@ -464,7 +464,7 @@ async def test_turning_the_mixer_on_plays_the_temporary_file_in_the_one_player(
         assert "is-active" in _classes(user, "mixer-toggle")
         assert _only(user, "mixer-toggle").text == "Mixer"
         assert "is-mix" in _classes(user, "waveform")
-        assert "<path" in _only(user, "waveform-svg").content
+        assert _only(user, "waveform").props["data-peaks"]
 
 
 async def test_enabling_the_mixer_keeps_the_dry_rows_position_and_play_state(
