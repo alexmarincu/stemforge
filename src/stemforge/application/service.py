@@ -24,6 +24,7 @@ from stemforge.domain.models import (
     RenderScope,
     Track,
 )
+from stemforge.domain.section import Section
 from stemforge.domain.workspace import Workspace, WorkspaceSnapshot
 from stemforge.engines.media import ExportFormat as ExportFormat
 from stemforge.engines.media import MediaTool
@@ -48,6 +49,7 @@ from .collaborators.model import ModelService
 from .collaborators.pitch import PitchService
 from .collaborators.preview import PreviewService
 from .collaborators.recent import RecentService
+from .collaborators.section import SectionService
 from .collaborators.separation import SeparationService
 from .collaborators.youtube import YouTubeService
 from .outputs import track_output_view
@@ -63,6 +65,7 @@ from .views import (
     PreviewTarget,
     RemoveOutcome,
     SavedOriginal,
+    SectionView,
     SeparationModelView,
     SeparationSet,
     TrackOutputView,
@@ -142,6 +145,7 @@ class WorkspaceService:
         )
         self._preview = PreviewService(self._artifacts, self._state)
         self._mix = MixPreviewService(self._artifacts, self._state, self._engines.media)
+        self._section_state = SectionService()
         self._pitch = PitchService(
             self._artifacts,
             self._ledger,
@@ -349,6 +353,20 @@ class WorkspaceService:
         """The playable preview of one render set, or ``None`` when it is gone."""
         return self._preview.pitch_preview_target(track, render_key)
 
+    # -- Section -----------------------------------------------------------
+
+    def section(self, track_id: str, version_key: str) -> SectionView | None:
+        """The session-only Section for this Track and Output version, if any."""
+        return self._section_state.section(track_id, version_key)
+
+    def set_section(self, track_id: str, version_key: str, section: Section) -> SectionView:
+        """Store the Section the user just set on the active Output version."""
+        return self._section_state.set_section(track_id, version_key, section)
+
+    def clear_section(self, track_id: str | None = None) -> None:
+        """Remove the Section; omitting the Track clears whatever is stored."""
+        self._section_state.clear_section(track_id)
+
     # -- Mixer -------------------------------------------------------------
 
     def mix_preview_target(self, track_id: str) -> MixPreviewTarget:
@@ -479,6 +497,7 @@ class WorkspaceService:
         destination_dir: Path | str,
         *,
         target_keys: Sequence[str] | None = None,
+        section: Section | None = None,
     ) -> str:
         """Submit one batch Export Job for a version and folder."""
         return self._export.submit_export_batch(
@@ -487,6 +506,7 @@ class WorkspaceService:
             fmt,
             destination_dir,
             target_keys=target_keys,
+            section=section,
         )
 
     def export_batch_result(self, job_id: str) -> ExportBatchResult | None:
@@ -501,6 +521,7 @@ class WorkspaceService:
         destination_dir: Path | str,
         *,
         destination_name: str | None = None,
+        section: Section | None = None,
     ) -> str:
         """Submit one Export Job and return its id."""
         return self._export.submit_export(
@@ -509,6 +530,7 @@ class WorkspaceService:
             fmt,
             destination_dir,
             destination_name=destination_name,
+            section=section,
         )
 
     def export_result(self, job_id: str) -> ExportedFile | None:
@@ -521,9 +543,11 @@ class WorkspaceService:
         target: ExportTarget | str,
         fmt: ExportFormat | str,
         destination_dir: Path | str,
+        *,
+        section: Section | None = None,
     ) -> Path:
         """The filename the Job would write, without creating anything."""
-        return self._export.preview_export(track, target, fmt, destination_dir)
+        return self._export.preview_export(track, target, fmt, destination_dir, section=section)
 
     def imported_file(self, track: Track | str) -> ImportedFile | None:
         """The local Source's Imported file facts, or ``None`` when there is none."""

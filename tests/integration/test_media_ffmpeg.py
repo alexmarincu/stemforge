@@ -22,6 +22,7 @@ import pytest
 
 from stemforge import errors
 from stemforge.domain.cancellation import CancelToken
+from stemforge.domain.section import Section
 from stemforge.domain.waveform import WAVEFORM_BUCKET_COUNT
 from stemforge.engines.media import (
     CanonicalMetadata,
@@ -48,6 +49,7 @@ class Fixtures:
     root: Path
     stereo_44100_1s: Path
     stereo_44100_3s: Path
+    ramp_44100_3s: Path
     stereo_48000_3s: Path
     mono_44100_3s: Path
     three_channel_44100_3s: Path
@@ -97,6 +99,7 @@ def tool(ffmpeg: Path, ffprobe: Path) -> FfmpegTool:
 def fixtures(tmp_path_factory: pytest.TempPathFactory, ffmpeg: Path) -> Fixtures:
     root = tmp_path_factory.mktemp("media-fixtures")
     stereo = "sin(2*PI*440*t)|sin(2*PI*440*t)"
+    ramp = "0.25*t|0.25*t"
 
     def wav(
         name: str,
@@ -235,6 +238,14 @@ def fixtures(tmp_path_factory: pytest.TempPathFactory, ffmpeg: Path) -> Fixtures
             duration=1,
         ),
         stereo_44100_3s=stereo_44100_3s,
+        ramp_44100_3s=wav(
+            "ramp-44100-3s.wav",
+            expression=ramp,
+            rate=44_100,
+            channels="stereo",
+            duration=3,
+            codec="pcm_f32le",
+        ),
         stereo_48000_3s=wav(
             "stereo-48000-3s.wav",
             expression=stereo,
@@ -1076,6 +1087,98 @@ def test_export_encodes_without_normalization_at_zero_gain(
 
     source_peak = _peak_dbfs(_ffmpeg_of(tool), fixtures.stereo_44100_1s)
     assert abs(_peak_dbfs(_ffmpeg_of(tool), target) - source_peak) <= 0.1
+
+
+@pytest.mark.parametrize(
+    ("fmt", "codec", "bit_depth"),
+    [
+        (ExportFormat.WAV24, "pcm_s24le", 24),
+        (ExportFormat.FLAC24, "flac", 24),
+    ],
+)
+def test_a_section_export_is_sample_accurate_and_applies_gain_after_the_cut(
+    tool: FfmpegTool,
+    fixtures: Fixtures,
+    out_dir: Path,
+    fmt: ExportFormat,
+    codec: str,
+    bit_depth: int,
+) -> None:
+    start, end = 22_050, 55_125
+    gain_db = -6.0
+    target = out_dir / f"section{fmt.suffix}"
+    source = _read_samples(_ffmpeg_of(tool), fixtures.ramp_44100_3s)
+
+    tool.encode_export(
+        fixtures.ramp_44100_3s,
+        target,
+        fmt=fmt,
+        metadata=CanonicalMetadata(title="Ramp"),
+        gain_db=gain_db,
+        cover=None,
+        cancel=CancelToken(),
+        log=_logger(),
+        section=Section(start, end),
+    )
+
+    info = tool.probe(target)
+    assert info.codec == codec
+    assert info.bit_depth == bit_depth
+    assert info.format == {ExportFormat.WAV24: "wav", ExportFormat.FLAC24: "flac"}[fmt]
+    assert len(source) == 3 * 44_100 * 2
+    output = _read_samples(_ffmpeg_of(tool), target)
+    assert len(output) == (end - start) * 2
+    factor = 10 ** (gain_db / 20)
+    tolerance = 1e-3
+    assert abs(output[0] - source[start * 2] * factor) <= tolerance
+    assert abs(output[-2] - source[(end - 1) * 2] * factor) <= tolerance
+
+
+def test_a_section_export_keeps_mp3_gapless_metadata_and_one_frame_tolerance(
+    tool: FfmpegTool, fixtures: Fixtures, out_dir: Path
+) -> None:
+    start, end = 22_050, 55_125
+    target = out_dir / "section.mp3"
+
+    tool.encode_export(
+        fixtures.ramp_44100_3s,
+        target,
+        fmt=ExportFormat.MP3_320,
+        metadata=CanonicalMetadata(title="Ramp"),
+        gain_db=0.0,
+        cover=None,
+        cancel=CancelToken(),
+        log=_logger(),
+        section=Section(start, end),
+    )
+
+    info = tool.probe(target)
+    assert info.codec == "mp3"
+    assert info.bit_rate == 320_000
+    assert abs(info.duration_s - (end - start) / 44_100) <= 1_152 / 44_100
+    payload = target.read_bytes()
+    assert b"Info" in payload
+    assert b"LAME" in payload
+
+
+def test_a_section_export_requires_a_canonical_source(
+    tool: FfmpegTool, fixtures: Fixtures, out_dir: Path
+) -> None:
+    with pytest.raises(errors.StemForgeError) as non_canonical:
+        tool.encode_export(
+            fixtures.stereo_48000_3s,
+            out_dir / "resampled.wav",
+            fmt=ExportFormat.WAV24,
+            metadata=CanonicalMetadata(),
+            gain_db=0.0,
+            cover=None,
+            cancel=CancelToken(),
+            log=_logger(),
+            section=Section(22_050, 55_125),
+        )
+    _assert_coded(non_canonical, errors.MEDIA_VALIDATION_FAILED)
+    assert non_canonical.value.detail == "section"
+    _assert_empty(out_dir)
 
 
 # --- sum and peak -----------------------------------------------------------

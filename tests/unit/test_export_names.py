@@ -15,6 +15,7 @@ from stemforge.pipeline.export_names import (
     export_filename,
     required_export_space,
     sanitize_base_name,
+    section_suffix,
     suggest_base_name,
     unique_export_path,
 )
@@ -128,6 +129,68 @@ def test_a_long_title_keeps_the_speed_suffix_and_the_base_cap() -> None:
     assert len(base) == MAX_BASE_CHARS
     assert base.endswith(" - Instrumental +12st 90pct")
     assert base != suggest_base_name("a" * 300, role="instrumental", semitones=12)
+
+
+def test_a_section_suffix_names_the_boundaries_to_the_millisecond() -> None:
+    assert section_suffix(1_995_525, 3_087_000) == "[0m45.250s-1m10.000s]"
+    assert section_suffix(0, 44_100) == "[0m00.000s-0m01.000s]"
+    assert section_suffix(4_410, 5_512) == "[0m00.100s-0m00.125s]"
+
+
+def test_a_section_suffix_rejects_an_empty_or_reversed_pair() -> None:
+    with pytest.raises(ValueError, match="section"):
+        section_suffix(0, 0)
+    with pytest.raises(ValueError, match="section"):
+        section_suffix(2, 1)
+    with pytest.raises(ValueError, match="section"):
+        section_suffix(-1, 1)
+
+
+def test_the_section_suffix_follows_the_role_pitch_and_speed() -> None:
+    suffix = section_suffix(1_995_525, 3_087_000)
+
+    assert (
+        suggest_base_name(
+            "Song",
+            role="vocals",
+            semitones=3,
+            speed_percent=90,
+            section_suffix=suffix,
+        )
+        == "Song - Vocals +3st 90pct [0m45.250s-1m10.000s]"
+    )
+    assert suggest_base_name("Song", section_suffix=suffix) == ("Song [0m45.250s-1m10.000s]")
+
+
+def test_a_long_title_keeps_the_section_suffix_and_the_base_cap() -> None:
+    suffix = section_suffix(1_995_525, 3_087_000)
+
+    base = suggest_base_name(
+        "a" * 300,
+        role="instrumental",
+        semitones=12,
+        speed_percent=90,
+        section_suffix=suffix,
+    )
+
+    assert len(base) == MAX_BASE_CHARS
+    assert base.endswith(f" - Instrumental +12st 90pct {suffix}")
+    assert base != suggest_base_name(
+        "a" * 300,
+        role="instrumental",
+        semitones=12,
+        speed_percent=90,
+    )
+
+
+def test_a_multibyte_title_still_keeps_the_section_suffix_inside_the_byte_cap() -> None:
+    suffix = section_suffix(1_995_525, 3_087_000)
+    base = suggest_base_name("😀" * 300, section_suffix=suffix)
+
+    name = export_filename(base, ".mp3", collision=999)
+
+    assert len(name.encode("utf-8")) <= MAX_FILENAME_BYTES
+    assert name.endswith(f"{suffix} (999).mp3")
 
 
 def test_export_filename_adds_the_extension_and_collision_suffix() -> None:

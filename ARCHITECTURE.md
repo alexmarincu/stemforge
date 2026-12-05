@@ -218,7 +218,7 @@ contract.
 | Unit | Responsibility | Key modules | Allowed dependencies |
 |---|---|---|---|
 | `ui` (package) | The NiceGUI page, theme tokens, formatting helpers, the error-code-to-catalogue mapping, failure view, and feature cards. The Outputs card renders the application's joined Track view; it owns no copy. | `page.py`, `theme.py`, `formatting.py`, `failure.py`, `toast.py`, `components/` | `application`, `integration`, `domain`, `errors`, `i18n` |
-| `application` (package) | The UI's one facade, shared Workspace state, Job ledger, per-feature collaborators including the temporary-mix Preview service, and the Outputs card's joined read. | `service.py` (`WorkspaceService`), `state.py` (`WorkspaceState`, `JobLedger`), `views.py`, `outputs.py`, `collaborators/` (including `mix.py`) | `pipeline`, `jobs`, `engines`, `artifacts`, `models`, `settings`, `domain`, `platform`, `errors` |
+| `application` (package) | The UI's one facade, shared Workspace state, Job ledger, per-feature collaborators including the session Section and temporary-mix Preview services, and the Outputs card's joined read. | `service.py` (`WorkspaceService`), `state.py` (`WorkspaceState`, `JobLedger`), `views.py`, `outputs.py`, `collaborators/` (including `section.py`, `mix.py`) | `pipeline`, `jobs`, `engines`, `artifacts`, `models`, `settings`, `domain`, `platform`, `errors` |
 | `integration` (package) | The OS edge: native dialogs, the media route, window configuration, path opener, diagnostics. | `dialogs.py`, `media.py`, `window.py`, `shell.py`, `diagnostics.py`, `assets.py` | `artifacts`, `models`, `settings`, `pipeline.export_names`, `platform`, `errors`, `i18n` |
 | `pipeline` (package) | The Job bodies and pure helpers: import, YouTube import, Separation, Render, Export, Save original, model install. | `import_job.py`, `youtube_job.py`, `separation_job.py`, `pitch_job.py`, `export_job.py`, `export_batch_job.py`, `save_original_job.py`, `export_names.py`, `model_job.py`, `gain.py`, `source_manifest.py` | `jobs`, `engines`, `artifacts`, `models`, `settings`, `domain`, `worker_protocol`, `errors` |
 | `jobs` (package) | Job values, the runner thread, immutable snapshots, cancellation. | `job.py`, `runner.py`, `models.py` | `domain`, `platform`, `errors` |
@@ -226,7 +226,7 @@ contract.
 | `artifacts.py` (module) | The cache layout, manifest parsing, staging, promotion, lookup, and LRU eviction. | `ArtifactStore` | `platform`, `errors` |
 | `models` (package) | The pinned model records, the catalog of per-model stores, and the durable weights store. | `spec.py`, `catalog.py`, `store.py`, `models.lock.json` | `domain`, `platform`, `errors` |
 | `settings.py` (module) | The one persisted JSON document: recent files, cache cap, consents, export directory, Interface language, preferred Separation model. | `SettingsStore` | `models`, `domain`, `platform`, `errors`, `i18n` |
-| `domain` (package) | Immutable domain values and pure aggregates: Source, Track, Workspace, roles, cancellation. | `models.py`, `workspace.py`, `roles.py`, `cancellation.py` | `errors` |
+| `domain` (package) | Immutable domain values and pure aggregates: Source, Track, Workspace, roles, the Section boundary model, cancellation. | `models.py`, `workspace.py`, `roles.py`, `section.py`, `cancellation.py` | `errors` |
 | `workers` (package) | The executable worker entry point; the only place torch and Demucs are imported. | `__init__.py` (`dispatch`), `separation.py` | `worker_protocol`, `platform`, `errors` |
 | `worker_protocol.py` (module) | The JSONL event names, parser, exit codes, and block arithmetic shared across the process boundary. | `parse_event`, `format_event` | Standard library only |
 | `platform` (package) | Paths, environment setup, preflight, the instance lock, resource roots, vendor binaries, process helpers, storage constants. | `paths.py`, `environment.py`, `preflight.py`, `instance.py`, `resources.py`, `binaries.py`, `process.py`, `storage.py` | Standard library and `platformdirs` only; no `stemforge` imports. |
@@ -260,13 +260,16 @@ outside the layer contract:
 | `Translator`, `Locale` | `i18n/__init__.py` | Catalogue lookup with English fallback and plural selection; each locale's autonym and plural-rule name. |
 | `LabelRef` | `domain/display.py` | One display label as a catalogue key and the context its template needs; views never carry pre-rendered labels. |
 | `TrackOutputView` | `application/views.py` | The Outputs card's one read: every Output version, the effective version, the fallback flag, and whether a Separation exists. `OutputVersion` carries the ordered rows; `OutputRowView` carries a stable key, role, label, servable preview, export key, and primary flag. |
+| `Section` | `domain/section.py` | One ordered, non-negative integer in/out pair on the canonical 44.1 kHz timeline, with an exclusive end. Placement and clamping keep the 100 ms minimum; the session and Export boundaries reject a shorter raw value. |
+| `SectionView` | `application/views.py` | The transport's read of the stored Section: sample boundaries plus canonical seconds and length, scoped to one Track and Output version. |
+| `SectionService` | `application/collaborators/section.py` | Holds the one session-only Section for an exact Track and Output version; a read for another pair forgets it. It is never persisted, manifested, or cached. |
 | `MixerState`, `MixPreviewTarget` | `application/views.py` | One Track's session-only per-Stem Mixer state and the temporary Preview target the page polls. The state never persists; the target names a derived file, not an Artifact. |
 | `CodedText` | `domain/progress.py` | English text plus a stable stage/detail code and template context. It stays a `str` for logs and the headless CLI; `.text` is the plain form and `.code`/`.context` drive rendering. |
 
 The application facade is also the composition root: it constructs `WorkspaceState`,
-`JobLedger`, `ArtifactStore`, `ModelCatalog`, and the ten collaborators, including the
-Mixer preview service. A collaborator receives explicit dependencies and never holds the
-facade.
+`JobLedger`, `ArtifactStore`, `ModelCatalog`, and the eleven collaborators, including the
+Section state and Mixer preview services. A collaborator receives explicit dependencies
+and never holds the facade.
 
 ### 5.4 Where changes belong
 
@@ -558,29 +561,39 @@ existing repair action and disables the source toggle.
 
 Export copies one committed Artifact to a destination the user chooses. It never
 normalises, never invents a gain, and never writes over the source audio or an existing
-file.
+file. An Export may also encode a copy derived at export time, such as a Section, without
+caching it (ADR 0025).
 
 1. `WorkspaceService.export_targets` enumerates the master, the Separation outputs, and
    every Render set, newest first. Each target carries its role, gain, semitones, Speed,
    rendered duration, scope, and suggested Windows-safe base name. A non-100% Speed
    appends `NNpct` after the pitch suffix, so `Song - Vocals +3st 90pct.flac` never
-   collides with the 100% name.
+   collides with the 100% name. A Section export appends the boundaries after role, pitch,
+   and Speed, as `Song - Vocals +3st 90pct [0m45.250s-1m10.000s].flac`.
 2. The native save dialog returns an absolute path; `NativeSaveDialog` repairs a known
    audio extension to the selected format but never reinterprets a wrong extension as a
-   format request.
+   format request. In a single Section export the suggested name is editable and carries
+   the Section suffix; a batch applies the suffix to every item.
 3. The Job re-resolves the target against the current manifests with hash verification,
    probes its duration, checks free space against the WAV-24 worst case, and requires the
-   destination directory to exist and be writable.
+   destination directory to exist and be writable. A Section is validated against the
+   probed duration before anything is staged; free space uses the Section's length, not
+   the whole target. A recorded duration that rounds one sample past the real end clamps
+   that sample rather than rejecting the Section.
 4. FFmpeg encodes into `staging/<job_id>/export.<ext>` as WAV 24, FLAC 24, or MP3 320.
-   Tags and cover art come from the Source record; WAV carries only the INFO subset that
-   FFmpeg persists.
+   For a Section it cuts with `atrim` and resets the timestamps before applying the set's
+   presentation gain, so the gain is never baked into the discarded material. Tags and
+   cover art come from the Source record; WAV carries only the INFO subset that FFmpeg
+   persists.
 5. The encoded file is copied to `<final-name>.partial` at the destination, `fsync`ed,
    and renamed with collision handling. Every handled failure or cancel removes the
    partial; a hard crash is the one documented exception.
 
-The result carries the path, format, size, SHA-256, metadata, cover, and the manifest
-that was logged. The export manifest records the target's role, scope, semitones,
-`speed_percent`, and measured duration. The UI shows success or the coded failure; it
+The export log records the target's role, scope, semitones, `speed_percent`, and measured
+duration, plus the Section's start sample, end sample, and duration only for a Section
+export. A Section export validates WAV and FLAC to one sample; MP3 keeps one
+encoder-frame of tolerance and its LAME/Info gapless metadata. The general 50 ms
+tolerance applies only to full exports. The UI shows success or the coded failure; it
 never reads the cache store directly.
 
 #### Batch Export
@@ -600,12 +613,14 @@ the whole batch, and the runner records one identity and one history entry.
    with a "Choose folder…" action and remembers it as the preferred export directory; the
    Job still never creates a directory.
 3. The batch probes each planned target once, sums those rendered durations into a single
-   WAV-24 estimate, and checks free space before writing the first file. Each item keeps
-   its own free-space check as a backstop.
-4. The wrapper runs `run_export_job` per item, mapping item progress into one aggregate
-   fraction. Each item's Windows-safe base name carries its non-100% Speed as `NNpct`;
-   the ` (2)` collision sequence applies flat in the chosen folder, so nothing is
-   overwritten.
+   WAV-24 estimate, and checks free space before writing the first file. A Section batch
+   validates the same span against every target and sums the Section's length instead; a
+   target shorter than the Section is an item-level failure. Each item keeps its own
+   free-space check as a backstop.
+4. The wrapper runs `run_export_job` per item with the same Section, mapping item progress
+   into one aggregate fraction. Each item's Windows-safe base name carries its non-100%
+   Speed as `NNpct` and any Section suffix; the ` (2)` collision sequence applies flat in
+   the chosen folder, so nothing is overwritten.
 5. Every item outcome is written to a lock-guarded `ExportService` record as it finishes.
    The runner's `result_keys` are only recorded on success, so they cannot carry the list.
 6. An item-level failure is recorded and the rest continue; after the loop the batch fails
@@ -614,8 +629,20 @@ the whole batch, and the runner records one identity and one history entry.
    the current partial, keeps written files, and marks the rest not exported.
 7. The results bar lists every item as written, failed with its coded copy, or not
    exported. Failed-only Retry and not-written-only "Export remaining N" resubmit a subset
-   to the same folder and format, so completing a failed or cancelled batch never creates
-   duplicate ` (2)` files.
+   to the same folder and format with the captured Section, so completing a failed or
+   cancelled batch never creates duplicate ` (2)` files or moves the boundaries.
+
+#### Section export
+
+The Export sheet's Section mode is the same single and batch Export Jobs with one optional
+Section captured at submit time. It shows the target, the in/out/length to the
+millisecond, and either This output or All outputs in this version when the version has
+batch targets. A single Section export may write the Original master or any Render output;
+a batch never adds the master and never mixes versions. The Mixer is ignored: the Job
+reads the selected dry Artifact and the Artifact set's presentation gain only. Section mode
+never offers Save original. The sheet's format memory, destination dialog, free-space
+check, progress, cancel, Retry, and history are the existing Export surfaces; editing or
+clearing the session Section after submission cannot change a queued Job.
 
 #### Save original
 
@@ -626,7 +653,9 @@ resamples, or downmixes.
 
 1. The single-mode Export sheet shows the Imported file block only on the Original target
    of a local Source. A YouTube Source is refused because its native file is the
-   downloaded container, not a file the user supplied.
+   downloaded container, not a file the user supplied. The block is never shown in
+   Section mode: a Section is an Export derivation, and Save original copies bytes that
+   no Section can select.
 2. `WorkspaceService.imported_file` reads the manifest's `native` entry for the block's
    extension and size without hashing or probing. `submit_save_original` runs the
    local-only guard before it queues anything.

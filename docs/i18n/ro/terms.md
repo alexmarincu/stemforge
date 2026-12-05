@@ -25,6 +25,7 @@ definition, the definition wins and this table changes.
 | Interface language | **limba interfeței** | The setting label is **Limbă**. |
 | Job | **sarcină** | UI only. Logs and the diagnostics report keep **job**. |
 | Local file | **fișier local** | A Source origin, not a Track. |
+| Loop | **buclă** | Playback mode that repeats a Section; never **repetare**, **ciclu**, or **A-B**. |
 | Master | **master** | The Render set's master row; the pair badges carry Pitch and Speed. |
 | Mixer | **Mixer** | The per-Stem controls over Preview. Never **mixaj**, **volum**, or **fader**. |
 | Mixer gain | **câștig Mixer** | Preview-only and per Stem, in dB; never **volum** or **fader**. **Nivel** names the Artifact set's presentation gain, not a Mixer gain. |
@@ -39,6 +40,8 @@ definition, the definition wins and this table changes.
 | Render | **randare** | Verb **a randa**, button **Randează**. |
 | Render set | **set de randare** | The Outputs version one Render produces. Already used in the Separation replacement dialog. |
 | Save original | **Salvează fișierul importat…** | Translated by its object, never **Salvează originalul**, which collides with Original. |
+| Section | **secțiune** | An in/out pair inside one Output version. Never **selecție**, **regiune**, **decupare**, **interval**, or **marker**. |
+| Section export | **export secțiune** | Never **export decupat**, **export regiune**, or **export interval**. |
 | Semitone | **semiton** | Plural **seminotonuri**. |
 | Separation | **separare** | Verb **Separă**. |
 | Separation model | **model de separare** | Chosen per Separation and recorded with it. The user labels are **Standard**, **Fine-tuned**, and **Șase stemuri**; the technical name (`htdemucs`, `htdemucs_ft`, `htdemucs_6s`) is secondary text. Never **motor**, **algoritm**, or **separator**. |
@@ -65,6 +68,7 @@ definition, the definition wins and this table changes.
 | English | Romanian |
 |---|---|
 | About | **Despre** |
+| All outputs in this version | **Toate rezultatele din această versiune** |
 | App | **Aplicație** |
 | Behaviour | **Comportament** |
 | Bundled versions | **Versiuni incluse** |
@@ -73,6 +77,7 @@ definition, the definition wins and this table changes.
 | Choose folder… | **Alege folderul…** |
 | Clear cached audio | **Golește cache-ul audio** |
 | Clear recent files | **Șterge fișierele recente** |
+| Clear Section | **Șterge secțiunea** |
 | Clear YouTube cache | **Golește cache-ul YouTube** |
 | Close | **Închide** |
 | Copy diagnostics | **Copiază diagnosticul** |
@@ -88,13 +93,16 @@ definition, the definition wins and this table changes.
 | Gain | **Câștig** |
 | Import a track | **Importă o piesă** |
 | Import audio | **Importă audio** |
+| In (Section) | **Început** |
 | Language | **Limbă** |
+| Length | **Durată** |
 | Licence | **Licență** |
 | Licence files | **Fișiere de licență** |
 | Mute | **Mut** |
 | Open licences folder | **Deschide folderul de licențe** |
 | Open log | **Deschide jurnalul** |
 | Open log folder | **Deschide folderul jurnalelor** |
+| Out (Section) | **Sfârșit** |
 | Outputs | **Rezultate** |
 | Playlist | **listă de redare** |
 | Preview unavailable | **Previzualizare indisponibilă** |
@@ -116,6 +124,7 @@ definition, the definition wins and this table changes.
 | Support | **Asistență** |
 | System | **Sistem** |
 | Third-party notices | **Licențe terțe** |
+| This output | **Acest rezultat** |
 | Updating | **Se actualizează** |
 | Version | **Versiune** |
 | View | **Vezi** |
@@ -185,3 +194,9 @@ The copy policy may test for these forms in the Romanian catalogue:
 - **volum** for a Mixer gain.
 - **fader** for the Mixer or a Mixer gain.
 - **mix** or **mixaj** for the Mixer or a temporary mix.
+- **selecție**, **regiune**, **decupare**, **interval**, or **marker** for a Section; the English
+  equivalents are **trim**, **selection**, **region**, **clip**, **range**, and **marker**.
+- **repetare**, **ciclu**, or **A-B** for Loop; the English equivalents are **repeat mode**,
+  **cycle**, and **A-B repeat**.
+- **export decupat**, **export regiune**, or **export interval** for Section export; the English
+  equivalents are **trimmed export**, **region export**, **range export**, and **clip export**.

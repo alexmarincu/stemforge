@@ -17,6 +17,7 @@ from stemforge.domain.progress import (
     STAGE_EXPORT_BATCH_ITEM,
     Progress,
 )
+from stemforge.domain.section import Section
 from stemforge.engines.media import ExportFormat, MediaInfo
 from stemforge.errors import JobCancelled, StemForgeError
 from stemforge.jobs.job import JobContext
@@ -207,6 +208,8 @@ def _run(
     events: list[tuple[float, str | None, str | None]] | None = None,
     cancel: CancelToken | None = None,
     updates: list[Progress] | None = None,
+    section: Section | None = None,
+    calls: list[dict[str, object]] | None = None,
 ) -> tuple[dict[str, str] | None, list[ExportBatchItemOutcome], BaseException | None]:
     recorded: list[ExportBatchItemOutcome] = []
 
@@ -217,6 +220,8 @@ def _run(
     def fake_run(ctx: JobContext, **kwargs: object) -> FakeResult:
         target = kwargs["target"]
         assert isinstance(target, ExportTarget)
+        if calls is not None:
+            calls.append(kwargs)
         if behavior is not None:
             behavior(target, ctx)
         return FakeResult(path=EXPORTS / f"{target.key}.wav")
@@ -235,6 +240,7 @@ def _run(
             fmt=ExportFormat.WAV24,
             destination_dir=EXPORTS,
             record=recorded.append,
+            section=section,
         )
     except BaseException as exc:
         error = exc
@@ -510,6 +516,109 @@ def test_a_full_destination_records_nothing_written_and_marks_everything_not_exp
         "stem:bass": ExportBatchItemState.NOT_EXPORTED,
         "stem:other": ExportBatchItemState.NOT_EXPORTED,
     }
+
+
+def test_a_section_batch_sends_the_same_span_to_every_item(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    targets = batch_targets(_full_targets(), version_key="original")
+    section = Section(22_050, 1_345_050)
+    calls: list[dict[str, object]] = []
+
+    _result, recorded, error = _run(
+        monkeypatch,
+        targets,
+        section=section,
+        calls=calls,
+    )
+
+    assert error is None
+    assert len(calls) == 5
+    assert all(call["section"] == section for call in calls)
+    assert all(item.state is ExportBatchItemState.WRITTEN for item in recorded)
+
+
+def test_the_space_check_sums_each_section_length_not_the_whole_target(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    targets = batch_targets(_full_targets(), version_key="original")
+    section = Section(0, 1_323_000)
+    requested: list[int] = []
+
+    def require_space(path: Path, needed: int, *, floor: int = 0) -> None:
+        del path, floor
+        requested.append(needed)
+
+    monkeypatch.setattr(export_batch_job, "require_free_space", require_space)
+
+    _result, recorded, error = _run(
+        monkeypatch,
+        targets,
+        media=ProbeMedia(duration_s=60.0),
+        section=section,
+    )
+
+    assert error is None
+    assert requested == [required_export_space(150.0)]
+    assert [item.duration_s for item in recorded] == [30.0] * 5
+
+
+def test_a_section_longer_than_one_target_is_that_items_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    targets = batch_targets(_full_targets(), version_key="original")
+    section = Section(0, 1_323_000)
+    durations = {target.path.name: 60.0 for target in targets}
+    durations[next(t for t in targets if t.key == "stem:drums").path.name] = 10.0
+    calls: list[dict[str, object]] = []
+
+    _result, recorded, error = _run(
+        monkeypatch,
+        targets,
+        media=ProbeMedia(durations=durations),
+        section=section,
+        calls=calls,
+    )
+
+    assert isinstance(error, StemForgeError)
+    assert error.code == errors.MEDIA_VALIDATION_FAILED
+    assert error.detail == "section"
+    assert _states(recorded)["stem:drums"] is ExportBatchItemState.FAILED
+    assert _states(recorded)["stem:vocals"] is ExportBatchItemState.WRITTEN
+    assert [call["target"].key for call in calls] == [
+        "stem:vocals",
+        "instrumental",
+        "stem:bass",
+        "stem:other",
+    ]
+
+
+def test_a_cancelled_section_batch_marks_the_rest_not_exported(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    targets = batch_targets(_full_targets(), version_key="original")
+    section = Section(0, 1_323_000)
+    cancel = CancelToken()
+
+    def behavior(target: ExportTarget, ctx: JobContext) -> None:
+        if target.key == "instrumental":
+            cancel.cancel()
+            ctx.cancel.check()
+
+    _result, recorded, error = _run(
+        monkeypatch,
+        targets,
+        behavior=behavior,
+        cancel=cancel,
+        section=section,
+    )
+
+    assert isinstance(error, JobCancelled)
+    states = _states(recorded)
+    assert states["stem:vocals"] is ExportBatchItemState.WRITTEN
+    assert states["instrumental"] is ExportBatchItemState.NOT_EXPORTED
+    assert states["stem:drums"] is ExportBatchItemState.NOT_EXPORTED
+    assert all(item.duration_s == 30.0 for item in recorded)
 
 
 def test_a_probe_failure_is_item_level_and_the_rest_still_run(

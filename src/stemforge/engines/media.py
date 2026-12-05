@@ -27,11 +27,15 @@ from typing import Protocol, cast
 from stemforge import errors
 from stemforge.domain.cancellation import CancelToken
 from stemforge.domain.roles import ALL_STEM_ROLES
+from stemforge.domain.section import (
+    CANONICAL_SAMPLE_RATE,
+    Section,
+    section_length_samples,
+)
 from stemforge.domain.waveform import WAVEFORM_BUCKET_COUNT
 from stemforge.errors import StemForgeError
 from stemforge.platform import binaries, process
 
-CANONICAL_SAMPLE_RATE = 44_100
 CANONICAL_CHANNELS = 2
 CANONICAL_CODEC = "pcm_f32le"
 MAX_DURATION_S = 1800.0
@@ -314,6 +318,7 @@ class MediaTool(Protocol):
         cover: Path | None,
         cancel: CancelToken,
         log: logging.Logger,
+        section: Section | None = None,
     ) -> None: ...
 
     def sum_wavs(
@@ -567,6 +572,7 @@ class FfmpegTool:
         cover: Path | None,
         cancel: CancelToken,
         log: logging.Logger,
+        section: Section | None = None,
     ) -> None:
         cancel.check()
         source = self.probe(src)
@@ -578,6 +584,7 @@ class FfmpegTool:
                 context={"path": str(cover)},
             )
         embed_cover = cover if fmt is not ExportFormat.WAV24 else None
+        section = _validated_section(src, source, section)
 
         argv = [str(self.ffmpeg), "-v", "error", "-y", "-nostdin", "-i", str(src)]
         if embed_cover is not None:
@@ -585,14 +592,30 @@ class FfmpegTool:
         argv.extend(["-map", "0:a:0"])
         if embed_cover is not None:
             argv.extend(["-map", "1:v:0", "-c:v", "copy", "-disposition:v", "attached_pic"])
-        argv.extend(["-map_metadata", "-1", "-map_chapters", "-1", "-af", f"volume={gain_db}dB"])
+        argv.extend(
+            [
+                "-map_metadata",
+                "-1",
+                "-map_chapters",
+                "-1",
+                "-af",
+                _export_filter(gain_db, section),
+            ]
+        )
         argv.extend(_export_codec_args(fmt))
         tag_fields = WAV_TAG_FIELDS if fmt is ExportFormat.WAV24 else EXPORT_TAG_FIELDS
         argv.extend(_tag_args(dict(metadata.tags()), fields=tag_fields))
 
+        if section is None:
+            expected_duration = source.duration_s
+            duration_tolerance = DURATION_TOLERANCE_S
+        else:
+            expected_duration = section_length_samples(section) / CANONICAL_SAMPLE_RATE
+            duration_tolerance = _section_duration_tolerance(fmt)
         expect = _Expect(
             codec=_EXPORT_CODECS[fmt],
-            duration_s=source.duration_s,
+            duration_s=expected_duration,
+            duration_tolerance_s=duration_tolerance,
             format=_EXPORT_FORMATS[fmt],
             bit_depth=_EXPORT_BIT_DEPTHS.get(fmt),
             bit_rate=320_000 if fmt is ExportFormat.MP3_320 else None,
@@ -1017,7 +1040,7 @@ class FfmpegTool:
             problems.append(f"channels={info.channels}")
         if expect.duration_s is not None and expect.duration_s > 0:
             drift = abs(info.duration_s - expect.duration_s)
-            if drift > DURATION_TOLERANCE_S:
+            if drift > expect.duration_tolerance_s:
                 problems.append(f"duration_drift={drift:.3f}")
         if expect.format is not None and info.format != expect.format:
             problems.append(f"format={info.format}")
@@ -1044,6 +1067,64 @@ class _Expect:
     bit_depth: int | None = None
     bit_rate: int | None = None
     video: bool | None = None
+    duration_tolerance_s: float = DURATION_TOLERANCE_S
+
+
+def _validated_section(
+    src: Path,
+    source: MediaInfo,
+    section: Section | None,
+) -> Section | None:
+    """Validate the optional export Section against the probed source.
+
+    The sample indexes belong to the canonical 44.1 kHz timeline; interpreting
+    them on any other rate would silently move both boundaries, so a
+    non-canonical source is rejected instead of trimmed at the wrong time.
+    """
+    if section is None:
+        return None
+    if source.sample_rate != CANONICAL_SAMPLE_RATE:
+        raise _section_error(
+            src,
+            "a section export requires canonical 44.1 kHz audio",
+            sample_rate=source.sample_rate,
+        )
+    return section
+
+
+def _section_error(
+    path: Path,
+    message: str,
+    **context: object,
+) -> StemForgeError:
+    return StemForgeError(
+        errors.MEDIA_VALIDATION_FAILED,
+        message,
+        retryable=True,
+        detail="section",
+        context={"path": str(path), **context},
+    )
+
+
+def _export_filter(gain_db: float, section: Section | None) -> str:
+    """The export audio chain; a Section is cut before its set gain is applied."""
+    if section is None:
+        return f"volume={gain_db}dB"
+    return (
+        f"atrim=start_sample={section.start_sample}:end_sample={section.end_sample},"
+        f"asetpts=PTS-STARTPTS,volume={gain_db}dB"
+    )
+
+
+def _section_duration_tolerance(fmt: ExportFormat) -> float:
+    """One sample for lossless output; one encoder frame for MP3.
+
+    The global 50 ms tolerance would accept a Section that lost or gained
+    audible audio at either boundary, so a Section never uses it.
+    """
+    if fmt is ExportFormat.MP3_320:
+        return 1_152 / CANONICAL_SAMPLE_RATE
+    return 1 / CANONICAL_SAMPLE_RATE
 
 
 def _media_info(document: dict[str, object], audio: dict[str, object]) -> MediaInfo:
