@@ -542,6 +542,36 @@ async def test_switching_a_separation_row_swaps_the_waveform_without_recreating_
         assert len(user.find(marker="player").elements) == 1
 
 
+async def test_a_malformed_separation_waveform_only_places_that_row(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        (track_id,) = await _import(harness, user, workspace_page, "Song.wav")
+        track = harness.service.snapshot().tracks[0]
+        harness.add_separation(track)
+        artifact = harness.artifacts.find_separation(track.source_id)
+        assert artifact is not None
+        sidecar = artifact.path_for(waveform_role("vocals"))
+        assert sidecar is not None
+        sidecar.write_bytes(b" " * sidecar.stat().st_size)
+        with user:
+            workspace_page.poll()
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker="output-play-vocals")
+        player = _player(user)
+
+        user.find(marker="output-play-vocals").click()
+        await asyncio.sleep(0)
+        assert "is-placeholder" in _only(user, "waveform").classes
+        assert harness.artifacts.find_separation(track.source_id) is not None
+
+        user.find(marker="output-play-original").click()
+        await asyncio.sleep(0)
+        assert "is-placeholder" not in _only(user, "waveform").classes
+        assert _player(user) is player
+        assert len(user.find(marker="player").elements) == 1
+
+
 async def test_a_slowed_render_uses_its_rendered_length_for_transport_rows_and_seek(
     harness: Harness,
     monkeypatch: pytest.MonkeyPatch,
