@@ -350,9 +350,16 @@ class _FakeMedia:
             tags={},
         )
 
-    def peak_dbfs(self, path: Path, *, cancel, log) -> float:
+    def measure_waveform(self, path: Path, *, cancel, log):
+        from stemforge.domain.waveform import WAVEFORM_BUCKET_COUNT
+        from stemforge.engines.media import WaveformMeasurement
+
         del path, cancel, log
-        return -1.0
+        return WaveformMeasurement(
+            peak_dbfs=-1.0,
+            duration_s=1.0,
+            peaks=(0.891,) * WAVEFORM_BUCKET_COUNT,
+        )
 
     def encode_preview(self, source: Path, destination: Path, **_: object) -> None:
         del source

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -26,6 +27,12 @@ from stemforge.artifacts import ArtifactStore
 from stemforge.domain.display import RENDER_LABEL_KEY
 from stemforge.domain.models import Track
 from stemforge.domain.roles import STEM_ROLES, presentation_roles
+from stemforge.domain.waveform import (
+    Waveform,
+    waveform_document,
+    waveform_role,
+    waveform_sidecar_name,
+)
 from stemforge.integration.dialogs import normalize_selected_paths
 from stemforge.jobs.runner import JobRunner
 from stemforge.platform import preflight
@@ -158,14 +165,34 @@ class Harness:
         return key
 
     def add_separation(self, track: Track) -> str:
-        """Commit a real Separation set so the Outputs card offers stem previews."""
+        """Commit a real Separation set with a Waveform for every output row."""
         staging = self.artifacts.stage("preview-ui-stems")
+        files = self._preview_entries(staging, "separation")
+        for index, role in enumerate(presentation_roles(STEM_ROLES)):
+            payload = json.dumps(
+                waveform_document(
+                    Waveform(
+                        duration_s=DURATION_S,
+                        peaks=((index + 1) / 10.0,) * 1000,
+                    )
+                )
+            ).encode()
+            name = waveform_sidecar_name(role)
+            (staging / name).write_bytes(payload)
+            files.append(
+                {
+                    "path": name,
+                    "role": waveform_role(role),
+                    "size": len(payload),
+                    "sha256": hashlib.sha256(payload).hexdigest(),
+                }
+            )
         manifest = {
             "schema_version": 1,
             "kind": "separation",
             "source_id": track.source_id,
             "created_at": datetime.now(UTC).isoformat(),
-            "files": self._preview_entries(staging, "separation"),
+            "files": files,
         }
         self.artifacts.commit_separation(staging, track.source_id, manifest)
         return self.service.separation_sets(track)[-1].set_key
@@ -436,6 +463,37 @@ async def test_switching_versions_rebuilds_the_waveform_for_the_new_output(
         user.find(marker="output-tab-original").click()
         await asyncio.sleep(0)
         assert "is-placeholder" not in _only(user, "waveform").classes
+
+
+async def test_switching_a_separation_row_swaps_the_waveform_without_recreating_the_player(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        (track_id,) = await _import(harness, user, workspace_page, "Song.wav")
+        track = harness.service.snapshot().tracks[0]
+        harness.add_separation(track)
+        with user:
+            workspace_page.poll()
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker="output-play-vocals")
+
+        player = _player(user)
+        original_svg = _only(user, "waveform-svg").content
+        assert "is-placeholder" not in _only(user, "waveform").classes
+
+        user.find(marker="output-play-vocals").click()
+        await asyncio.sleep(0)
+        vocals_svg = _only(user, "waveform-svg").content
+        assert "is-placeholder" not in _only(user, "waveform").classes
+        assert vocals_svg != original_svg
+        assert _player(user) is player
+        assert len(user.find(marker="player").elements) == 1
+
+        user.find(marker="output-play-original").click()
+        await asyncio.sleep(0)
+        assert _only(user, "waveform-svg").content == original_svg
+        assert _player(user) is player
+        assert len(user.find(marker="player").elements) == 1
 
 
 async def test_a_slowed_render_uses_its_rendered_length_for_transport_rows_and_seek(

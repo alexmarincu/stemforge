@@ -25,12 +25,18 @@ from stemforge import errors
 from stemforge.artifacts import ArtifactStore
 from stemforge.domain.cancellation import CancelToken
 from stemforge.domain.models import JobKind
+from stemforge.domain.waveform import (
+    WAVEFORM_BUCKET_COUNT,
+    waveform_role,
+    waveform_sidecar_name,
+)
 from stemforge.engines.media import FfmpegTool
 from stemforge.engines.separation import WorkerSeparationEngine
 from stemforge.errors import JobCancelled, StemForgeError
 from stemforge.jobs.job import JobContext
 from stemforge.models import ModelSpec, ModelStore, ModelWeightFile
 from stemforge.pipeline.separation_job import SeparationSet, run_separation_job
+from stemforge.pipeline.waveform import read_waveform_sidecar
 from stemforge.platform import binaries
 from stemforge.platform.paths import AppPaths
 
@@ -382,6 +388,31 @@ def test_four_stems_and_instrumental_commit_atomically(
     } <= stages
 
 
+def test_every_output_commits_a_waveform_sidecar(
+    tmp_path: Path,
+    tone: Path,
+    media: FfmpegTool,
+) -> None:
+    store = make_store(tmp_path)
+    source_id = commit_source(store, tone)
+    models = make_models(store)
+    models.install_bytes(WEIGHTS)
+
+    result = separate(store, fake_engine("ok"), media, models, source_id)
+
+    listed = {(item["role"], item["path"]) for item in result.artifact.manifest["files"]}
+    for role in (*STEMS, "instrumental"):
+        sidecar = result.artifact.path_for(waveform_role(role))
+        assert sidecar is not None, role
+        assert sidecar.is_file(), role
+        assert (waveform_role(role), waveform_sidecar_name(role)) in listed
+        envelope = read_waveform_sidecar(sidecar)
+        assert envelope is not None, role
+        assert envelope.duration_s > 0.0
+        assert len(envelope.peaks) == WAVEFORM_BUCKET_COUNT
+        assert max(envelope.peaks) > 0.0
+
+
 def test_a_bag_manifest_records_every_file_and_its_designated_stem(
     tmp_path: Path,
     tone: Path,
@@ -529,6 +560,13 @@ def test_six_stems_commit_every_model_output_and_the_manifest_records_the_set(
     assert_instrumental_is_the_non_vocal_sum(result.artifact.directory, roles)
     assert sorted(result.stems) == sorted(roles)
     assert sorted(result.previews) == sorted([*roles, "instrumental"])
+    listed = {(item["role"], item["path"]) for item in result.artifact.manifest["files"]}
+    for role in (*roles, "instrumental"):
+        sidecar = result.artifact.path_for(waveform_role(role))
+        assert sidecar is not None, role
+        assert sidecar.is_file(), role
+        assert (waveform_role(role), waveform_sidecar_name(role)) in listed
+        assert read_waveform_sidecar(sidecar) is not None
 
     manifest = result.artifact.manifest
     assert manifest["model"] == "htdemucs_6s"
@@ -661,6 +699,74 @@ def test_invalid_worker_output_fails_output_invalid_and_discards_staging(
 
     assert raised.value.code == errors.SEPARATION_OUTPUT_INVALID
     assert "drums" in (raised.value.detail or "")
+    assert not (store.staging_dir / "job-separation").exists()
+    assert store.find_separation(source_id) is None
+
+
+class _WaveformMedia:
+    """Delegate media work while replacing the Waveform measurement of one role."""
+
+    def __init__(self, inner: FfmpegTool, *, fail_on: str | None, peaks: tuple[float, ...] | None):
+        self._inner = inner
+        self._fail_on = fail_on
+        self._peaks = peaks
+
+    def measure_waveform(self, path: Path, *, cancel=None, log=None):
+        if self._fail_on is not None and path.stem == self._fail_on:
+            raise StemForgeError(errors.INTERNAL_UNEXPECTED, "injected Waveform failure")
+        if self._peaks is not None:
+            from stemforge.engines.media import WaveformMeasurement
+
+            return WaveformMeasurement(peak_dbfs=-6.0, duration_s=1.0, peaks=self._peaks)
+        return self._inner.measure_waveform(path, cancel=cancel, log=log)
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._inner, name)
+
+
+def test_a_waveform_measurement_failure_fails_the_job_and_discards_staging(
+    tmp_path: Path,
+    tone: Path,
+    media: FfmpegTool,
+) -> None:
+    store = make_store(tmp_path)
+    source_id = commit_source(store, tone)
+    models = make_models(store)
+    models.install_bytes(WEIGHTS)
+
+    with pytest.raises(StemForgeError) as raised:
+        separate(
+            store,
+            fake_engine("ok"),
+            _WaveformMedia(media, fail_on="drums", peaks=None),  # type: ignore[arg-type]
+            models,
+            source_id,
+        )
+
+    assert raised.value.code == errors.INTERNAL_UNEXPECTED
+    assert not (store.staging_dir / "job-separation").exists()
+    assert store.find_separation(source_id) is None
+
+
+def test_a_sidecar_write_failure_fails_the_job_and_discards_staging(
+    tmp_path: Path,
+    tone: Path,
+    media: FfmpegTool,
+) -> None:
+    store = make_store(tmp_path)
+    source_id = commit_source(store, tone)
+    models = make_models(store)
+    models.install_bytes(WEIGHTS)
+
+    with pytest.raises(ValueError, match="exactly 1000 peaks"):
+        separate(
+            store,
+            fake_engine("ok"),
+            _WaveformMedia(media, fail_on=None, peaks=(0.5,) * 999),  # type: ignore[arg-type]
+            models,
+            source_id,
+        )
+
     assert not (store.staging_dir / "job-separation").exists()
     assert store.find_separation(source_id) is None
 

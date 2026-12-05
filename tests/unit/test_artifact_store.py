@@ -188,6 +188,42 @@ def test_a_waveform_sidecar_is_required_but_never_parsed_by_lookup(
 
 
 @pytest.mark.unit
+def test_a_listed_separation_waveform_is_required_but_malformed_content_still_loads(
+    store: ArtifactStore,
+) -> None:
+    """A Separation sidecar joins the integrity model; its content is presentation."""
+    _commit_source(store, "abc123")
+    staging = store.stage("job-separation-waveform")
+    vocals = b"vocals-audio"
+    waveform = b'{"schema_version":1,"buckets":1000,"duration_s":1.0,"peaks":[]}'
+    (staging / "vocals.wav").write_bytes(vocals)
+    (staging / "vocals_waveform.json").write_bytes(waveform)
+    artifact = store.commit_separation(
+        staging,
+        "abc123",
+        {
+            "schema_version": 1,
+            "kind": "separation",
+            "source_id": "abc123",
+            "stems": ["vocals"],
+            "files": [
+                _file_entry("vocals.wav", vocals, "vocals"),
+                _file_entry("vocals_waveform.json", waveform, "vocals_waveform"),
+            ],
+        },
+    )
+
+    sidecar = artifact.path_for("vocals_waveform")
+    assert sidecar == artifact.directory / "vocals_waveform.json"
+    assert sidecar is not None
+    sidecar.write_bytes(b" " * len(waveform))
+    assert store.find_separation("abc123") is not None
+
+    sidecar.unlink()
+    assert store.find_separation("abc123") is None
+
+
+@pytest.mark.unit
 def test_a_size_mismatched_waveform_sidecar_invalidates_the_set(store: ArtifactStore) -> None:
     staging = store.stage("job-waveform-size")
     canonical = b"canonical-audio"
