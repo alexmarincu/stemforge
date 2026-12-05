@@ -389,7 +389,7 @@ def test_a_waveform_write_failure_fails_the_job_and_discards_staging(
     def denied(*args: object, **kwargs: object) -> None:
         raise StemForgeError(errors.STORAGE_PERMISSION_DENIED, "sidecar write denied")
 
-    monkeypatch.setattr("stemforge.pipeline.import_job.write_waveform_sidecar", denied)
+    monkeypatch.setattr("stemforge.pipeline.waveform.write_waveform_sidecar", denied)
     source_id = hashlib.blake2b(three_second_wav.read_bytes(), digest_size=32).hexdigest()
 
     with Harness(tmp_path / "home", media=FfmpegTool()) as harness:

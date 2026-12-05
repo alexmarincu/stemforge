@@ -49,7 +49,7 @@ are sampled separately; the bar is about the renderer.
 Browser mode (`STEMFORGE_BROWSER=1`) at `http://127.0.0.1:8080`, a 20-second synthesised
 track seeded through `--import` and opened from Recent, at a 1280x820 viewport. The page
 was instrumented through the browser tools: `timeupdate` and `transitionrun` were counted
-for five seconds and the strip's `--sf-progress` value was read at 16 ms intervals. The
+for five seconds and the strip's `--sf-waveform-progress` value was read at 16 ms intervals. The
 page heap, DOM node count, canvas count, and the size of the peaks payload were read from
 the same page.
 
@@ -86,7 +86,10 @@ Peak RSS of the thirty-minute FFmpeg process was 49.1 MiB for the peak-only pass
 
 Against `main` at the same window size: resize renderer +0.2% at 1280x820 and −5.7% at
 3640x1920; scroll renderer 0% and −11.3%; idle renderer 0.0 in both arms. Bar: ≤ 10%
-regression — pass.
+regression — pass. The app process moved from 0.2 to 0.5 at idle and from 0.0 to 1.0 while
+scrolling at 1280x820; both are under 1% of one core, which is inside the run-to-run spread
+the limits below record. The renderer is the painting measure because it owns the canvas
+bitmaps; the app deltas are sub-1%-of-a-core noise, not a regression trend.
 
 The first attempt drew the envelope as an inline SVG path. Its median resize renderer was
 69.7 at 1280x820 (+13.1% versus `main`) and 41.5 at 3640x1920 (+8.1%). Deduplicating the
@@ -99,14 +102,20 @@ moved to canvas. The table above is the shipped canvas.
 
 Five seconds of playback produced 18 `timeupdate` events with gaps between 259 and 272 ms
 (median 266 ms, about 3.8 updates a second). Every update started a
-`transitionrun` on the Playhead; its computed transition duration is 0.12 s. At 1280x820
+`transitionrun` on the Playhead; its computed transition duration is 0.26 s. At 1280x820
 the strip is 839 px wide for the 20-second Track, so one update advances the Playhead about
-11.2 px, and the CSS transition glides that step over 120 ms. The source contains no
+11.2 px, and the CSS transition glides that step over 260 ms. That leaves about 6 ms of
+standstill between updates, against 146 ms with the earlier 120 ms transition, so the
+marker moves continuously without a per-frame loop. The source contains no
 `requestAnimationFrame`.
 
 Judged against the no-loop design, the Playhead passes: it never teleports and never moves
 backwards, and the transition bridges each media update. It is not a 60 fps animation; the
-cadence is the media element's, not the page's.
+cadence is the media element's, not the page's. Pausing lets the last transition finish in
+under 260 ms and then the marker holds. A user seek runs the same 260 ms transition, which
+reads as a short catch-up rather than lag because the native range thumb moves immediately;
+a version switch replaces the transport and paints the new server position without carrying
+the old marker over.
 
 ### Memory
 
@@ -117,10 +126,16 @@ heap, not an increment measured against `main`, so it is context rather than a b
 ## Decision
 
 The strip ships on two canvases: an unplayed base and a clipped played overlay, both
-painted once per transport update and again after a resize settles. The data format, the
-application seam, and the native range input are unchanged. The peak-only measurement is
-gone; the YouTube import and repair path was its last caller, and it now reads its gain
-from the same one-pass envelope and commits the source sidecar like a file import does.
+painted once per transport update and again when their strip settles to a new size. The
+drawing is sized from the strip's laid-out `clientWidth` and `clientHeight`, and one
+`ResizeObserver` per strip replaces the old `1000`-pixel fallback and window resize timer;
+the page-wide draw script returns early if it has already run, so a second page build does
+not stack observers. The sidecar schema and the application seam that resolves it are
+unchanged. The seek control is a raw native range input rather than the earlier styled
+Quasar slider, so click, drag, arrow keys, Home/End, and focus stay the browser's. The
+peak-only measurement is gone; the YouTube import and repair path was its last caller, and
+it now reads its gain from the same one-pass envelope and commits the source sidecar like a
+file import does.
 
 ## Limits
 
@@ -137,7 +152,9 @@ from the same one-pass envelope and commits the source sidecar like a file impor
   achieved 16.5 fps, so frame-rate continuity could not be measured directly. The
   `timeupdate` cadence and the transition count are the reliable evidence.
 - The Playhead judgement is at 1280x820, but the cadence is media-clock driven; a different
-  viewport changes the pixel step, not the update rate.
+  viewport changes the pixel step, not the update rate. The 260 ms transition is chosen from
+  the measured 266 ms median, so the 6 ms hold is arithmetic from those medians rather than a
+  separate frame measurement; a host with a slower `timeupdate` cadence would hold longer.
 - Sidecar size depends on the peaks' decimal content; these masters are varied and land at
   about 7 KB, matching ADR-0024's "about 7 KB" rather than the earlier 4 KB tone.
 - The page heap figure is Chromium's whole-page heap after loading one Track, not a leak

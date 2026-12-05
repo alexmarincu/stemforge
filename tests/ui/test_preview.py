@@ -477,6 +477,39 @@ def test_the_waveform_focus_ring_is_drawn_by_focus_within() -> None:
     assert "outline: 2px solid var(--accent)" in rule
 
 
+def test_the_waveform_script_is_idempotent_and_sized_by_layout() -> None:
+    """A second page build must not add a second observer or a second frame loop."""
+    js = page.WAVEFORM_DRAW_JS
+    assert "if (window.sfDrawWaveforms) return;" in js
+    assert "ResizeObserver" in js
+    assert "canvas.clientWidth" in js
+    assert "canvas.clientHeight" in js
+    assert "|| 1000" not in js
+    assert "36 * dpr" not in js
+    assert "requestAnimationFrame" not in js
+
+
+def test_the_playhead_transition_bridges_one_media_update() -> None:
+    """The transition spans the measured ~266 ms cadence without a rAF loop."""
+    css = page.SHELL_CSS
+    playhead = css.split(".sf-waveform-playhead", 1)[1].split("}", 1)[0]
+    assert "transition: left 260ms linear" in playhead
+    played = css.split(".sf-waveform-played", 1)[1].split("}", 1)[0]
+    assert "transition: clip-path 260ms linear" in played
+    assert "requestAnimationFrame" not in page.PLAYBACK_PROGRESS_JS
+
+
+def test_the_playback_clock_syncs_the_native_range_without_dispatching_input() -> None:
+    """A live value keeps arrow-key steps from starting at the last click."""
+    js = page.PLAYBACK_PROGRESS_JS
+    assert ".sf-waveform-hit" in js
+    assert "seek.value =" in js
+    assert 'setAttribute("aria-valuetext"' in js or "setAttribute('aria-valuetext'" in js
+    assert "dispatchEvent" not in js
+    assert "--sf-waveform-progress" in js
+    assert "--sf-progress" not in js
+
+
 async def test_a_missing_waveform_draws_the_placeholder_and_still_seeks(
     harness: Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -630,7 +663,7 @@ async def test_switching_a_separation_row_swaps_the_waveform_without_recreating_
         assert len(user.find(marker="player").elements) == 1
 
 
-async def test_a_malformed_separation_waveform_only_places_that_row(
+async def test_a_malformed_separation_waveform_only_placeholders_that_row(
     harness: Harness,
 ) -> None:
     async for user, workspace_page in _open_page(harness):

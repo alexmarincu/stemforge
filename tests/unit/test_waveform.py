@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import json
+import logging
 import math
+from pathlib import Path
 
 import pytest
 
+from stemforge.domain.cancellation import CancelToken
 from stemforge.domain.waveform import (
     WAVEFORM_BUCKET_COUNT,
     WAVEFORM_SCHEMA_VERSION,
@@ -15,6 +19,8 @@ from stemforge.domain.waveform import (
     waveform_role,
     waveform_sidecar_name,
 )
+from stemforge.engines.media import WaveformMeasurement
+from stemforge.pipeline.waveform import measure_and_write_waveform
 
 pytestmark = pytest.mark.unit
 
@@ -88,3 +94,38 @@ def test_negative_and_non_finite_peaks_are_rejected() -> None:
 def test_building_a_document_refuses_a_wrong_bucket_count() -> None:
     with pytest.raises(ValueError, match="exactly 1000 peaks"):
         waveform_document(Waveform(duration_s=1.0, peaks=(0.5,) * 999))
+
+
+class _FakeMedia:
+    def __init__(self) -> None:
+        self.measured: list[Path] = []
+
+    def measure_waveform(self, path: Path, *, cancel, log) -> WaveformMeasurement:
+        del cancel, log
+        self.measured.append(path)
+        return WaveformMeasurement(
+            peak_dbfs=-3.0,
+            duration_s=12.5,
+            peaks=_peaks(0.75),
+        )
+
+
+def test_one_master_is_measured_once_and_its_sidecar_is_written(tmp_path: Path) -> None:
+    """The helper replaces five copies of measure, build, and write."""
+    media = _FakeMedia()
+    master = tmp_path / "vocals.wav"
+    sidecar = tmp_path / "vocals_waveform.json"
+
+    peak = measure_and_write_waveform(
+        media,
+        master,
+        sidecar,
+        cancel=CancelToken(),
+        log=logging.getLogger(__name__),
+    )
+
+    assert peak == -3.0
+    assert media.measured == [master]
+    assert parse_waveform_document(json.loads(sidecar.read_text(encoding="utf-8"))) == Waveform(
+        duration_s=12.5, peaks=_peaks(0.75)
+    )
