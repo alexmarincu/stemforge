@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -259,6 +260,14 @@ def _waveform_sidecar(harness: Harness) -> Path:
     return path
 
 
+def _drawn_y_bounds(markup: str) -> tuple[float, float]:
+    """The lowest and highest drawn y coordinate in the strip's SVG markup."""
+    pairs = re.findall(r"(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)", markup)
+    ys = [float(y) for _x, y in pairs]
+    assert ys, "the Waveform SVG drew no points"
+    return min(ys), max(ys)
+
+
 def _shifted_master(semitones: int) -> str:
     """The transport title for the active shifted master at ``semitones``."""
     return i18n.t(
@@ -369,6 +378,42 @@ async def test_the_transport_draws_the_waveform_around_one_native_seek_input(
         assert seeks == [42.0]
         assert len(user.find(marker="player").elements) == 1
         assert len(user.find(marker="transport").elements) == 1
+
+
+async def test_a_quiet_waveform_is_normalised_to_the_full_strip_height(
+    harness: Harness,
+) -> None:
+    harness.media.waveform_peaks = (0.01,) * 1_000
+    async for user, workspace_page in _open_page(harness):
+        await _import(harness, user, workspace_page, "Quiet.wav")
+
+        low, high = _drawn_y_bounds(_only(user, "waveform-svg").content)
+
+        assert 0.0 <= low < high <= 36.0
+        assert low <= 2.0
+        assert high >= 34.0
+
+
+async def test_a_hot_waveform_is_scaled_into_the_strip_without_overflow(
+    harness: Harness,
+) -> None:
+    harness.media.waveform_peaks = (2.0,) * 1_000
+    async for user, workspace_page in _open_page(harness):
+        await _import(harness, user, workspace_page, "Hot.wav")
+
+        low, high = _drawn_y_bounds(_only(user, "waveform-svg").content)
+
+        assert 0.0 <= low < high <= 36.0
+        assert low <= 2.0
+        assert high >= 34.0
+
+
+def test_the_waveform_focus_ring_is_drawn_by_focus_within() -> None:
+    """The input is opacity-zero, so its own outline cannot be the visible ring."""
+    css = page.SHELL_CSS
+    assert ".sf-waveform:focus-within" in css
+    rule = css.split(".sf-waveform:focus-within", 1)[1].split("}", 1)[0]
+    assert "outline: 2px solid var(--accent)" in rule
 
 
 async def test_a_missing_waveform_draws_the_placeholder_and_still_seeks(
