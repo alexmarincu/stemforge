@@ -23,9 +23,11 @@ import pytest
 
 from stemforge.application import ServiceEngines, WorkspaceService
 from stemforge.artifacts import ArtifactStore
+from stemforge.domain.waveform import WAVEFORM_BUCKET_COUNT
 from stemforge.engines.media import FfmpegTool
 from stemforge.engines.youtube import YtDlpImporter
 from stemforge.jobs import JobRunner, JobState
+from stemforge.pipeline.waveform import read_waveform_sidecar
 from stemforge.platform import binaries
 from stemforge.platform.paths import AppPaths
 from stemforge.settings import SettingsStore
@@ -336,10 +338,14 @@ def test_a_youtube_import_commits_a_source_track_and_recent_file(
     assert metadata["album"] == ""
 
     files = {entry["role"]: entry for entry in manifest["files"]}
-    assert {"native", "canonical", "preview"} <= set(files)
+    assert {"native", "canonical", "preview", "original_waveform"} <= set(files)
     assert "cover" not in files
     for entry in files.values():
         assert (source_dir / entry["path"]).is_file()
+
+    waveform = read_waveform_sidecar(source_dir / files["original_waveform"]["path"])
+    assert waveform is not None
+    assert len(waveform.peaks) == WAVEFORM_BUCKET_COUNT
 
     native_entry = files["native"]
     assert native_entry["path"] == "native.webm"
