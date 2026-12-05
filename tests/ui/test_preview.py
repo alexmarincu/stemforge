@@ -422,7 +422,7 @@ async def test_the_transport_draws_the_waveform_around_one_native_seek_input(
         assert all(0.0 <= peak <= 1.0 for peak in peaks)
         canvases = list(user.find(marker="waveform-canvas").elements)
         assert len(canvases) == 2
-        assert "sf-waveform-played" in canvases[1].classes
+        assert sum("sf-waveform-played" in canvas.classes for canvas in canvases) == 1
         assert "sf-waveform-playhead" in _only(user, "waveform-playhead").classes
 
         seek = _only(user, "seek")
