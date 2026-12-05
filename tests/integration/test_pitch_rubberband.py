@@ -28,11 +28,13 @@ from stemforge import errors
 from stemforge.artifacts import ArtifactStore
 from stemforge.domain.cancellation import CancelToken
 from stemforge.domain.models import JobKind, RenderScope
+from stemforge.domain.waveform import WAVEFORM_BUCKET_COUNT, waveform_role
 from stemforge.engines.media import FfmpegTool
 from stemforge.engines.pitch import RubberBandEngine, file_sha256, shifted_frequency
 from stemforge.errors import JobCancelled, StemForgeError
 from stemforge.jobs.job import JobContext
 from stemforge.pipeline.pitch_job import PitchRenderSet, find_pitch_render, run_pitch_job
+from stemforge.pipeline.waveform import read_waveform_sidecar
 from stemforge.platform import binaries
 from stemforge.platform.paths import AppPaths
 
@@ -530,6 +532,18 @@ def quiet_stems(ffmpeg_path: Path, root: Path) -> dict[str, Path]:
     }
 
 
+def assert_committed_envelope(artifact, role: str, *, duration_s: float) -> None:
+    """The promoted set carries one readable envelope for ``role``."""
+    path = artifact.path_for(waveform_role(role))
+    assert path is not None
+    assert path.is_file()
+    waveform = read_waveform_sidecar(path)
+    assert waveform is not None
+    assert len(waveform.peaks) == WAVEFORM_BUCKET_COUNT
+    assert waveform.duration_s == pytest.approx(duration_s, abs=DURATION_TOLERANCE_S)
+    assert max(waveform.peaks) > 0.0
+
+
 def test_master_and_stems_renders_have_distinct_keys_and_never_cross_satisfy(
     tmp_path: Path,
     engine: RubberBandEngine,
@@ -580,6 +594,13 @@ def test_master_and_stems_renders_have_distinct_keys_and_never_cross_satisfy(
     assert sorted(master.masters) == ["original"]
     assert sorted(stems.masters) == ["bass", "drums", "instrumental", "other", "vocals"]
     assert set(stems.previews) == set(stems.masters)
+    assert_committed_envelope(master.artifact, "original", duration_s=TONE_DURATION_S)
+    for role in ("vocals", "drums", "bass", "other", "instrumental"):
+        assert_committed_envelope(stems.artifact, role, duration_s=1.0)
+    assert waveform_role("original") in {entry.role for entry in master.artifact.files}
+    assert {
+        waveform_role(role) for role in ("vocals", "drums", "bass", "other", "instrumental")
+    } <= {entry.role for entry in stems.artifact.files}
 
     fractions = [fraction for fraction, _stage, _detail in events]
     assert fractions == sorted(fractions)

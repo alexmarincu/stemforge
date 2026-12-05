@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
@@ -27,6 +28,7 @@ from stemforge.artifacts import ArtifactStore
 from stemforge.domain.display import RENDER_LABEL_KEY
 from stemforge.domain.models import Track
 from stemforge.domain.roles import STEM_ROLES, presentation_roles
+from stemforge.domain.waveform import Waveform, waveform_document, waveform_role
 from stemforge.integration.dialogs import normalize_selected_paths
 from stemforge.jobs.runner import JobRunner
 from stemforge.platform import preflight
@@ -106,6 +108,15 @@ class Harness:
         staging = self.artifacts.stage("preview-ui-test")
         payload = b"render preview bytes"
         (staging / "original_preview.mp3").write_bytes(payload)
+        files: list[dict[str, object]] = [
+            {
+                "path": "original_preview.mp3",
+                "role": "original_preview",
+                "size": len(payload),
+                "sha256": hashlib.sha256(payload).hexdigest(),
+            },
+            self._waveform_entry(staging, "original", 0.6, duration_s or DURATION_S),
+        ]
         manifest = {
             "schema_version": 2,
             "kind": "render",
@@ -117,14 +128,7 @@ class Harness:
             "duration_s": duration_s,
             "scope": "original",
             "gain_db": gain_db,
-            "files": [
-                {
-                    "path": "original_preview.mp3",
-                    "role": "original_preview",
-                    "size": len(payload),
-                    "sha256": hashlib.sha256(payload).hexdigest(),
-                }
-            ],
+            "files": files,
         }
         self.artifacts.commit_render(staging, key, manifest)
         return key
@@ -142,6 +146,17 @@ class Harness:
         if speed_percent != 100:
             key += f"-s{speed_percent}"
         staging = self.artifacts.stage("preview-ui-stems-render")
+        roles = presentation_roles(STEM_ROLES)
+        files = self._preview_entries(staging, "render")
+        files.extend(
+            self._waveform_entry(
+                staging,
+                role,
+                peak=0.2 + index * 0.1,
+                duration_s=duration_s or DURATION_S,
+            )
+            for index, role in enumerate(roles)
+        )
         manifest = {
             "schema_version": 2,
             "kind": "render",
@@ -153,7 +168,7 @@ class Harness:
             "duration_s": duration_s,
             "scope": "stems",
             "gain_db": 0.0,
-            "files": self._preview_entries(staging, "render"),
+            "files": files,
         }
         self.artifacts.commit_render(staging, key, manifest)
         return key
@@ -170,6 +185,26 @@ class Harness:
         }
         self.artifacts.commit_separation(staging, track.source_id, manifest)
         return self.service.separation_sets(track)[-1].set_key
+
+    @staticmethod
+    def _waveform_entry(
+        staging: Path, role: str, peak: float, duration_s: float
+    ) -> dict[str, object]:
+        # The strip normalises each envelope by its loudest peak, so roles need
+        # distinct shapes rather than distinct amplitudes to draw differently.
+        spacing = max(1, round(peak * 10))
+        peaks = tuple(peak if index % (spacing + 1) == 0 else peak * 0.25 for index in range(1_000))
+        payload = json.dumps(
+            waveform_document(Waveform(duration_s=duration_s, peaks=peaks))
+        ).encode()
+        name = f"{role}_waveform.json"
+        (staging / name).write_bytes(payload)
+        return {
+            "path": name,
+            "role": waveform_role(role),
+            "size": len(payload),
+            "sha256": hashlib.sha256(payload).hexdigest(),
+        }
 
     @staticmethod
     def _preview_entries(staging: Path, source: str) -> list[dict[str, object]]:
@@ -462,7 +497,7 @@ async def test_a_malformed_waveform_draws_the_placeholder_without_failing(
         assert seeks == [30.0]
 
 
-async def test_switching_versions_rebuilds_the_waveform_for_the_new_output(
+async def test_switching_versions_and_ab_swap_the_strip_and_reset_the_position(
     harness: Harness,
 ) -> None:
     async for user, workspace_page in _open_page(harness):
@@ -474,13 +509,68 @@ async def test_switching_versions_rebuilds_the_waveform_for_the_new_output(
         user.find(marker=f"track-row-{track_id}").click()
         await user.should_see(marker=f"output-tab-{render_key}")
 
+        player = _player(user)
         assert "is-placeholder" not in _only(user, "waveform").classes
+        original_svg = _only(user, "waveform-svg").content
+        assert "<path" in original_svg
+
+        user.find(marker="transport-play").click()
+        user.find(marker="player").trigger("timeupdate", 42.0)
+        assert _only(user, "elapsed").text == "0:42"
+
         user.find(marker=f"output-tab-{render_key}").click()
         await asyncio.sleep(0)
-        assert "is-placeholder" in _only(user, "waveform").classes
-        user.find(marker="output-tab-original").click()
-        await asyncio.sleep(0)
         assert "is-placeholder" not in _only(user, "waveform").classes
+        render_svg = _only(user, "waveform-svg").content
+        assert render_svg != original_svg
+        assert _only(user, "elapsed").text == "0:00"
+        assert float(_only(user, "seek").props["value"]) == 0.0
+        assert len(user.find(marker="player").elements) == 1
+        assert _player(user) is player
+
+        user.find(marker="ab-preview").click()
+        await asyncio.sleep(0)
+        assert _only(user, "waveform-svg").content == render_svg
+        user.find(marker="ab-original").click()
+        await asyncio.sleep(0)
+        assert _only(user, "waveform-svg").content == original_svg
+        assert len(user.find(marker="player").elements) == 1
+
+
+async def test_each_stem_row_draws_its_own_waveform(harness: Harness) -> None:
+    async for user, workspace_page in _open_page(harness):
+        (track_id,) = await _import(harness, user, workspace_page, "Stems.wav")
+        track = harness.service.snapshot().tracks[0]
+        render_key = harness.add_stems_render(track.source_id, semitones=3)
+        with user:
+            workspace_page.poll()
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker=f"output-tab-{render_key}")
+
+        user.find(marker=f"output-tab-{render_key}").click()
+        await user.should_see(marker="output-play-vocals")
+        assert "is-placeholder" not in _only(user, "waveform").classes
+        vocals_svg = _only(user, "waveform-svg").content
+
+        user.find(marker="output-play-instrumental").click()
+        await asyncio.sleep(0)
+        instrumental_svg = _only(user, "waveform-svg").content
+        assert "is-placeholder" not in _only(user, "waveform").classes
+
+        user.find(marker="output-play-vocals").click()
+        await asyncio.sleep(0)
+        assert _only(user, "waveform-svg").content == vocals_svg
+
+        user.find(marker="outputs-show-more").click()
+        await asyncio.sleep(0)
+        user.find(marker="output-play-drums").click()
+        await asyncio.sleep(0)
+        drums_svg = _only(user, "waveform-svg").content
+        assert "is-placeholder" not in _only(user, "waveform").classes
+
+        assert vocals_svg != instrumental_svg
+        assert vocals_svg != drums_svg
+        assert len(user.find(marker="player").elements) == 1
 
 
 async def test_a_slowed_render_uses_its_rendered_length_for_transport_rows_and_seek(
