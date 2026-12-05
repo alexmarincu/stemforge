@@ -756,6 +756,32 @@ async def test_a_single_section_export_writes_the_dry_output_gain_and_span(
         assert harness.media.mix_calls == 0
 
 
+async def test_export_section_keeps_the_selected_row_when_its_preview_is_unavailable(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        source_id = harness.service.snapshot().tracks[0].source_id
+        harness.add_separation(source_id, previews=True)
+        with user:
+            workspace_page.poll()
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker="output-play-vocals")
+        user.find(marker="output-play-vocals").click()
+        await user.should_see(marker="now-playing", content="Vocals")
+        await _set_section(user)
+        user.find(marker="player").trigger("error")
+        await asyncio.sleep(0)
+
+        user.find(marker="section-export").click()
+        await user.should_see(marker="export-sheet")
+
+        assert _only(user, "export-source-label").text == "Vocals"
+        assert _only(user, "export-default-name").text == (
+            "Song - Vocals [0m10.000s-0m20.000s].wav"
+        )
+
+
 async def test_all_outputs_in_this_version_exports_one_suffixed_batch(
     harness: Harness,
 ) -> None:

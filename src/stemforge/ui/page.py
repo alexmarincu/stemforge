@@ -1002,6 +1002,7 @@ class WorkspacePage:
         self._section_row = SectionRow()
         self._section_strip: ui.element | None = None
         self._section_handles: dict[SectionEdge, ui.element] = {}
+        self._section_export_keys: dict[str, tuple[str, str]] = {}
         self._pitch = PitchCard(
             self.service,
             on_select=self._select_version,
@@ -1914,11 +1915,21 @@ class WorkspacePage:
         """Resolve the selected dry output when the action is clicked, not when built."""
         view = self._effective_view(track, version_key)
         mixer_on = track.track_id in self._mixer_on
-        return self._section_export_key(track, view.active.outputs, mixer_on)
+        return self._section_export_key(track, view.active.key, view.active.outputs, mixer_on)
+
+    def _remember_section_export(self, track_id: str, row: OutputRowView) -> None:
+        """Keep the row the user played, even after its preview stops resolving."""
+        if row.export_key is None:
+            return
+        self._section_export_keys[track_id] = (
+            self._active_key.get(track_id, "original"),
+            row.export_key,
+        )
 
     def _section_export_key(
         self,
         track: Track,
+        version_key: str,
         rows: Sequence[OutputRowView],
         mixer_on: bool,
     ) -> str | None:
@@ -1926,9 +1937,17 @@ class WorkspacePage:
 
         The Mixer plays a temporary sum with no export target, so its source
         only names which dry row the user selected. A row whose preview is gone
-        still keeps its committed export target; when no playing row resolves,
-        the version's first exportable row is the fallback.
+        still keeps its committed export target, so the key remembered when the
+        row was played outranks the version's first exportable row. A remembered
+        key from another version is stale and falls through.
         """
+        remembered = self._section_export_keys.get(track.track_id)
+        if remembered is not None:
+            remembered_version, export_key = remembered
+            if remembered_version == version_key and any(
+                row.export_key == export_key for row in rows
+            ):
+                return export_key
         source = self._loaded_source
         if self._loaded_track_id == track.track_id and source is not None and source.is_row:
             match = next(
@@ -1995,7 +2014,12 @@ class WorkspacePage:
         waveform = self.service.waveform(track, waveform_key) if waveform_key else None
         duration_samples = self._section_duration_samples(duration)
         section = self._visible_section(track, view.active.key, duration)
-        section_export_key = self._section_export_key(track, rows, mixer_on)
+        section_export_key = self._section_export_key(
+            track,
+            view.active.key,
+            rows,
+            mixer_on,
+        )
         section_in = section.start_sample if section is not None else 0
         section_out = section.end_sample if section is not None else duration_samples
         section_in_ratio = section_in / duration_samples
@@ -2765,6 +2789,16 @@ class WorkspacePage:
         source = self._loaded_source
         if source is not None and source.is_row and source.track_id == track.track_id:
             self._mixer_dry_sources[track.track_id] = source
+            dry_row = next(
+                (
+                    row
+                    for row in view.active.outputs
+                    if row.preview is not None and row.preview.key == source.key
+                ),
+                None,
+            )
+            if dry_row is not None:
+                self._remember_section_export(track.track_id, dry_row)
             self._mixer_swaps[track.track_id] = MixerSwap(self._position_s, self._is_playing)
         else:
             # Enabling the source is a request to play it from the top.
@@ -2951,6 +2985,7 @@ class WorkspacePage:
         preview = row.preview
         if preview is None:
             return
+        self._remember_section_export(track.track_id, row)
         # A row play is a dry source: leaving the Mixer on would let the next
         # poll reclaim the player, so turn it off while keeping the gains.
         if track.track_id in self._mixer_on:
@@ -4077,6 +4112,7 @@ class WorkspacePage:
     def _remove_track(self, track: Track, dialog: ui.dialog) -> None:
         dialog.close()
         self._reset_mixer_for(track.track_id)
+        self._section_export_keys.pop(track.track_id, None)
         self.service.clear_section(track.track_id)
         if self._loaded_track_id == track.track_id:
             self._pause()
