@@ -32,6 +32,7 @@ from stemforge.domain.models import (
     SourceMetadata,
     Track,
 )
+from stemforge.domain.section import Section
 from stemforge.domain.workspace import Workspace
 from stemforge.engines.media import ExportFormat, MediaInfo, MediaTool
 from stemforge.errors import StemForgeError
@@ -256,6 +257,20 @@ def test_export_targets_lists_only_the_master_for_a_plain_source(tmp_path: Path)
     assert master.base_name == TITLE
     assert master.gain_db == pytest.approx(-1.5)
     assert master.path == store.sources_dir / SOURCE_ID / "canonical.wav"
+
+
+def test_a_section_names_the_export_after_its_boundaries(tmp_path: Path) -> None:
+    service, store, _, workspace = _service(tmp_path)
+    _commit_source(store)
+    _commit_separation(store)
+    track = _add_track(store, workspace)
+    master = service.export_targets(track)[0]
+    vocals = next(target for target in service.export_targets(track) if target.key == "stem:vocals")
+    section = Section(1_995_525, 3_087_000)
+
+    assert master.base_name_for(None) == master.base_name == TITLE
+    assert master.base_name_for(section) == f"{TITLE} [0m45.250s-1m10.000s]"
+    assert vocals.base_name_for(section) == (f"{TITLE} - Vocals [0m45.250s-1m10.000s]")
 
 
 def test_export_targets_adds_unshifted_stems_and_the_instrumental(tmp_path: Path) -> None:

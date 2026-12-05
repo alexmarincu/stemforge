@@ -61,6 +61,7 @@ from stemforge.domain.roles import (
     INSTRUMENTAL_ROLE,
     STEM_ROLES,
 )
+from stemforge.domain.section import Section
 from stemforge.engines.media import (
     EXPORT_TAG_FIELDS,
     WAV_TAG_FIELDS,
@@ -75,6 +76,7 @@ from stemforge.pipeline.export_names import (
     ROLE_LABELS,
     destination_base_name,
     required_export_space,
+    section_suffix,
     suggest_base_name,
     unique_export_path,
 )
@@ -154,6 +156,23 @@ class ExportTarget:
             role=self.role,
             semitones=self.semitones,
             speed_percent=self.speed_percent,
+        )
+
+    def base_name_for(self, section: Section | None) -> str:
+        """The suggested filename for a full export or a Section export.
+
+        A Section appends its boundaries after the role, pitch, and Speed, so a
+        Section file sits beside the full export in the same folder instead of
+        colliding with it.
+        """
+        if section is None:
+            return self.base_name
+        return suggest_base_name(
+            self.title,
+            role=self.role,
+            semitones=self.semitones,
+            speed_percent=self.speed_percent,
+            section_suffix=section_suffix(section.start_sample, section.end_sample),
         )
 
 
