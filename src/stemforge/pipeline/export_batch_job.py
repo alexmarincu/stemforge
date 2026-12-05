@@ -187,9 +187,7 @@ def run_export_batch_job(
                     label=target.label,
                     state=ExportBatchItemState.FAILED,
                     error=exc,
-                    duration_s=state.durations.get(
-                        target.key, _section_duration(section) or target.duration_s
-                    ),
+                    duration_s=_item_duration(target, state, section),
                     speed_percent=target.speed_percent,
                 )
             )
@@ -305,7 +303,7 @@ def _probe_targets(
                     label=target.label,
                     state=ExportBatchItemState.FAILED,
                     error=exc,
-                    duration_s=_section_duration(section) or target.duration_s,
+                    duration_s=_item_duration(target, state, section),
                     speed_percent=target.speed_percent,
                 )
             )
@@ -335,12 +333,19 @@ def _mark_unwritten(
                 key=target.key,
                 label=target.label,
                 state=ExportBatchItemState.NOT_EXPORTED,
-                duration_s=state.durations.get(
-                    target.key, _section_duration(section) or target.duration_s
-                ),
+                duration_s=_item_duration(target, state, section),
                 speed_percent=target.speed_percent,
             )
         )
+
+
+def _item_duration(
+    target: ExportTarget,
+    state: _RunState,
+    section: Section | None,
+) -> float | None:
+    """The probed item length, or the Section's shared length before a probe."""
+    return state.durations.get(target.key, _section_duration(section) or target.duration_s)
 
 
 def _section_duration(section: Section | None) -> float | None:
