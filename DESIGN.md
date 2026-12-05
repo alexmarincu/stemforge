@@ -28,11 +28,11 @@ The app is not a marketing site. There is no hero, no gradient, no glass, no pla
 no oversized display type, and no light theme. The one image in the shell is the Badge, an amber
 disc with four ink bars; it appears in the rail and in About.
 
-![The StemForge Workspace after a Separation: the left rail lists the demo Track and the main pane shows the transport, the Mixer card with four Stem rows, the Pitch & Speed card at 100%, and Outputs listing the Original, Vocals, and Instrumental.](docs/screenshots/workspace.png)
+![The StemForge Workspace after a Separation: the left rail lists the demo Track and the main pane shows the transport with its Waveform strip, the Mixer card with four Stem rows, the Pitch & Speed card at 100%, and Outputs listing the Original, Vocals, and Instrumental.](docs/screenshots/workspace.png)
 
 *The Workspace after a Separation. The rail-and-detail shell keeps the Track list, the transport,
 and the Outputs card in one window; the Mixer card sits between the transport and the Pitch & Speed
-card, which sits at 100%.*
+card, which sits at 100%. The Waveform strip fills the width under the play control.*
 
 ![The Pitch & Speed card set to plus three semitones and 90% Speed, with the +3 · 90% version selected and the rendered Vocals and Instrumental listed.](docs/screenshots/pitch.png)
 
@@ -365,7 +365,7 @@ playback position across a version change. Do not keep the Mixer on across A/B.
 
 ### Mixer
 
-![The Mixer on the +3 · 90% Render: the Mixer toggle is active, now-playing reads Mixer · +3 · 90%, Vocals is soloed in amber at +3.0 dB, and the other Stems sit at their own gains.](docs/screenshots/mixer.png)
+![The Mixer on the +3 · 90% Render: the Mixer toggle is active, now-playing reads Mixer · +3 · 90%, Vocals is soloed in amber at +3.0 dB, the Waveform strip is dimmed for the Mixer source, and the other Stems sit at their own gains.](docs/screenshots/mixer.png)
 
 *The Mixer on the +3 · 90% Render. One card carries the per-Stem gain, Mute, and Solo; the same
 transport plays the temporary lossless preview.*
