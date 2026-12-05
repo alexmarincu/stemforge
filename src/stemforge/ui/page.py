@@ -630,9 +630,10 @@ SHELL_CSS: Final = (
 .sf-section-field { display: flex; align-items: center; gap: 5px; min-width: 0; }
 .sf-section-label { font-size: 10.5px; color: var(--dim); }
 .sf-section-input { width: 74px; height: var(--control-h); padding: 2px 6px;
-  border: 1px solid var(--line); border-radius: 6px; background: var(--well);
+  border: 1px solid var(--line2); border-radius: 6px; background: var(--well);
   color: var(--text); font-family: var(--mono); font-size: 11px; }
 .sf-section-input::placeholder { color: var(--dim); }
+.sf-section-input:hover { border-color: var(--line-hover); }
 .sf-section-input:focus { outline: 2px solid var(--accent); outline-offset: 1px;
   border-color: var(--accent-line); }
 .sf-section-length { display: flex; align-items: baseline; gap: 5px; }
@@ -1002,6 +1003,7 @@ class WorkspacePage:
         self._section_row = SectionRow()
         self._section_strip: ui.element | None = None
         self._section_handles: dict[SectionEdge, ui.element] = {}
+        self._section_export_keys: dict[str, tuple[str, str]] = {}
         self._pitch = PitchCard(
             self.service,
             on_select=self._select_version,
@@ -1695,13 +1697,17 @@ class WorkspacePage:
     def _section_duration_samples(self, duration_s: float) -> int:
         return max(1, round(duration_s * SECTION_SAMPLE_RATE))
 
-    def _visible_section(
+    def _fitted_section(
         self,
         track: Track,
         version_key: str,
         duration_s: float,
     ) -> SectionView | None:
-        """The stored Section, clamped to this version, or ``None`` when it cannot fit."""
+        """Fit the stored Section to this version, clearing one that cannot keep the minimum.
+
+        The read is the only place the stored pair is normalised, so the row and
+        handles always see boundaries the version can actually play and export.
+        """
         view = self.service.section(track.track_id, version_key)
         if view is None:
             return None
@@ -1717,13 +1723,13 @@ class WorkspacePage:
             return self.service.set_section(track.track_id, version_key, clamped)
         return view
 
-    def _section_domain(
+    def _fitted_section_value(
         self,
         track: Track,
         version_key: str,
         duration_s: float,
     ) -> Section | None:
-        view = self._visible_section(track, version_key, duration_s)
+        view = self._fitted_section(track, version_key, duration_s)
         if view is None:
             return None
         return Section(view.start_sample, view.end_sample)
@@ -1774,10 +1780,12 @@ class WorkspacePage:
             )
             handle.style(f"left: {sample / duration_samples * 100:.6f}%")
             handle.props(
-                f"aria-valuemin={round(minimum / SECTION_SAMPLE_RATE * 1000)} "
-                f"aria-valuemax={round(maximum / SECTION_SAMPLE_RATE * 1000)} "
-                f"aria-valuenow={round(sample / SECTION_SAMPLE_RATE * 1000)} "
-                f'aria-valuetext="{text}"'
+                self._section_slider_aria(
+                    minimum=minimum,
+                    maximum=maximum,
+                    sample=sample,
+                    text=text,
+                )
             )
             if ghost:
                 handle.classes(add="is-ghost")
@@ -1806,6 +1814,16 @@ class WorkspacePage:
             False,
         )
 
+    @staticmethod
+    def _section_slider_aria(*, minimum: int, maximum: int, sample: int, text: str) -> str:
+        """The four slider attributes both Section handles and their refresh share."""
+        return (
+            f"aria-valuemin={round(minimum / SECTION_SAMPLE_RATE * 1000)} "
+            f"aria-valuemax={round(maximum / SECTION_SAMPLE_RATE * 1000)} "
+            f"aria-valuenow={round(sample / SECTION_SAMPLE_RATE * 1000)} "
+            f'aria-valuetext="{text}"'
+        )
+
     def _commit_section_text(
         self,
         track: Track,
@@ -1816,12 +1834,12 @@ class WorkspacePage:
     ) -> None:
         """Commit one typed boundary; unreadable text restores the last valid Section."""
         duration_samples = self._section_duration_samples(duration_s)
-        current = self._section_domain(track, version_key, duration_s)
+        current = self._fitted_section_value(track, version_key, duration_s)
         placed = section_from_text(current, edge, text, duration_samples)
         if placed is None:
             # Empty or unreadable text is not a request to delete; Clear owns that.
             self._show_section(
-                self._visible_section(track, version_key, duration_s),
+                self._fitted_section(track, version_key, duration_s),
                 duration_s,
             )
             return
@@ -1839,13 +1857,13 @@ class WorkspacePage:
     ) -> None:
         """Move one boundary from its typed draft or committed value."""
         duration_samples = self._section_duration_samples(duration_s)
-        current = self._section_domain(track, version_key, duration_s)
+        current = self._fitted_section_value(track, version_key, duration_s)
         base = current
         if text.strip():
             typed = section_from_text(current, edge, text, duration_samples)
             if typed is None:
                 self._show_section(
-                    self._visible_section(track, version_key, duration_s),
+                    self._fitted_section(track, version_key, duration_s),
                     duration_s,
                 )
                 return
@@ -1874,7 +1892,7 @@ class WorkspacePage:
         if sample is None:
             return
         duration_samples = self._section_duration_samples(duration_s)
-        current = self._section_domain(track, version_key, duration_s)
+        current = self._fitted_section_value(track, version_key, duration_s)
         placed = place_section_point(
             current,
             edge,
@@ -1914,11 +1932,21 @@ class WorkspacePage:
         """Resolve the selected dry output when the action is clicked, not when built."""
         view = self._effective_view(track, version_key)
         mixer_on = track.track_id in self._mixer_on
-        return self._section_export_key(track, view.active.outputs, mixer_on)
+        return self._section_export_key(track, view.active.key, view.active.outputs, mixer_on)
+
+    def _remember_section_export(self, track_id: str, row: OutputRowView) -> None:
+        """Keep the row the user played, even after its preview stops resolving."""
+        if row.export_key is None:
+            return
+        self._section_export_keys[track_id] = (
+            self._active_key.get(track_id, "original"),
+            row.export_key,
+        )
 
     def _section_export_key(
         self,
         track: Track,
+        version_key: str,
         rows: Sequence[OutputRowView],
         mixer_on: bool,
     ) -> str | None:
@@ -1926,9 +1954,17 @@ class WorkspacePage:
 
         The Mixer plays a temporary sum with no export target, so its source
         only names which dry row the user selected. A row whose preview is gone
-        still keeps its committed export target; when no playing row resolves,
-        the version's first exportable row is the fallback.
+        still keeps its committed export target, so the key remembered when the
+        row was played outranks the version's first exportable row. A remembered
+        key from another version is stale and falls through.
         """
+        remembered = self._section_export_keys.get(track.track_id)
+        if remembered is not None:
+            remembered_version, export_key = remembered
+            if remembered_version == version_key and any(
+                row.export_key == export_key for row in rows
+            ):
+                return export_key
         source = self._loaded_source
         if self._loaded_track_id == track.track_id and source is not None and source.is_row:
             match = next(
@@ -1958,7 +1994,7 @@ class WorkspacePage:
     ) -> None:
         if self._busy() or export_key is None or self._section_row.editing is not None:
             return
-        section = self._section_domain(track, version_key, duration_s)
+        section = self._fitted_section_value(track, version_key, duration_s)
         if section is None:
             return
         self._export_sheet.open_section(
@@ -1994,8 +2030,13 @@ class WorkspacePage:
         waveform_key = self._waveform_key(track, current, mixer_on)
         waveform = self.service.waveform(track, waveform_key) if waveform_key else None
         duration_samples = self._section_duration_samples(duration)
-        section = self._visible_section(track, view.active.key, duration)
-        section_export_key = self._section_export_key(track, rows, mixer_on)
+        section = self._fitted_section(track, view.active.key, duration)
+        section_export_key = self._section_export_key(
+            track,
+            view.active.key,
+            rows,
+            mixer_on,
+        )
         section_in = section.start_sample if section is not None else 0
         section_out = section.end_sample if section is not None else duration_samples
         section_in_ratio = section_in / duration_samples
@@ -2288,14 +2329,17 @@ class WorkspacePage:
             if edge is SectionEdge.IN
             else "page.section_out_handle_aria_label"
         )
+        aria = self._section_slider_aria(
+            minimum=minimum,
+            maximum=maximum,
+            sample=sample,
+            text=text,
+        )
         handle = (
             ui.element("button")
             .props(
                 f'type=button role=slider aria-orientation=horizontal aria-label="{label}" '
-                f"aria-valuemin={round(minimum / SECTION_SAMPLE_RATE * 1000)} "
-                f"aria-valuemax={round(maximum / SECTION_SAMPLE_RATE * 1000)} "
-                f"aria-valuenow={round(sample / SECTION_SAMPLE_RATE * 1000)} "
-                f'aria-valuetext="{text}" data-edge={edge.value}'
+                f"{aria} data-edge={edge.value}"
             )
             .classes(classes + f" is-{edge.value}")
             .style(f"left: {ratio * 100:.6f}%")
@@ -2765,6 +2809,16 @@ class WorkspacePage:
         source = self._loaded_source
         if source is not None and source.is_row and source.track_id == track.track_id:
             self._mixer_dry_sources[track.track_id] = source
+            dry_row = next(
+                (
+                    row
+                    for row in view.active.outputs
+                    if row.preview is not None and row.preview.key == source.key
+                ),
+                None,
+            )
+            if dry_row is not None:
+                self._remember_section_export(track.track_id, dry_row)
             self._mixer_swaps[track.track_id] = MixerSwap(self._position_s, self._is_playing)
         else:
             # Enabling the source is a request to play it from the top.
@@ -2951,6 +3005,7 @@ class WorkspacePage:
         preview = row.preview
         if preview is None:
             return
+        self._remember_section_export(track.track_id, row)
         # A row play is a dry source: leaving the Mixer on would let the next
         # poll reclaim the player, so turn it off while keeping the gains.
         if track.track_id in self._mixer_on:
@@ -4077,6 +4132,7 @@ class WorkspacePage:
     def _remove_track(self, track: Track, dialog: ui.dialog) -> None:
         dialog.close()
         self._reset_mixer_for(track.track_id)
+        self._section_export_keys.pop(track.track_id, None)
         self.service.clear_section(track.track_id)
         if self._loaded_track_id == track.track_id:
             self._pause()

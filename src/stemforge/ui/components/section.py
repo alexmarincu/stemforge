@@ -6,8 +6,9 @@ starts work on its own. No Section means empty fields, an em-dash length, ghost
 handles on the Waveform, and a disabled Clear and Export Section.
 
 Export Section is enabled only when a Section is committed, the version has a
-selected dry output, no Job is running, and neither field is mid-edit. Loop is
-added by its own ticket against the same ``data-section-ready`` signal.
+selected dry output, no Job is running, and neither field is mid-edit. A field
+mid-edit sets ``data-section-ready=false`` so work started from the row cannot
+read an uncommitted boundary.
 """
 
 from __future__ import annotations

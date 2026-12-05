@@ -32,7 +32,7 @@ from stemforge.domain.models import (
     SourceMetadata,
     Track,
 )
-from stemforge.domain.section import Section
+from stemforge.domain.section import Section, section_length_samples
 from stemforge.domain.workspace import Workspace
 from stemforge.engines.media import CanonicalMetadata, ExportFormat, MediaInfo, MediaTool
 from stemforge.errors import StemForgeError
@@ -918,11 +918,10 @@ class _SectionMedia:
         metadata = kwargs.get("metadata")
         if isinstance(metadata, CanonicalMetadata):
             self.output_tags = dict(metadata.tags())
-        start = kwargs.get("start_sample")
-        end = kwargs.get("end_sample")
+        section = kwargs.get("section")
         duration = self.duration_s
-        if isinstance(start, int) and isinstance(end, int):
-            duration = (end - start) / 44_100
+        if isinstance(section, Section):
+            duration = section_length_samples(section) / 44_100
         self.output_duration_s = duration
         dst.write_bytes(b"encoded section")
 
@@ -978,8 +977,7 @@ def test_a_section_export_is_named_measured_and_logged_from_the_section(tmp_path
         "duration_s": pytest.approx(1.0),
     }
     call = media.calls[0]
-    assert call["start_sample"] == 22_050
-    assert call["end_sample"] == 66_150
+    assert call["section"] == section
     assert call["gain_db"] == 0.0
 
 
@@ -1042,7 +1040,7 @@ def test_a_section_end_one_sample_past_the_reported_duration_is_clamped(
 
     result = _export_section(store, media, destination, section=Section(0, 88_201))
 
-    assert media.calls[0]["end_sample"] == 88_200
+    assert media.calls[0]["section"] == Section(0, 88_200)
     assert result.manifest["section"]["end_sample"] == 88_200
     assert result.path.name == f"{TITLE} [0m00.000s-0m02.000s].wav"
 
@@ -1057,8 +1055,8 @@ def test_a_full_export_identity_and_name_ignore_the_section_code(tmp_path: Path)
     result = _export_section(store, media, destination, section=None)
 
     assert result.path.name == f"{TITLE}.wav"
-    assert result.manifest["section"] is None
-    assert "start_sample" not in media.calls[0]
+    assert "section" not in result.manifest
+    assert media.calls[0]["section"] is None
 
 
 def test_a_tag_verification_failure_is_coded_and_leaves_no_file(tmp_path: Path) -> None:

@@ -61,7 +61,12 @@ from stemforge.domain.roles import (
     INSTRUMENTAL_ROLE,
     STEM_ROLES,
 )
-from stemforge.domain.section import SECTION_SAMPLE_RATE, Section
+from stemforge.domain.section import (
+    SECTION_MIN_SAMPLES,
+    SECTION_SAMPLE_RATE,
+    Section,
+    section_length_samples,
+)
 from stemforge.engines.media import (
     EXPORT_TAG_FIELDS,
     WAV_TAG_FIELDS,
@@ -338,9 +343,7 @@ def run_export_job(
         )
     section = validated_section(section, duration_s=duration_s, path=resolved.path)
     encode_duration_s = (
-        duration_s
-        if section is None
-        else (section.end_sample - section.start_sample) / SECTION_SAMPLE_RATE
+        duration_s if section is None else section_length_samples(section) / SECTION_SAMPLE_RATE
     )
 
     base_name = (
@@ -376,14 +379,6 @@ def run_export_job(
             ),
         )
         try:
-            section_span = (
-                {}
-                if section is None
-                else {
-                    "start_sample": section.start_sample,
-                    "end_sample": section.end_sample,
-                }
-            )
             media.encode_export(
                 resolved.path,
                 encoded,
@@ -393,7 +388,7 @@ def run_export_job(
                 cover=_cover_for(source, export_format),
                 cancel=cancel,
                 log=log,
-                **section_span,
+                section=section,
             )
         except StemForgeError as exc:
             # Both Export encoder failures are retryable even though the shared
@@ -495,11 +490,14 @@ def validated_section(
             raise _section_error(section, duration_s=duration_s, path=path)
     if end <= start or end > total_samples:
         raise _section_error(section, duration_s=duration_s, path=path)
-    return (
+    fitted = (
         section
         if (start, end) == (section.start_sample, section.end_sample)
         else Section(start, end)
     )
+    if section_length_samples(fitted) < SECTION_MIN_SAMPLES:
+        raise _section_error(section, duration_s=duration_s, path=path)
+    return fitted
 
 
 def _section_error(section: Section, *, duration_s: float, path: Path) -> StemForgeError:
@@ -840,7 +838,7 @@ def _manifest(
     cover: Path | None,
     section: Section | None,
 ) -> dict[str, object]:
-    return {
+    manifest: dict[str, object] = {
         "kind": "export",
         "source_id": source_id,
         "target": target.key,
@@ -858,15 +856,6 @@ def _manifest(
         "duration_s": info.duration_s,
         "gain_db": target.gain_db,
         "normalization": "none",
-        "section": (
-            None
-            if section is None
-            else {
-                "start_sample": section.start_sample,
-                "end_sample": section.end_sample,
-                "duration_s": (section.end_sample - section.start_sample) / SECTION_SAMPLE_RATE,
-            }
-        ),
         "tags": dict(metadata.tags()),
         "cover": cover.name if cover is not None else None,
         "file": destination.name,
@@ -874,6 +863,13 @@ def _manifest(
         "sha256": sha256,
         "validation": {"ok": True},
     }
+    if section is not None:
+        manifest["section"] = {
+            "start_sample": section.start_sample,
+            "end_sample": section.end_sample,
+            "duration_s": section_length_samples(section) / SECTION_SAMPLE_RATE,
+        }
+    return manifest
 
 
 def _metadata_record(manifest: Mapping[str, object]) -> CanonicalMetadata:

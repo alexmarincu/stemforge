@@ -367,13 +367,15 @@ Section and to the duration for an in-first Section. The strip shades between th
 `accent-soft` and `accent-line`; a set handle is `accent`. Handles are `role=slider` with
 `aria-valuemin`, `aria-valuemax`, `aria-valuenow`, and an `aria-valuetext` in `m:ss.mmm`; fields
 carry the Section In/Out labels. A drag snaps to 10 ms, a typed value accepts 1 ms, arrows move
-10 ms, Shift-arrow moves 100 ms, and the minimum length is 100 ms. While a field is mid-edit the
-row carries `is-editing` and `data-section-ready=false`, so Loop or Section export cannot
-launch against an uncommitted boundary; Clear stays enabled. Export Section is a compact
-`sf-control` after Clear. It is enabled only with a committed Section, a selected dry output,
-and no running Job; it opens the Export sheet in Section mode and never starts a Job by
-itself. Switching an Output version, Track, or A/B clears the Section, while switching the
-playing output within the version keeps it.
+10 ms, Shift-arrow moves 100 ms, and the minimum length is 100 ms. An In or Out field is
+default, hover (`line-hover` border), and focused (`accent-line` border with an accent
+outline). While a field is mid-edit the row carries `is-editing` and
+`data-section-ready=false`, so work started from the row cannot read an uncommitted
+boundary; Clear stays enabled. Export Section is a compact `sf-control` after Clear. It is
+enabled only with a committed Section, a selected dry output, and no running Job; it opens
+the Export sheet in Section mode and never starts a Job by itself. Switching an Output
+version, Track, or A/B clears the Section, while switching the playing output within the
+version keeps it.
 
 **Classes.** `sf-transport`, `sf-play-lg`, `sf-transport-main`, `sf-transport-line`, `sf-now-title`,
 `sf-transport-time`, `sf-waveform`, `sf-waveform-canvas`, `sf-waveform-played`,

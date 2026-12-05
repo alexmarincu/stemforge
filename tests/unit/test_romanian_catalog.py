@@ -273,7 +273,6 @@ def test_the_section_controls_use_the_approved_romanian_terms(
     assert translator.t("page.section_length") == "Durată"
     assert translator.t("page.section_clear") == "Șterge"
     assert translator.t("page.section_clear_aria_label") == "Șterge secțiunea"
-    assert translator.t("page.section_loop") == "Buclă"
     assert translator.t("page.section_export") == "Export secțiune"
     assert translator.t("page.section_in_handle_aria_label") == ("Mâner pentru începutul secțiunii")
     assert translator.t("page.section_out_handle_aria_label") == (

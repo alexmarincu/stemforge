@@ -25,7 +25,7 @@ from stemforge.domain.models import (
     Track,
     duration_or,
 )
-from stemforge.domain.section import SECTION_SAMPLE_RATE, Section
+from stemforge.domain.section import SECTION_SAMPLE_RATE, Section, section_length_samples
 from stemforge.engines.media import ExportFormat, MediaTool
 from stemforge.errors import StemForgeError
 from stemforge.jobs.job import Job, JobContext, JobRun
@@ -68,9 +68,7 @@ class _BatchOutcomeRecord:
         self._format = export_format
         self._destination = destination_dir
         planned_duration = (
-            None
-            if section is None
-            else (section.end_sample - section.start_sample) / SECTION_SAMPLE_RATE
+            None if section is None else section_length_samples(section) / SECTION_SAMPLE_RATE
         )
         self._items = [
             ExportBatchItem(

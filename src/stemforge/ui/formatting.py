@@ -35,8 +35,6 @@ from stemforge.domain.display import (
     role_label_key,
 )
 from stemforge.domain.models import NEUTRAL_SPEED_PERCENT, OriginKind
-from stemforge.domain.section import SECTION_SAMPLE_RATE
-from stemforge.domain.section import format_section_time as section_format_section_time
 
 if TYPE_CHECKING:
     from stemforge.application import JobView, SeparationModelView
@@ -368,7 +366,13 @@ def format_section_time(seconds: float | None) -> str:
     """Format a Section boundary to the millisecond; an unknown value is an em dash."""
     if seconds is None or not math.isfinite(seconds) or seconds < 0:
         return "—"
-    return section_format_section_time(round(seconds * SECTION_SAMPLE_RATE))
+    total_ms = round(seconds * 1_000)
+    whole_seconds, milliseconds = divmod(total_ms, 1_000)
+    hours, remainder = divmod(whole_seconds, 3_600)
+    minutes, secs = divmod(remainder, 60)
+    if hours:
+        return f"{hours}:{minutes:02d}:{secs:02d}.{milliseconds:03d}"
+    return f"{minutes}:{secs:02d}.{milliseconds:03d}"
 
 
 def format_semitones(semitones: int) -> str:

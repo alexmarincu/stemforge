@@ -20,7 +20,7 @@ from stemforge.domain.display import LabelRef
 from stemforge.domain.models import NEUTRAL_SPEED_PERCENT, RenderScope, Track
 from stemforge.domain.models import ExportBatchItemState as ExportBatchItemState
 from stemforge.domain.progress import CodedText
-from stemforge.domain.section import SECTION_SAMPLE_RATE
+from stemforge.domain.section import SECTION_SAMPLE_RATE, Section, section_length_samples
 from stemforge.engines.media import ExportFormat
 
 
@@ -276,7 +276,8 @@ class SectionView:
     @property
     def length_s(self) -> float:
         """The Section's duration in seconds."""
-        return (self.end_sample - self.start_sample) / SECTION_SAMPLE_RATE
+        section = Section(self.start_sample, self.end_sample)
+        return section_length_samples(section) / SECTION_SAMPLE_RATE
 
 
 @dataclass(frozen=True, slots=True)

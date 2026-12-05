@@ -33,6 +33,7 @@ from stemforge.application import (
 )
 from stemforge.artifacts import ArtifactStore
 from stemforge.domain.display import EXPORT_SHIFTED_LABEL_KEY, ORIGINAL_LABEL_KEY, LabelRef
+from stemforge.domain.section import Section
 from stemforge.engines.media import ExportFormat
 from stemforge.errors import StemForgeError
 from stemforge.integration.dialogs import (
@@ -748,12 +749,38 @@ async def test_a_single_section_export_writes_the_dry_output_gain_and_span(
         assert separation is not None
         vocals = separation.path_for("vocals")
         assert vocals is not None
-        source, fmt, gain_db, start_sample, end_sample = harness.media.export_calls[-1]
+        source, fmt, gain_db, section = harness.media.export_calls[-1]
         assert source == vocals
         assert fmt is ExportFormat.WAV24
         assert gain_db == pytest.approx(-5.0)
-        assert (start_sample, end_sample) == (441_000, 882_000)
+        assert section == Section(441_000, 882_000)
         assert harness.media.mix_calls == 0
+
+
+async def test_export_section_keeps_the_selected_row_when_its_preview_is_unavailable(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        source_id = harness.service.snapshot().tracks[0].source_id
+        harness.add_separation(source_id, previews=True)
+        with user:
+            workspace_page.poll()
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker="output-play-vocals")
+        user.find(marker="output-play-vocals").click()
+        await user.should_see(marker="now-playing", content="Vocals")
+        await _set_section(user)
+        user.find(marker="player").trigger("error")
+        await asyncio.sleep(0)
+
+        user.find(marker="section-export").click()
+        await user.should_see(marker="export-sheet")
+
+        assert _only(user, "export-source-label").text == "Vocals"
+        assert _only(user, "export-default-name").text == (
+            "Song - Vocals [0m10.000s-0m20.000s].wav"
+        )
 
 
 async def test_all_outputs_in_this_version_exports_one_suffixed_batch(
@@ -845,9 +872,9 @@ async def test_a_failed_section_export_keeps_the_section_and_retries_its_span(
 
         export_jobs = [job for job in harness.runner.jobs() if job.kind.value == "export"]
         assert sorted(job.state.value for job in export_jobs) == ["failed", "succeeded"]
-        assert [call[3:] for call in harness.media.export_calls] == [
-            (441_000, 882_000),
-            (441_000, 882_000),
+        assert [call[3] for call in harness.media.export_calls] == [
+            Section(441_000, 882_000),
+            Section(441_000, 882_000),
         ]
         assert (destination / "Section.wav").is_file()
         assert _section_state(user) == ("0:10.000", "0:20.000", "0:10.000")
@@ -912,7 +939,7 @@ async def test_changing_the_section_after_submit_does_not_move_the_queued_job(
         await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         assert (destination / "Section.wav").is_file()
-        assert harness.media.export_calls[-1][3:] == (441_000, 882_000)
+        assert harness.media.export_calls[-1][3] == Section(441_000, 882_000)
         assert _section_state(user) == ("0:19.900", "0:40.000", "0:20.100")
 
         user.find(marker="section-clear").click()

@@ -16,6 +16,7 @@ from enum import StrEnum
 from typing import Final
 
 __all__ = [
+    "CANONICAL_SAMPLE_RATE",
     "SECTION_ARROW_SAMPLES",
     "SECTION_DRAG_SAMPLES",
     "SECTION_MIN_SAMPLES",
@@ -24,7 +25,6 @@ __all__ = [
     "Section",
     "SectionEdge",
     "clamp_section",
-    "format_section_time",
     "nudge_section_point",
     "parse_section_time",
     "place_section_point",
@@ -32,7 +32,8 @@ __all__ = [
     "section_length_samples",
 ]
 
-SECTION_SAMPLE_RATE: Final = 44_100
+CANONICAL_SAMPLE_RATE: Final = 44_100
+SECTION_SAMPLE_RATE: Final = CANONICAL_SAMPLE_RATE
 SECTION_MIN_SAMPLES: Final = SECTION_SAMPLE_RATE * 100 // 1_000
 SECTION_DRAG_SAMPLES: Final = SECTION_SAMPLE_RATE * 10 // 1_000
 SECTION_ARROW_SAMPLES: Final = SECTION_DRAG_SAMPLES
@@ -53,9 +54,9 @@ class SectionEdge(StrEnum):
 class Section:
     """One Section's integer boundaries; the end is exclusive.
 
-    The pair must be ordered and inside the version's timeline. The minimum
-    length is enforced by placement and clamping, so a Section read from the
-    session state can never be too short without also being rejected.
+    The pair must be ordered and non-negative. Placement, clamping, the session
+    service, and the Export boundary enforce the minimum length, so a raw value
+    may be short but cannot be stored or exported.
     """
 
     start_sample: int
@@ -150,17 +151,6 @@ def clamp_section(section: Section, duration_samples: int) -> Section | None:
 def section_length_samples(section: Section) -> int:
     """The Section's length in canonical samples."""
     return section.end_sample - section.start_sample
-
-
-def format_section_time(sample: int) -> str:
-    """Format one boundary as ``m:ss.mmm`` (or ``h:mm:ss.mmm``)."""
-    total_ms = round(sample * 1_000 / SECTION_SAMPLE_RATE)
-    seconds, milliseconds = divmod(total_ms, 1_000)
-    hours, remainder = divmod(seconds, 3_600)
-    minutes, secs = divmod(remainder, 60)
-    if hours:
-        return f"{hours}:{minutes:02d}:{secs:02d}.{milliseconds:03d}"
-    return f"{minutes}:{secs:02d}.{milliseconds:03d}"
 
 
 def parse_section_time(text: str) -> int | None:

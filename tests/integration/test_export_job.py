@@ -33,7 +33,7 @@ from stemforge.domain.models import (
     SourceMetadata,
     Track,
 )
-from stemforge.domain.section import Section
+from stemforge.domain.section import SECTION_MIN_SAMPLES, Section
 from stemforge.domain.workspace import Workspace
 from stemforge.engines.media import ExportFormat, FfmpegTool
 from stemforge.errors import StemForgeError
@@ -563,7 +563,7 @@ def test_a_full_export_keeps_its_identity_when_a_section_code_path_exists(
     result = _export(store, media, "master", ExportFormat.WAV24, destination)
 
     assert result.path.name == f"{TITLE}.wav"
-    assert result.manifest["section"] is None
+    assert "section" not in result.manifest
 
 
 def test_a_section_past_the_target_is_rejected_before_writing(
@@ -585,6 +585,33 @@ def test_a_section_past_the_target_is_rejected_before_writing(
             ExportFormat.WAV24,
             destination,
             section=Section(0, 88_202),
+        )
+
+    assert raised.value.code == errors.MEDIA_VALIDATION_FAILED
+    assert raised.value.detail == "section"
+    assert list(destination.iterdir()) == []
+    assert not (store.staging_dir / "job-export").exists()
+
+
+def test_a_section_shorter_than_the_minimum_is_rejected_before_writing(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    store = _store(tmp_path)
+    canonical = _make_tone(ffmpeg_path, tmp_path / "tone.wav")
+    _commit_source(store, canonical)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+
+    with pytest.raises(StemForgeError) as raised:
+        _export(
+            store,
+            media,
+            "master",
+            ExportFormat.WAV24,
+            destination,
+            section=Section(0, SECTION_MIN_SAMPLES - 1),
         )
 
     assert raised.value.code == errors.MEDIA_VALIDATION_FAILED

@@ -125,29 +125,19 @@ def suggest_base_name(
     return f"{base}{suffix}"
 
 
-def section_suffix(
-    start_sample: int,
-    end_sample: int,
-    *,
-    sample_rate: int = SECTION_SAMPLE_RATE,
-) -> str:
+def section_suffix(start_sample: int, end_sample: int) -> str:
     """Name a Section as ``[0m45.250s-1m10.000s]`` for a filename.
 
-    The boundaries are integer milliseconds; ``m``/``s`` keep the name legal on
-    Windows, where ``:`` is not. The sample rate is a parameter so a caller can
-    name a Section on a timeline that is not the canonical one.
+    The boundaries are integer milliseconds on the canonical timeline; ``m``/``s``
+    keep the name legal on Windows, where ``:`` is not.
     """
-    if sample_rate <= 0:
-        raise ValueError("the section sample rate must be positive")
     if start_sample < 0 or end_sample <= start_sample:
         raise ValueError("a section must have a non-negative start before its end")
-    return (
-        f"[{_section_clock(start_sample, sample_rate)}-{_section_clock(end_sample, sample_rate)}]"
-    )
+    return f"[{_section_clock(start_sample)}-{_section_clock(end_sample)}]"
 
 
-def _section_clock(sample: int, sample_rate: int) -> str:
-    total_ms = round(sample * 1_000 / sample_rate)
+def _section_clock(sample: int) -> str:
+    total_ms = round(sample * 1_000 / SECTION_SAMPLE_RATE)
     seconds, milliseconds = divmod(total_ms, 1_000)
     minutes, secs = divmod(seconds, 60)
     return f"{minutes}m{secs:02d}.{milliseconds:03d}s"

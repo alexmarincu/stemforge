@@ -50,7 +50,8 @@ from stemforge.domain.models import (
 from stemforge.domain.models import (
     RenderScope,
 )
-from stemforge.engines.media import CANONICAL_CHANNELS, CANONICAL_SAMPLE_RATE, FfmpegTool
+from stemforge.domain.section import CANONICAL_SAMPLE_RATE
+from stemforge.engines.media import CANONICAL_CHANNELS, FfmpegTool
 from stemforge.errors import JobCancelled, StemForgeError
 from stemforge.platform import binaries, process
 

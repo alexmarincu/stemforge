@@ -157,7 +157,7 @@ The 24-second no-loop file, and the first cycle of every loop run, supplied the
 control. The analysis also reports `currentTime` wraps, the
 `seeking`/`waiting`/`seeked` sequence, and whether `ended` fires. A second
 recorder, `pw-record` on the same monitor source, reproduced one full run as a check
-against a `parec`-specific artifact.
+against a `parec`-specific artefact.
 
 ## Results
 
@@ -195,7 +195,7 @@ One `dry-100.flac` run was captured independently by `parec` and by `pw-record` 
 | `parec` | 19.39 ms | 20.29 ms |
 | `pw-record` | 19.41 ms | 20.27 ms |
 
-The agreement rules out a `parec`-only capture artifact for that run.
+The agreement rules out a `parec`-only capture artefact for that run.
 
 ### WebKitGTK analog sink monitor
 
@@ -241,6 +241,17 @@ Loop only on Windows, the WebView2 gate below must pass first and the one-behavi
 decision needs an explicit re-scope. If a future WebKitGTK version changes the native
 loop path, re-run this record rather than assuming the gap is fixed.
 
+## Acceptance
+
+| Criterion | Status |
+| --- | --- |
+| A harness plays a Section-length lossless file through the app's one audio element and repeats it with the native loop attribute. | Met. |
+| WebKitGTK measurements cover a representative Section at 100% Speed and at least one rendered Speed, with the seam and gap recorded. | Met. |
+| A WebView2 measurement is recorded on a real host, or an exact Windows procedure and a release-blocking gate are recorded when no host is available. | Met by the procedure and gate below; no Windows host was available. |
+| The measurement is repeated with the Mixer's Section preview source. | **Partial — met with limitation.** The Mixer source was exercised through the real `FfmpegTool.mix_stems` renderer on already Section-length files, but not through a range-cut Section preview: no Section preview exists in this tree. |
+| The verification note records the method, hardware, file format, results, and the ship-or-defer recommendation. | Met. |
+| No client-side boundary watcher, Web Audio graph, or second audio element is added. | Met. |
+
 ## WebView2 release-blocking procedure
 
 No Windows host was available here, so this is the exact procedure and gate for a
@@ -283,7 +294,7 @@ that claims Loop must not ship until it passes.
    Host **Windows WASAPI**, Recording device the active speakers/headphones
    **loopback**, 2 channels at the device rate, 32-bit float. Export WAV;
    `ffmpeg -f dshow -i audio="<loopback device>"` is an alternative where that device
-   exists. Record the capture rate and convert to raw float32 for the same analyzer.
+   exists. Record the capture rate and convert to raw float32 for the same analyser.
 6. **Pass/fail.** Run the dry 100% file, the rendered 110% file, the Mixer source, and
    the WAV fallback. The gate fails if any boundary has an exact-zero run longer than
    1 ms (44 samples at 44.1 kHz), any repeated or dropped samples, or an audible
@@ -305,7 +316,7 @@ that claims Loop must not ship until it passes.
   the renderer and format the Mixer already uses, not a start/end cut.
 - The gap is not a single number: it varied from 16.64 ms to 80.00 ms across seams and
   runs. That variation is part of the result. The cause was not isolated; the control
-  and the two-recorder check show it is the sink's PCM, not the analyzer.
+  and the two-recorder check show it is the sink's PCM, not the analyser.
 - The WAV/FLAC comparison was not consistent across content. It is recorded as measured,
   not as a codec conclusion.
 - The app's own `timeupdate` and NiceGUI timers were running during the probe. They do
