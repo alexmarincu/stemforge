@@ -20,6 +20,7 @@ from stemforge.domain.display import LabelRef
 from stemforge.domain.models import NEUTRAL_SPEED_PERCENT, RenderScope, Track
 from stemforge.domain.models import ExportBatchItemState as ExportBatchItemState
 from stemforge.domain.progress import CodedText
+from stemforge.domain.section import SECTION_SAMPLE_RATE
 from stemforge.engines.media import ExportFormat
 
 
@@ -249,6 +250,33 @@ class MixerState:
         if soloed:
             return soloed
         return tuple(role for role in ordered if not self.channel(role).muted)
+
+
+@dataclass(frozen=True, slots=True)
+class SectionView:
+    """One Section's boundaries for the transport.
+
+    Samples are the canonical state; seconds exist so the page can place handles
+    and map the playback clock without reaching into the sample rate itself.
+    """
+
+    start_sample: int
+    end_sample: int
+
+    @property
+    def start_s(self) -> float:
+        """The in point as seconds on the canonical timeline."""
+        return self.start_sample / SECTION_SAMPLE_RATE
+
+    @property
+    def end_s(self) -> float:
+        """The out point as seconds on the canonical timeline."""
+        return self.end_sample / SECTION_SAMPLE_RATE
+
+    @property
+    def length_s(self) -> float:
+        """The Section's duration in seconds."""
+        return (self.end_sample - self.start_sample) / SECTION_SAMPLE_RATE
 
 
 @dataclass(frozen=True, slots=True)

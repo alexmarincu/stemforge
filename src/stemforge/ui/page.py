@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import math
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -41,6 +42,7 @@ from stemforge.application import (
     PitchSet,
     PreflightView,
     PreviewTarget,
+    SectionView,
     TrackOutputView,
     WaveformView,
     WorkspaceService,
@@ -55,6 +57,19 @@ from stemforge.domain.models import (
     duration_or,
 )
 from stemforge.domain.roles import ALL_STEM_ROLES, INSTRUMENTAL_ROLE, mixer_roles
+from stemforge.domain.section import (
+    SECTION_ARROW_SAMPLES,
+    SECTION_DRAG_SAMPLES,
+    SECTION_MIN_SAMPLES,
+    SECTION_SAMPLE_RATE,
+    SECTION_SHIFT_ARROW_SAMPLES,
+    Section,
+    SectionEdge,
+    clamp_section,
+    nudge_section_point,
+    place_section_point,
+    section_from_text,
+)
 from stemforge.errors import StemForgeError
 from stemforge.integration.dialogs import (
     AudioFileDialog,
@@ -90,6 +105,7 @@ from stemforge.ui.components.export import (
 )
 from stemforge.ui.components.mixer import MixerCard
 from stemforge.ui.components.pitch import PitchCard
+from stemforge.ui.components.section import SectionRow
 from stemforge.ui.components.separation import SeparationCard
 from stemforge.ui.components.settings import SettingsDialog
 from stemforge.ui.components.youtube import YouTubeRow
@@ -149,6 +165,90 @@ SEEK_PROGRESS_JS: Final = """
     }
   }
   emit(value);
+}
+"""
+# A Section handle drags on the client and commits once on release: the transport
+# is rebuilt by the server, so a per-pointermove round trip would drop the drag.
+# The drag snaps to 10 ms and keeps the opposite edge at least 100 ms away; the
+# server clamps again, so a hostile or rounded value cannot store a bad Section.
+SECTION_DRAG_JS: Final = """
+(event) => {
+  const handle = event.currentTarget;
+  const strip = handle === null || handle === undefined
+    ? null
+    : handle.closest('.sf-waveform');
+  if (!strip) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const total = parseInt(strip.dataset.samples || '0', 10);
+  if (!Number.isFinite(total) || total <= 0) return;
+  const edge = handle.dataset.edge;
+  const step = 441;
+  const minimum = 4410;
+  const opposite = edge === 'in' ? 'out' : 'in';
+  const other = strip.querySelector(`.sf-waveform-handle.is-${opposite}`);
+  const shade = strip.querySelector('.sf-waveform-section');
+  const rect = strip.getBoundingClientRect();
+  if (rect.width <= 0) return;
+  const format = (sample) => {
+    const totalMs = Math.round((sample * 1000) / 44100);
+    const seconds = Math.floor(totalMs / 1000);
+    const milliseconds = String(totalMs % 1000).padStart(3, '0');
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+    const remainder = String(seconds % 60).padStart(2, '0');
+    return hours > 0
+      ? `${hours}:${String(minutes).padStart(2, '0')}:${remainder}.${milliseconds}`
+      : `${minutes}:${remainder}.${milliseconds}`;
+  };
+  const oppositeSample = () => {
+    if (!other) return edge === 'in' ? total : 0;
+    const percent = parseFloat(other.style.left || '0');
+    return Math.round((percent / 100) * total);
+  };
+  const clamp = (sample) => {
+    const otherSample = oppositeSample();
+    const lower = edge === 'in' ? 0 : otherSample + minimum;
+    const upper = edge === 'in' ? otherSample - minimum : total;
+    return Math.min(total, Math.max(0, Math.min(upper, Math.max(lower, sample))));
+  };
+  const place = (sample) => {
+    const percent = (sample / total) * 100;
+    const otherPercent = other ? parseFloat(other.style.left || '0') : 0;
+    handle.style.left = `${percent}%`;
+    if (shade) {
+      shade.style.left = `${edge === 'in' ? percent : otherPercent}%`;
+      shade.style.width = `${Math.max(0, Math.abs(percent - otherPercent))}%`;
+    }
+    handle.setAttribute('aria-valuenow', String(Math.round(sample / 44.1)));
+    handle.setAttribute('aria-valuetext', format(sample));
+  };
+  const sampleAt = (clientX) => {
+    const ratio = (clientX - rect.left) / rect.width;
+    const sample = Math.round((Math.min(1, Math.max(0, ratio)) * total) / step) * step;
+    return clamp(sample);
+  };
+  const move = (event) => {
+    strip.classList.add('is-dragging');
+    place(sampleAt(event.clientX));
+  };
+  const finish = (event) => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', finish);
+    window.removeEventListener('pointercancel', finish);
+    strip.classList.remove('is-dragging');
+    const sample = sampleAt(event.clientX);
+    place(sample);
+    emit(sample);
+  };
+  if (handle.focus) handle.focus();
+  if (handle.setPointerCapture && event.pointerId !== undefined) {
+    try { handle.setPointerCapture(event.pointerId); } catch (ignored) {}
+  }
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', finish);
+  window.addEventListener('pointercancel', finish);
+  move(event);
 }
 """
 
@@ -495,9 +595,27 @@ SHELL_CSS: Final = (
   transition: clip-path 260ms linear; }
 .sf-waveform-playhead { position: absolute; top: 0; bottom: 0; width: 2px;
   left: calc(var(--sf-waveform-progress, 0) * 100%); transform: translateX(-1px);
-  background: var(--accent); transition: left 260ms linear; pointer-events: none; }
+  background: var(--accent); transition: left 260ms linear; pointer-events: none;
+  z-index: 2; }
+.sf-waveform-section { position: absolute; top: 0; bottom: 0;
+  left: calc(var(--sf-section-in, 0) * 100%);
+  width: calc((var(--sf-section-out, 0) - var(--sf-section-in, 0)) * 100%);
+  background: var(--accent-soft); border-left: 1px solid var(--accent-line);
+  border-right: 1px solid var(--accent-line); pointer-events: none; }
+.sf-waveform.is-unset .sf-waveform-section { display: none; }
+.sf-waveform-handle { position: absolute; top: -2px; bottom: -2px; width: 8px;
+  margin: 0; padding: 0; border: 0; background: transparent; cursor: ew-resize;
+  transform: translateX(-50%); touch-action: none; user-select: none; z-index: 3; }
+.sf-waveform-handle::before { content: ""; position: absolute; left: 50%; top: 0;
+  bottom: 0; width: 2px; transform: translateX(-50%); background: var(--accent);
+  border-radius: 999px; }
+.sf-waveform-handle::after { content: ""; position: absolute; inset: 0 -6px; }
+.sf-waveform-handle.is-ghost::before { background: var(--dim); opacity: 0.65; }
+.sf-waveform-handle:focus-visible { outline: 2px solid var(--accent);
+  outline-offset: 2px; border-radius: 4px; }
+.sf-waveform.is-dragging { cursor: ew-resize; }
 .sf-waveform-hit { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0;
-  padding: 0; opacity: 0; cursor: pointer; }
+  padding: 0; opacity: 0; cursor: pointer; z-index: 1; }
 .sf-waveform:focus-within { outline: 2px solid var(--accent);
   outline-offset: 2px; border-radius: 4px; }
 .sf-waveform-hit:disabled { cursor: default; }
@@ -505,6 +623,22 @@ SHELL_CSS: Final = (
   stroke-width: 1.5; stroke-dasharray: 4 5; }
 .sf-waveform.is-mix .sf-waveform-canvas { opacity: 0.45; }
 .sf-transport-right { display: flex; align-items: center; gap: 8px; flex: none; }
+.sf-section-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  min-height: 32px; }
+.sf-section-title { font-size: 10.5px; font-weight: 600; letter-spacing: 0.08em;
+  text-transform: uppercase; color: var(--dim); }
+.sf-section-field { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.sf-section-label { font-size: 10.5px; color: var(--dim); }
+.sf-section-input { width: 74px; height: var(--control-h); padding: 2px 6px;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--well);
+  color: var(--text); font-family: var(--mono); font-size: 11px; }
+.sf-section-input::placeholder { color: var(--dim); }
+.sf-section-input:focus { outline: 2px solid var(--accent); outline-offset: 1px;
+  border-color: var(--accent-line); }
+.sf-section-length { display: flex; align-items: baseline; gap: 5px; }
+.sf-section-value { min-width: 56px; font-family: var(--mono); font-size: 10.5px;
+  color: var(--muted); }
+.sf-section-clear { margin-left: auto; }
 .sf-ab { display: inline-flex; align-items: center; gap: 2px; padding: 2px;
   background: var(--well); border: 1px solid var(--line); border-radius: 8px; }
 .sf-ab-label { font-size: 9.5px; letter-spacing: 0.08em; text-transform: uppercase;
@@ -863,6 +997,9 @@ class WorkspacePage:
         self._mixer_statuses: dict[str, MixerStatusSignature] = {}
         self._mixer_swaps: dict[str, MixerSwap] = {}
         self._mixer_card = MixerCard()
+        self._section_row = SectionRow()
+        self._section_strip: ui.element | None = None
+        self._section_handles: dict[SectionEdge, ui.element] = {}
         self._pitch = PitchCard(
             self.service,
             on_select=self._select_version,
@@ -1551,6 +1688,226 @@ class WorkspacePage:
             return None
         return current.preview.key
 
+    # -- Section ------------------------------------------------------------
+
+    def _section_duration_samples(self, duration_s: float) -> int:
+        return max(1, round(duration_s * SECTION_SAMPLE_RATE))
+
+    def _visible_section(
+        self,
+        track: Track,
+        version_key: str,
+        duration_s: float,
+    ) -> SectionView | None:
+        """The stored Section, clamped to this version, or ``None`` when it cannot fit."""
+        view = self.service.section(track.track_id, version_key)
+        if view is None:
+            return None
+        duration_samples = self._section_duration_samples(duration_s)
+        clamped = clamp_section(
+            Section(view.start_sample, view.end_sample),
+            duration_samples,
+        )
+        if clamped is None:
+            self.service.clear_section(track.track_id)
+            return None
+        if (clamped.start_sample, clamped.end_sample) != (view.start_sample, view.end_sample):
+            return self.service.set_section(track.track_id, version_key, clamped)
+        return view
+
+    def _section_domain(
+        self,
+        track: Track,
+        version_key: str,
+        duration_s: float,
+    ) -> Section | None:
+        view = self._visible_section(track, version_key, duration_s)
+        if view is None:
+            return None
+        return Section(view.start_sample, view.end_sample)
+
+    def _store_section(
+        self,
+        track: Track,
+        version_key: str,
+        duration_s: float,
+        section: Section | None,
+    ) -> None:
+        if section is None:
+            self.service.clear_section(track.track_id)
+            view = None
+        else:
+            view = self.service.set_section(track.track_id, version_key, section)
+        self._show_section(view, duration_s)
+
+    def _show_section(self, view: SectionView | None, duration_s: float) -> None:
+        """Reflect a Section on the existing row and handles without a transport rebuild."""
+        self._section_row.set_section(view)
+        self._refresh_section_waveform(view, duration_s)
+
+    def _refresh_section_waveform(
+        self,
+        section: SectionView | None,
+        duration_s: float,
+    ) -> None:
+        duration_samples = self._section_duration_samples(duration_s)
+        start = section.start_sample if section is not None else 0
+        end = section.end_sample if section is not None else duration_samples
+        strip = self._section_strip
+        if strip is not None:
+            strip.style(
+                f"--sf-section-in: {start / duration_samples:.6f}; "
+                f"--sf-section-out: {end / duration_samples:.6f}"
+            )
+            if section is None:
+                strip.classes(add="is-unset")
+            else:
+                strip.classes(remove="is-unset")
+        for edge, sample in ((SectionEdge.IN, start), (SectionEdge.OUT, end)):
+            handle = self._section_handles.get(edge)
+            if handle is None:
+                continue
+            minimum, maximum, text, ghost = self._section_handle_metrics(
+                edge, duration_samples, section
+            )
+            handle.style(f"left: {sample / duration_samples * 100:.6f}%")
+            handle.props(
+                f"aria-valuemin={round(minimum / SECTION_SAMPLE_RATE * 1000)} "
+                f"aria-valuemax={round(maximum / SECTION_SAMPLE_RATE * 1000)} "
+                f"aria-valuenow={round(sample / SECTION_SAMPLE_RATE * 1000)} "
+                f'aria-valuetext="{text}"'
+            )
+            if ghost:
+                handle.classes(add="is-ghost")
+            else:
+                handle.classes(remove="is-ghost")
+
+    @staticmethod
+    def _section_handle_metrics(
+        edge: SectionEdge,
+        duration_samples: int,
+        section: SectionView | None,
+    ) -> tuple[int, int, str, bool]:
+        if section is None:
+            return 0, duration_samples, i18n.t("page.section_unset"), True
+        if edge is SectionEdge.IN:
+            return (
+                0,
+                section.end_sample - SECTION_MIN_SAMPLES,
+                formatting.format_section_time(section.start_s),
+                False,
+            )
+        return (
+            section.start_sample + SECTION_MIN_SAMPLES,
+            duration_samples,
+            formatting.format_section_time(section.end_s),
+            False,
+        )
+
+    def _commit_section_text(
+        self,
+        track: Track,
+        version_key: str,
+        duration_s: float,
+        edge: SectionEdge,
+        text: str,
+    ) -> None:
+        """Commit one typed boundary; unreadable text restores the last valid Section."""
+        duration_samples = self._section_duration_samples(duration_s)
+        current = self._section_domain(track, version_key, duration_s)
+        placed = section_from_text(current, edge, text, duration_samples)
+        if placed is None:
+            # Empty or unreadable text is not a request to delete; Clear owns that.
+            self._show_section(
+                self._visible_section(track, version_key, duration_s),
+                duration_s,
+            )
+            return
+        self._store_section(track, version_key, duration_s, placed)
+
+    def _step_section(
+        self,
+        track: Track,
+        version_key: str,
+        duration_s: float,
+        edge: SectionEdge,
+        key: str,
+        shift: bool,
+        text: str,
+    ) -> None:
+        """Move one boundary from its typed draft or committed value."""
+        duration_samples = self._section_duration_samples(duration_s)
+        current = self._section_domain(track, version_key, duration_s)
+        base = current
+        if text.strip():
+            typed = section_from_text(current, edge, text, duration_samples)
+            if typed is None:
+                self._show_section(
+                    self._visible_section(track, version_key, duration_s),
+                    duration_s,
+                )
+                return
+            base = typed
+        if key == "Home":
+            placed = place_section_point(base, edge, 0, duration_samples)
+        elif key == "End":
+            placed = place_section_point(base, edge, duration_samples, duration_samples)
+        else:
+            delta = self._section_delta(key, shift)
+            if delta is None:
+                return
+            placed = nudge_section_point(base, edge, delta, duration_samples)
+        self._store_section(track, version_key, duration_s, placed)
+
+    def _commit_section_drag(
+        self,
+        track: Track,
+        version_key: str,
+        duration_s: float,
+        edge: SectionEdge,
+        args: object,
+    ) -> None:
+        """Commit the client's snapped release position once, not every pointermove."""
+        sample = self._section_drag_sample(args)
+        if sample is None:
+            return
+        duration_samples = self._section_duration_samples(duration_s)
+        current = self._section_domain(track, version_key, duration_s)
+        placed = place_section_point(
+            current,
+            edge,
+            sample,
+            duration_samples,
+            snap_samples=SECTION_DRAG_SAMPLES,
+        )
+        self._store_section(track, version_key, duration_s, placed)
+
+    @staticmethod
+    def _section_drag_sample(args: object) -> int | None:
+        if isinstance(args, dict):
+            args = args.get("sample")
+        if isinstance(args, bool) or not isinstance(args, (int, float)):
+            return None
+        value = float(args)
+        if not math.isfinite(value):
+            return None
+        return round(value)
+
+    @staticmethod
+    def _section_delta(key: str, shift: bool) -> int | None:
+        if key in {"ArrowRight", "ArrowUp"}:
+            direction = 1
+        elif key in {"ArrowLeft", "ArrowDown"}:
+            direction = -1
+        else:
+            return None
+        return direction * (SECTION_SHIFT_ARROW_SAMPLES if shift else SECTION_ARROW_SAMPLES)
+
+    def _clear_section(self, track: Track, duration_s: float) -> None:
+        self.service.clear_section(track.track_id)
+        self._section_row.cancel_edit()
+        self._show_section(None, duration_s)
+
     def _transport(self, track: Track, view: TrackOutputView) -> None:
         rows = view.active.outputs
         current = self._current_row(track, rows)
@@ -1575,12 +1932,20 @@ class WorkspacePage:
         mixer_target = self.service.mix_preview_target(track.track_id) if mixer_on else None
         waveform_key = self._waveform_key(track, current, mixer_on)
         waveform = self.service.waveform(track, waveform_key) if waveform_key else None
+        duration_samples = self._section_duration_samples(duration)
+        section = self._visible_section(track, view.active.key, duration)
+        section_in = section.start_sample if section is not None else 0
+        section_out = section.end_sample if section is not None else duration_samples
+        section_in_ratio = section_in / duration_samples
+        section_out_ratio = section_out / duration_samples
         progress = 0.0 if duration <= 0 else min(1.0, max(0.0, position / duration))
         strip_classes = "sf-waveform"
         if mixer_on:
             strip_classes += " is-mix"
         if waveform is None:
             strip_classes += " is-placeholder"
+        if section is None:
+            strip_classes += " is-unset"
         unavailable = self._preview_unavailable(
             track.track_id, current.preview if current is not None else None
         )
@@ -1648,10 +2013,16 @@ class WorkspacePage:
                 strip = (
                     ui.element("div")
                     .classes(strip_classes)
-                    .props(f'data-duration="{duration:.6f}"')
-                    .style(f"--sf-waveform-progress: {progress:.6f}")
+                    .props(f'data-duration="{duration:.6f}" data-samples="{duration_samples}"')
+                    .style(
+                        f"--sf-waveform-progress: {progress:.6f}; "
+                        f"--sf-section-in: {section_in_ratio:.6f}; "
+                        f"--sf-section-out: {section_out_ratio:.6f}"
+                    )
                     .mark("waveform")
                 )
+                self._section_strip = strip
+                self._section_handles = {}
                 if waveform is not None:
                     peaks = json.dumps(_waveform_amplitudes(waveform), separators=(",", ":"))
                     strip.props(f'data-peaks="{peaks}"')
@@ -1681,6 +2052,12 @@ class WorkspacePage:
                         )
                     (
                         ui.element("div")
+                        .classes("sf-waveform-section")
+                        .props('aria-hidden="true"')
+                        .mark("waveform-section")
+                    )
+                    (
+                        ui.element("div")
                         .classes("sf-waveform-playhead")
                         .props('aria-hidden="true"')
                         .mark("waveform-playhead")
@@ -1703,6 +2080,26 @@ class WorkspacePage:
                     ):
                         seek.props("disabled")
                     self._seek_input = seek
+                    self._section_handle(
+                        track,
+                        view.active.key,
+                        duration,
+                        duration_samples,
+                        SectionEdge.IN,
+                        section_in,
+                        section_in_ratio,
+                        section,
+                    )
+                    self._section_handle(
+                        track,
+                        view.active.key,
+                        duration,
+                        duration_samples,
+                        SectionEdge.OUT,
+                        section_out,
+                        section_out_ratio,
+                        section,
+                    )
                 if ab_reason is not None:
                     (
                         ui.label(ab_reason)
@@ -1710,6 +2107,18 @@ class WorkspacePage:
                         .props(f"id={AB_REASON_ID}")
                         .mark("ab-reason")
                     )
+                self._section_row.build(
+                    track.track_id,
+                    view.active.key,
+                    section=section,
+                    on_commit=lambda edge, text: self._commit_section_text(
+                        track, view.active.key, duration, edge, text
+                    ),
+                    on_step=lambda edge, key, shift, text: self._step_section(
+                        track, view.active.key, duration, edge, key, shift, text
+                    ),
+                    on_clear=lambda: self._clear_section(track, duration),
+                )
             with ui.element("div").classes("sf-transport-right"):
                 with ui.element("div").classes("sf-ab"):
                     ui.label(i18n.t("page.ab_label")).classes("sf-ab-label").mark("ab-label")
@@ -1788,6 +2197,83 @@ class WorkspacePage:
                     .mark("export-action")
                 )
                 export.set_enabled(not self._busy() and export_key is not None)
+
+    def _section_handle(
+        self,
+        track: Track,
+        version_key: str,
+        duration_s: float,
+        duration_samples: int,
+        edge: SectionEdge,
+        sample: int,
+        ratio: float,
+        section: SectionView | None,
+    ) -> None:
+        """One Waveform handle: pointer drag, arrow keys, Home/End, and slider ARIA."""
+        minimum, maximum, text, ghost = self._section_handle_metrics(
+            edge, duration_samples, section
+        )
+        classes = "sf-waveform-handle is-ghost" if ghost else "sf-waveform-handle"
+        label = i18n.t(
+            "page.section_in_handle_aria_label"
+            if edge is SectionEdge.IN
+            else "page.section_out_handle_aria_label"
+        )
+        handle = (
+            ui.element("button")
+            .props(
+                f'type=button role=slider aria-orientation=horizontal aria-label="{label}" '
+                f"aria-valuemin={round(minimum / SECTION_SAMPLE_RATE * 1000)} "
+                f"aria-valuemax={round(maximum / SECTION_SAMPLE_RATE * 1000)} "
+                f"aria-valuenow={round(sample / SECTION_SAMPLE_RATE * 1000)} "
+                f'aria-valuetext="{text}" data-edge={edge.value}'
+            )
+            .classes(classes + f" is-{edge.value}")
+            .style(f"left: {ratio * 100:.6f}%")
+            .mark(f"waveform-handle-{edge.value}")
+        )
+        self._section_handles[edge] = handle
+        handle.on(
+            "pointerdown",
+            lambda event, item=edge: self._commit_section_drag(
+                track, version_key, duration_s, item, event.args
+            ),
+            js_handler=SECTION_DRAG_JS,
+        )
+        handle.on(
+            "keydown",
+            lambda event, item=edge: self._section_handle_key(
+                track, version_key, duration_s, item, event.args
+            ),
+            js_handler=(
+                "(e) => { if (['ArrowLeft','ArrowRight','ArrowUp','ArrowDown',"
+                "'Home','End'].includes(e.key)) { e.preventDefault(); "
+                "emit({key: e.key, shift: e.shiftKey}); } }"
+            ),
+        )
+
+    def _section_handle_key(
+        self,
+        track: Track,
+        version_key: str,
+        duration_s: float,
+        edge: SectionEdge,
+        args: object,
+    ) -> None:
+        if not isinstance(args, dict):
+            return
+        key = args.get("key")
+        if not isinstance(key, str):
+            return
+        self._step_section(
+            track,
+            version_key,
+            duration_s,
+            edge,
+            key,
+            bool(args.get("shift")),
+            "",
+        )
 
     def _outputs(self, track: Track, view: TrackOutputView) -> None:
         rows = view.active.outputs
@@ -2073,6 +2559,9 @@ class WorkspacePage:
         # A/B is a dry comparison: it always turns the Mixer source off while
         # keeping every per-Track gain so the next enable restores the shape.
         self._stop_mixer_for(track.track_id)
+        # A/B is a version comparison, so a Section set under the departing side
+        # must not silently carry into the comparison.
+        self.service.clear_section(track.track_id)
         if choice == "original":
             self._select_version(track.track_id, "original")
             return
@@ -3398,6 +3887,7 @@ class WorkspacePage:
         if track_id is not None:
             if self._selected_id is not None and self._selected_id != track_id:
                 self._suspend_mixer_for(self._selected_id)
+                self.service.clear_section(self._selected_id)
             self._selected_id = track_id
             self._active_key[track_id] = "original"
             self._reset_mixer_for(track_id)
@@ -3506,6 +3996,7 @@ class WorkspacePage:
     def _remove_track(self, track: Track, dialog: ui.dialog) -> None:
         dialog.close()
         self._reset_mixer_for(track.track_id)
+        self.service.clear_section(track.track_id)
         if self._loaded_track_id == track.track_id:
             self._pause()
             self._loaded_track_id = None
@@ -3646,6 +4137,7 @@ class WorkspacePage:
             # Leaving a Track deletes its temporary mix; its source intent and
             # gains stay so selecting it again can restore them.
             self._suspend_mixer_for(self._selected_id)
+            self.service.clear_section(self._selected_id)
         if track_id != self._loaded_track_id and self._is_playing:
             self._pause()
         if track_id != self._loaded_track_id:

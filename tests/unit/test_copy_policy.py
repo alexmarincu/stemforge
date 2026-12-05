@@ -113,6 +113,21 @@ ROMANIAN_AVOIDED = re.compile(
     re.IGNORECASE,
 )
 
+# The Section and Loop vocabulary is scoped so existing copy such as
+# "Trim it…" in an Import error and "region-locked" in a YouTube headline is
+# not mistaken for a Section synonym.
+SECTION_AVOIDED = re.compile(
+    r"\b(?:trim|trimmed|selection|region|clip|range|marker)\b"
+    r"|\b(?:repeat\s+mode|A-B\s+repeat|cycle)\b"
+    r"|\b(?:trimmed|clip|range|region)\s+export\b",
+    re.IGNORECASE,
+)
+SECTION_AVOIDED_ROMANIAN = re.compile(
+    r"\b(?:selec[țt]i\w*|regiun\w*|decup\w*|interval\w*|marker\w*"
+    r"|repetare|ciclu|repeti[țt]ie)\b",
+    re.IGNORECASE,
+)
+
 # The avoided forms the term table must keep documenting, so the scan and the
 # translation contract cannot drift apart.
 DOCUMENTED_AVOIDED = (
@@ -131,6 +146,24 @@ DOCUMENTED_AVOIDED = (
     "volum",
     "fader",
     "mixaj",
+    "trim",
+    "selection",
+    "region",
+    "clip",
+    "range",
+    "marker",
+    "repeat mode",
+    "A-B repeat",
+    "cycle",
+    "selecție",
+    "regiune",
+    "decupare",
+    "interval",
+    "repetare",
+    "ciclu",
+    "export decupat",
+    "export regiune",
+    "export interval",
 )
 
 # ``formatting`` keeps helpers, the error-copy mapping, and this layout cap; it
@@ -537,6 +570,43 @@ def test_the_romanian_scan_rejects_mixer_synonyms() -> None:
     assert ROMANIAN_AVOIDED.search("mixaj")
     assert ROMANIAN_AVOIDED.search("mix")
     assert ROMANIAN_AVOIDED.search("Mixer") is None
+
+
+def test_section_copy_uses_section_and_avoids_editor_synonyms() -> None:
+    english = {
+        key: text
+        for key, text in _catalog_values(_load_catalog(ENGLISH_CATALOG))
+        if key.startswith("page.section_")
+    }
+    romanian = {
+        key: text
+        for key, text in _catalog_values(_load_catalog(ROMANIAN_CATALOG))
+        if key.startswith("page.section_")
+    }
+
+    assert english
+    assert {
+        key: match.group(0)
+        for key, text in english.items()
+        for match in SECTION_AVOIDED.finditer(text)
+    } == {}
+    assert {
+        key: match.group(0)
+        for key, text in romanian.items()
+        for match in SECTION_AVOIDED_ROMANIAN.finditer(text)
+    } == {}
+
+
+def test_the_section_scan_rejects_editor_and_loop_synonyms() -> None:
+    assert SECTION_AVOIDED.search("Selection start")
+    assert SECTION_AVOIDED.search("Trimmed export")
+    assert SECTION_AVOIDED.search("A-B repeat")
+    assert SECTION_AVOIDED.search("Section in") is None
+    assert SECTION_AVOIDED.search("Export Section") is None
+    assert SECTION_AVOIDED_ROMANIAN.search("selecție")
+    assert SECTION_AVOIDED_ROMANIAN.search("export regiune")
+    assert SECTION_AVOIDED_ROMANIAN.search("Secțiune") is None
+    assert SECTION_AVOIDED_ROMANIAN.search("Buclă") is None
 
 
 def test_the_status_phrase_exemption_does_not_excuse_action_copy() -> None:
