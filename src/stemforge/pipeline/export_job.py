@@ -61,7 +61,12 @@ from stemforge.domain.roles import (
     INSTRUMENTAL_ROLE,
     STEM_ROLES,
 )
-from stemforge.domain.section import SECTION_SAMPLE_RATE, Section
+from stemforge.domain.section import (
+    SECTION_MIN_SAMPLES,
+    SECTION_SAMPLE_RATE,
+    Section,
+    section_length_samples,
+)
 from stemforge.engines.media import (
     EXPORT_TAG_FIELDS,
     WAV_TAG_FIELDS,
@@ -495,11 +500,14 @@ def validated_section(
             raise _section_error(section, duration_s=duration_s, path=path)
     if end <= start or end > total_samples:
         raise _section_error(section, duration_s=duration_s, path=path)
-    return (
+    fitted = (
         section
         if (start, end) == (section.start_sample, section.end_sample)
         else Section(start, end)
     )
+    if section_length_samples(fitted) < SECTION_MIN_SAMPLES:
+        raise _section_error(section, duration_s=duration_s, path=path)
+    return fitted
 
 
 def _section_error(section: Section, *, duration_s: float, path: Path) -> StemForgeError:

@@ -12,7 +12,7 @@ from __future__ import annotations
 import threading
 
 from stemforge.application.views import SectionView
-from stemforge.domain.section import Section
+from stemforge.domain.section import SECTION_MIN_SAMPLES, Section, section_length_samples
 
 
 class SectionService:
@@ -38,7 +38,13 @@ class SectionService:
             )
 
     def set_section(self, track_id: str, version_key: str, section: Section) -> SectionView:
-        """Store one Section for the version the user is looking at."""
+        """Store one Section for the version the user is looking at.
+
+        The UI's placement and clamping already keep the 100 ms minimum; this
+        boundary rejects a shorter raw value instead of trusting every caller.
+        """
+        if section_length_samples(section) < SECTION_MIN_SAMPLES:
+            raise ValueError("a Section must be at least 100 ms long")
         with self._lock:
             self._track_id = track_id
             self._version_key = version_key

@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from stemforge.application import WorkspaceService
-from stemforge.domain.section import Section
+from stemforge.domain.section import SECTION_MIN_SAMPLES, Section
 from stemforge.platform.paths import AppPaths
 from stemforge.settings import SettingsStore
 
@@ -52,6 +52,18 @@ def test_a_section_is_read_back_for_its_version_with_sample_and_display_values(
     assert view.start_s == 10.0
     assert view.end_s == 20.0
     assert view.length_s == 10.0
+
+
+def test_a_section_shorter_than_the_minimum_cannot_be_stored(tmp_path: Path) -> None:
+    service = _service(tmp_path)
+    service.set_section(TRACK, ORIGINAL, Section(START, END))
+
+    with pytest.raises(ValueError, match="100 ms"):
+        service.set_section(TRACK, ORIGINAL, Section(0, SECTION_MIN_SAMPLES - 1))
+
+    stored = service.section(TRACK, ORIGINAL)
+    assert stored is not None
+    assert (stored.start_sample, stored.end_sample) == (START, END)
 
 
 def test_reading_another_version_clears_the_old_section_instead_of_hiding_it(
