@@ -617,6 +617,27 @@ def test_one_sample_past_the_recorded_duration_is_clamped(
     assert result.path.name == f"{TITLE} [0m00.000s-0m02.000s].wav"
 
 
+def test_a_repeated_section_export_never_overwrites_and_walks_the_collisions(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    store = _store(tmp_path)
+    canonical = _make_tone(ffmpeg_path, tmp_path / "tone.wav")
+    _commit_source(store, canonical)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+
+    first = _export(store, media, "master", ExportFormat.WAV24, destination, section=SECTION)
+    first_bytes = first.path.read_bytes()
+    second = _export(store, media, "master", ExportFormat.WAV24, destination, section=SECTION)
+
+    assert first.path.name == f"{TITLE} [0m00.500s-0m01.500s].wav"
+    assert second.path.name == f"{TITLE} [0m00.500s-0m01.500s] (2).wav"
+    assert first.path.read_bytes() == first_bytes
+    _assert_no_partial(destination)
+
+
 def test_a_section_export_checks_space_for_the_section_not_the_target(
     tmp_path: Path,
     ffmpeg_path: Path,
