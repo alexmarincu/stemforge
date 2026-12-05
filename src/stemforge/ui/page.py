@@ -41,6 +41,7 @@ from stemforge.application import (
     PreflightView,
     PreviewTarget,
     TrackOutputView,
+    WaveformView,
     WorkspaceService,
 )
 from stemforge.domain.display import LabelRef, role_label_key
@@ -102,6 +103,74 @@ RECENT_VISIBLE: Final = 3
 # The visible A/B reason is referenced by the disabled B button's
 # aria-describedby so the explanation survives every transport rebuild.
 AB_REASON_ID: Final = "ab-reason"
+
+# The played tint and playhead move on every media update; the server keeps the
+# whole-second label and the native input's value. Keeping the drawing in CSS
+# makes the strip smooth between throttled round trips without a JS clock.
+PLAYBACK_PROGRESS_JS: Final = """
+(event) => {
+  const root = document.querySelector('.sf-waveform');
+  if (root) {
+    const duration = parseFloat(root.dataset.duration || '0');
+    if (duration > 0) {
+      const progress = Math.min(1, Math.max(0, event.target.currentTime / duration));
+      root.style.setProperty('--sf-progress', String(progress));
+    }
+  }
+  emit(event.target.currentTime);
+}
+"""
+SEEK_PROGRESS_JS: Final = """
+(event) => {
+  const root = event.target.closest('.sf-waveform');
+  const value = parseFloat(event.target.value);
+  if (root) {
+    const duration = parseFloat(root.dataset.duration || '0');
+    if (duration > 0) {
+      root.style.setProperty('--sf-progress', String(Math.min(1, Math.max(0, value / duration))));
+    }
+  }
+  emit(value);
+}
+"""
+
+WAVEFORM_VIEW_WIDTH: Final = 1_000.0
+WAVEFORM_HEIGHT: Final = 36.0
+_WAVEFORM_HEADROOM: Final = 1.0
+
+
+def _waveform_peaks_path(waveform: WaveformView) -> str:
+    """The filled silhouette of one envelope in the strip's view box.
+
+    Peaks above full scale are normalised here, at draw time, so a hot master
+    keeps its shape without the sidecar or the cache changing. The path leaves a
+    one-pixel headroom at the top and bottom of the 36 px strip.
+    """
+    peaks = waveform.peaks or (0.0,)
+    loudest = max(peaks)
+    scale = 1.0 / loudest if loudest > 1.0 else 1.0
+    middle = WAVEFORM_HEIGHT / 2
+    reach = middle - _WAVEFORM_HEADROOM
+    step = WAVEFORM_VIEW_WIDTH / len(peaks)
+    top: list[str] = []
+    bottom: list[str] = []
+    for index, peak in enumerate(peaks):
+        x = round((index + 0.5) * step, 1)
+        amplitude = min(1.0, max(0.0, peak * scale)) * reach
+        top.append(f"{x:.1f} {middle - amplitude:.1f}")
+        bottom.append(f"{x:.1f} {middle + amplitude:.1f}")
+    points = " L".join([*top, *reversed(bottom)])
+    return f"M{points} Z"
+
+
+def _waveform_markup(waveform: WaveformView | None) -> str:
+    """The SVG content for one envelope, or its dashed placeholder baseline."""
+    if waveform is None:
+        middle = WAVEFORM_HEIGHT / 2
+        return f'<line x1="0" y1="{middle}" x2="{WAVEFORM_VIEW_WIDTH}" y2="{middle}"/>'
+    path = _waveform_peaks_path(waveform)
+    return f'<path d="{path}"/><g class="sf-waveform-played"><path d="{path}"/></g>'
+
 
 SHELL_CSS: Final = (
     theme.TOKENS_CSS
@@ -309,6 +378,25 @@ SHELL_CSS: Final = (
 .sf-progress .q-slider__track-container--h { padding: 0; }
 .sf-progress .q-slider__track { background: var(--line) !important; border-radius: 999px; }
 .sf-progress .q-slider__selection { border-radius: inherit; }
+.sf-waveform { position: relative; width: 100%; height: 36px; }
+.sf-waveform-svg { display: block; width: 100%; height: 36px; }
+.sf-waveform-svg > path { fill: var(--line2); stroke: var(--line2); stroke-width: 0.6; }
+.sf-waveform-played { clip-path: inset(0 calc(100% - var(--sf-progress, 0) * 100%) 0 0);
+  transition: clip-path 120ms linear; }
+.sf-waveform-played path { fill: var(--accent); stroke: var(--accent); }
+.sf-waveform-playhead { position: absolute; top: 0; bottom: 0; width: 2px;
+  left: calc(var(--sf-progress, 0) * 100%); transform: translateX(-1px);
+  background: var(--accent); transition: left 120ms linear; pointer-events: none; }
+.sf-waveform-hit { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0;
+  padding: 0; opacity: 0; cursor: pointer; }
+.sf-waveform-hit:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px;
+  border-radius: 4px; }
+.sf-waveform:has(.sf-waveform-hit:focus-visible) { outline: 2px solid var(--accent);
+  outline-offset: 2px; border-radius: 4px; }
+.sf-waveform-hit:disabled { cursor: default; }
+.sf-waveform.is-placeholder .sf-waveform-svg line { stroke: var(--line2);
+  stroke-width: 1.5; stroke-dasharray: 4 5; }
+.sf-waveform.is-mix .sf-waveform-svg { opacity: 0.45; }
 .sf-transport-right { display: flex; align-items: center; gap: 8px; flex: none; }
 .sf-ab { display: inline-flex; align-items: center; gap: 2px; padding: 2px;
   background: var(--well); border: 1px solid var(--line); border-radius: 8px; }
@@ -644,9 +732,8 @@ class WorkspacePage:
         self._is_playing = False
         self._position_s = 0.0
         self._elapsed_label: ui.label | None = None
-        self._seek_slider: ui.slider | None = None
+        self._seek_input: ui.element | None = None
         self._seek_max = 0.1
-        self._syncing_seek = False
         self._active_key: dict[str, str] = {}
         self._show_all_stems: set[str] = set()
         self._export_jobs: dict[str, ExportSpec] = {}
@@ -732,7 +819,7 @@ class WorkspacePage:
                         "timeupdate",
                         self._on_time_update,
                         throttle=PLAYBACK_CLOCK_THROTTLE_S,
-                        js_handler="(event) => emit(event.target.currentTime)",
+                        js_handler=PLAYBACK_PROGRESS_JS,
                     )
                     self._player.on(
                         "ended",
@@ -1337,6 +1424,25 @@ class WorkspacePage:
             return None
         return TransportSource.for_mixer(track_id, target.key, target.url)
 
+    def _waveform_key(
+        self,
+        track: Track,
+        current: OutputRowView | None,
+        mixer_on: bool,
+    ) -> str | None:
+        """The dry row whose envelope the strip draws, including under the Mixer.
+
+        The Mixer's temporary file has no envelope, so its source keeps the dry
+        row's strip visible and dimmed rather than blanking the transport.
+        """
+        if mixer_on:
+            dry = self._mixer_dry_sources.get(track.track_id)
+            if dry is not None:
+                return dry.key
+        if current is None or current.preview is None:
+            return None
+        return current.preview.key
+
     def _transport(self, track: Track, view: TrackOutputView) -> None:
         rows = view.active.outputs
         current = self._current_row(track, rows)
@@ -1359,6 +1465,14 @@ class WorkspacePage:
         mixer_on = track.track_id in self._mixer_on and mixer_available
         mixer_source = self._mixer_source(track.track_id) if mixer_on else None
         mixer_target = self.service.mix_preview_target(track.track_id) if mixer_on else None
+        waveform_key = self._waveform_key(track, current, mixer_on)
+        waveform = self.service.waveform(track, waveform_key) if waveform_key else None
+        progress = 0.0 if duration <= 0 else min(1.0, max(0.0, position / duration))
+        strip_classes = "sf-waveform"
+        if mixer_on:
+            strip_classes += " is-mix"
+        if waveform is None:
+            strip_classes += " is-placeholder"
         unavailable = self._preview_unavailable(
             track.track_id, current.preview if current is not None else None
         )
@@ -1423,22 +1537,45 @@ class WorkspacePage:
                             .classes("sf-time-part")
                             .mark("transport-duration")
                         )
-                self._seek_slider = (
-                    ui.slider(
-                        min=0.0,
-                        max=slider_max,
-                        step=0.1,
-                        value=min(max(position, 0.0), slider_max),
-                        on_change=self._seek,
+                with (
+                    ui.element("div")
+                    .classes(strip_classes)
+                    .props(f'data-duration="{duration:.6f}"')
+                    .style(f"--sf-progress: {progress:.6f}")
+                    .mark("waveform")
+                ):
+                    (
+                        ui.html(_waveform_markup(waveform), sanitize=False, tag="svg")
+                        .classes("sf-waveform-svg")
+                        .props(
+                            f'viewBox="0 0 {WAVEFORM_VIEW_WIDTH:g} {WAVEFORM_HEIGHT:g}" '
+                            'preserveAspectRatio="none" aria-hidden="true" focusable="false"'
+                        )
+                        .mark("waveform-svg")
                     )
-                    .props("dense track-size=5px thumb-size=0px")
-                    .classes("sf-progress")
-                    .mark("seek")
-                )
-                self._seek_slider.set_enabled(
-                    self._playback_allowed()
-                    and (mixer_source is not None if mixer_on else current is not None)
-                )
+                    (
+                        ui.element("div")
+                        .classes("sf-waveform-playhead")
+                        .props('aria-hidden="true"')
+                        .mark("waveform-playhead")
+                    )
+                    seek = (
+                        ui.element("input")
+                        .props(
+                            f"type=range min=0 max={slider_max} step=0.1 "
+                            f"value={min(max(position, 0.0), slider_max)} "
+                            f'aria-label="{i18n.t("page.playback_position_aria_label")}"'
+                        )
+                        .classes("sf-waveform-hit")
+                        .mark("seek")
+                    )
+                    seek.on("input", self._seek, js_handler=SEEK_PROGRESS_JS)
+                    if not (
+                        self._playback_allowed()
+                        and (mixer_source is not None if mixer_on else current is not None)
+                    ):
+                        seek.props("disabled")
+                    self._seek_input = seek
                 if ab_reason is not None:
                     (
                         ui.label(ab_reason)
@@ -2193,16 +2330,10 @@ class WorkspacePage:
             return
         if self._elapsed_label is not None:
             self._elapsed_label.set_text(formatting.format_duration(self._position_s))
-        if self._seek_slider is not None:
-            # A value change on a NiceGUI slider runs its change handler, so the
-            # clock's own write would seek the player to the position it just
-            # reported. The round trip lands a few milliseconds late, which turns
-            # every timeupdate into a small rewind and makes playback stutter.
-            self._syncing_seek = True
-            try:
-                self._seek_slider.set_value(min(self._position_s, self._seek_max))
-            finally:
-                self._syncing_seek = False
+        if self._seek_input is not None:
+            # A prop write updates the native input's value attribute without
+            # firing its input handler, so the clock cannot seek the player.
+            self._seek_input.props(f"value={min(self._position_s, self._seek_max)}")
 
     def _on_ended(self) -> None:
         self._is_playing = False
@@ -2308,12 +2439,11 @@ class WorkspacePage:
                 return version.key, TransportSource.for_row(track_id, row.preview)
         return None
 
-    def _seek(self, event: events.ValueChangeEventArguments[float | None]) -> None:
-        if self._syncing_seek:
+    def _seek(self, event: events.GenericEventArguments) -> None:
+        value = event.args
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
             return
-        if event.value is None:
-            return
-        self._position_s = float(event.value)
+        self._position_s = float(value)
         source = self._loaded_source
         if (
             self._player is not None

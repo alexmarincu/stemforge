@@ -306,7 +306,10 @@ def _only(user, marker: str):
 
 
 def _enabled(user, marker: str) -> bool:
-    return bool(_only(user, marker).enabled)
+    element = _only(user, marker)
+    if hasattr(element, "enabled"):
+        return bool(element.enabled)
+    return "disabled" not in element.props
 
 
 def _active_formats(user, formats: Sequence[ExportFormat]) -> set[ExportFormat]:

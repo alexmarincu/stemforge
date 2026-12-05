@@ -66,6 +66,7 @@ from .views import (
     SeparationModelView,
     SeparationSet,
     TrackOutputView,
+    WaveformView,
 )
 
 
@@ -330,6 +331,10 @@ class WorkspaceService:
     def preview_available(self, track_id: str, key: str) -> bool:
         """Whether the loaded preview target still resolves inside the cache."""
         return self._preview.preview_available(track_id, key)
+
+    def waveform(self, track: Track, key: str) -> WaveformView | None:
+        """The requested Output's Waveform, or ``None`` for its placeholder."""
+        return self._preview.waveform(track, key)
 
     def pitch_render_preview_target(
         self,

@@ -250,6 +250,15 @@ def _player(user):
     return _only(user, "player")
 
 
+def _waveform_sidecar(harness: Harness) -> Path:
+    track = harness.service.snapshot().tracks[0]
+    artifact = harness.artifacts.find_source(track.source_id)
+    assert artifact is not None
+    path = artifact.path_for("original_waveform")
+    assert path is not None
+    return path
+
+
 def _shifted_master(semitones: int) -> str:
     """The transport title for the active shifted master at ``semitones``."""
     return i18n.t(
@@ -261,7 +270,9 @@ def _shifted_master(semitones: int) -> str:
 
 def _enabled(user, marker: str) -> bool:
     element = _only(user, marker)
-    return bool(element.enabled)
+    if hasattr(element, "enabled"):
+        return bool(element.enabled)
+    return "disabled" not in element.props
 
 
 async def test_one_player_serves_per_row_play_from_every_track(harness: Harness) -> None:
@@ -305,10 +316,9 @@ async def test_transport_and_output_rows_drive_the_same_single_player(harness: H
         assert _player(user) is player
 
         seek = _only(user, "seek")
+        assert seek.props["type"] == "range"
         assert float(seek.props["max"]) == DURATION_S
-        # The transport is a 5 px band, not a standard slider.
-        assert seek.props["track-size"] == "5px"
-        assert seek.props["thumb-size"] == "0px"
+        assert seek.props["aria-label"] == "Playback position"
         assert _only(user, "ab-label").text == "A/B"
         # The A/B segments and the transport Export share one box,
         # while the status chips stay label-sized.
@@ -321,7 +331,111 @@ async def test_transport_and_output_rows_drive_the_same_single_player(harness: H
         # The transport advances with the media element.
         user.find(marker="player").trigger("timeupdate", 42.0)
         assert _only(user, "elapsed").text == "0:42"
-        assert float(_only(user, "seek").value) == 42.0
+        assert float(_only(user, "seek").props["value"]) == 42.0
+
+
+async def test_the_transport_draws_the_waveform_around_one_native_seek_input(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        await _import(harness, user, workspace_page, "Song.wav")
+
+        assert len(user.find(marker="transport").elements) == 1
+        assert len(user.find(marker="player").elements) == 1
+        assert len(user.find(marker="waveform").elements) == 1
+
+        strip = _only(user, "waveform")
+        assert "sf-waveform" in strip.classes
+        assert "is-placeholder" not in strip.classes
+        assert "is-mix" not in strip.classes
+        svg = _only(user, "waveform-svg")
+        assert "<path" in svg.content
+        assert "sf-waveform-played" in svg.content
+        assert "sf-waveform-playhead" in _only(user, "waveform-playhead").classes
+
+        seek = _only(user, "seek")
+        assert seek.props["type"] == "range"
+        assert float(seek.props["min"]) == 0
+        assert float(seek.props["max"]) == DURATION_S
+        assert seek.props["aria-label"] == "Playback position"
+        assert "disabled" not in seek.props
+
+        player = _player(user)
+        user.find(marker="transport-play").click()
+        seeks: list[float] = []
+        monkeypatch.setattr(player, "seek", seeks.append)
+        user.find(marker="seek").trigger("input", 42.0)
+
+        assert seeks == [42.0]
+        assert len(user.find(marker="player").elements) == 1
+        assert len(user.find(marker="transport").elements) == 1
+
+
+async def test_a_missing_waveform_draws_the_placeholder_and_still_seeks(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        await _import(harness, user, workspace_page, "Song.wav")
+        _waveform_sidecar(harness).unlink()
+        track_id = harness.service.snapshot().tracks[0].track_id
+        user.find(marker=f"track-row-{track_id}").click()
+        await asyncio.sleep(0)
+
+        strip = _only(user, "waveform")
+        assert "is-placeholder" in strip.classes
+        svg = _only(user, "waveform-svg")
+        assert "<line" in svg.content
+        assert "<path" not in svg.content
+
+        player = _player(user)
+        user.find(marker="transport-play").click()
+        seeks: list[float] = []
+        monkeypatch.setattr(player, "seek", seeks.append)
+        user.find(marker="seek").trigger("input", 12.5)
+        assert seeks == [12.5]
+
+
+async def test_a_malformed_waveform_draws_the_placeholder_without_failing(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        await _import(harness, user, workspace_page, "Song.wav")
+        sidecar = _waveform_sidecar(harness)
+        sidecar.write_bytes(b" " * sidecar.stat().st_size)
+        track_id = harness.service.snapshot().tracks[0].track_id
+        user.find(marker=f"track-row-{track_id}").click()
+        await asyncio.sleep(0)
+
+        assert "is-placeholder" in _only(user, "waveform").classes
+        assert "<line" in _only(user, "waveform-svg").content
+
+        player = _player(user)
+        user.find(marker="transport-play").click()
+        seeks: list[float] = []
+        monkeypatch.setattr(player, "seek", seeks.append)
+        user.find(marker="seek").trigger("input", 30.0)
+        assert seeks == [30.0]
+
+
+async def test_switching_versions_rebuilds_the_waveform_for_the_new_output(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        (track_id,) = await _import(harness, user, workspace_page, "Song.wav")
+        track = harness.service.snapshot().tracks[0]
+        render_key = harness.add_render(track.source_id, semitones=2)
+        with user:
+            workspace_page.poll()
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker=f"output-tab-{render_key}")
+
+        assert "is-placeholder" not in _only(user, "waveform").classes
+        user.find(marker=f"output-tab-{render_key}").click()
+        await asyncio.sleep(0)
+        assert "is-placeholder" in _only(user, "waveform").classes
+        user.find(marker="output-tab-original").click()
+        await asyncio.sleep(0)
+        assert "is-placeholder" not in _only(user, "waveform").classes
 
 
 async def test_a_slowed_render_uses_its_rendered_length_for_transport_rows_and_seek(
@@ -359,7 +473,7 @@ async def test_a_slowed_render_uses_its_rendered_length_for_transport_rows_and_s
         assert player.props["src"] == target.url
         seeks: list[float] = []
         monkeypatch.setattr(player, "seek", seeks.append)
-        _only(user, "seek").set_value(rendered_s)
+        user.find(marker="seek").trigger("input", rendered_s)
         assert seeks == [rendered_s]
 
 
@@ -404,7 +518,7 @@ async def test_each_render_version_names_its_pair_in_its_tab_transport_and_badge
 async def test_the_playback_clock_updates_the_seek_bar_without_seeking(
     harness: Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A timeupdate moves the bar; only a user change moves the player."""
+    """A timeupdate moves the strip; only a user change moves the player."""
     async for user, workspace_page in _open_page(harness):
         await _import(harness, user, workspace_page, "Song.wav")
         user.find(marker="transport-play").click()
@@ -415,11 +529,11 @@ async def test_the_playback_clock_updates_the_seek_bar_without_seeking(
 
         user.find(marker="player").trigger("timeupdate", 42.0)
         assert _only(user, "elapsed").text == "0:42"
-        assert float(_only(user, "seek").value) == 42.0
+        assert float(_only(user, "seek").props["value"]) == 42.0
         assert seeks == []
 
-        # The clock's own slider write must not swallow a real user seek.
-        _only(user, "seek").set_value(61.5)
+        # A user seek reaches the player exactly once.
+        user.find(marker="seek").trigger("input", 61.5)
         assert seeks == [61.5]
 
 
@@ -792,6 +906,7 @@ async def test_degraded_preview_keeps_a_banner_and_disables_only_transport(
             await user.should_see("Separation, pitch, and export still work.")
 
             assert _enabled(user, "transport-play") is False
+            assert _enabled(user, "seek") is False
             assert _enabled(user, "ab-original") is False
             assert _enabled(user, "ab-preview") is False
             assert _enabled(user, f"track-play-{track_id}") is False

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -14,6 +16,7 @@ from stemforge.application.identity import separation_key
 from stemforge.application.state import WorkspaceState
 from stemforge.artifacts import ArtifactStore
 from stemforge.domain.models import OriginKind, Source, SourceMetadata, Track
+from stemforge.domain.waveform import WAVEFORM_BUCKET_COUNT
 from stemforge.platform.paths import AppPaths
 
 pytestmark = pytest.mark.unit
@@ -55,6 +58,86 @@ def test_the_original_preview_is_available_until_its_file_disappears(tmp_path: P
 
     assert service.preview_available(track.track_id, "original") is False
     assert service.preview_available("missing-track", "original") is False
+
+
+def _original_waveform_path(store: ArtifactStore) -> Path:
+    artifact = store.find_source(SOURCE_ID)
+    assert artifact is not None
+    path = artifact.path_for("original_waveform")
+    assert path is not None
+    return path
+
+
+def _rewrite_same_size(path: Path, payload: bytes) -> None:
+    size = path.stat().st_size
+    assert len(payload) <= size
+    path.write_bytes(payload + b" " * (size - len(payload)))
+
+
+def test_the_original_waveform_resolves_for_the_original_key(tmp_path: Path) -> None:
+    service, track, _store = _service(tmp_path)
+
+    waveform = service.waveform(track, "original")
+
+    assert waveform is not None
+    assert waveform.duration_s == 180.0
+    assert len(waveform.peaks) == WAVEFORM_BUCKET_COUNT
+    assert set(waveform.peaks) == {0.25}
+
+
+def test_the_waveform_ignores_unknown_tracks_and_unimplemented_keys(tmp_path: Path) -> None:
+    service, track, _store = _service(tmp_path)
+
+    assert service.waveform(track, "master") is None
+    assert service.waveform(track, "render:not-a-set:original") is None
+    assert service.waveform(track, "sep-key:vocals") is None
+    missing = replace(
+        track, track_id="missing-track", source=replace(track.source, source_id="missing")
+    )
+    assert service.waveform(missing, "original") is None
+
+
+def test_a_missing_waveform_returns_none(tmp_path: Path) -> None:
+    service, track, store = _service(tmp_path)
+    _original_waveform_path(store).unlink()
+
+    assert service.waveform(track, "original") is None
+
+
+def test_a_malformed_waveform_returns_none_instead_of_raising(tmp_path: Path) -> None:
+    service, track, store = _service(tmp_path)
+    path = _original_waveform_path(store)
+    _rewrite_same_size(path, b"{not json")
+
+    assert service.waveform(track, "original") is None
+
+
+def test_a_wrong_schema_version_returns_none(tmp_path: Path) -> None:
+    service, track, store = _service(tmp_path)
+    path = _original_waveform_path(store)
+    _rewrite_same_size(
+        path, path.read_bytes().replace(b'"schema_version": 1', b'"schema_version": 2')
+    )
+
+    assert service.waveform(track, "original") is None
+
+
+def test_a_wrong_bucket_count_returns_none(tmp_path: Path) -> None:
+    service, track, store = _service(tmp_path)
+    path = _original_waveform_path(store)
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload["peaks"].pop()
+    _rewrite_same_size(path, json.dumps(payload, separators=(",", ":")).encode())
+
+    assert service.waveform(track, "original") is None
+
+
+def test_a_negative_peak_returns_none(tmp_path: Path) -> None:
+    service, track, store = _service(tmp_path)
+    path = _original_waveform_path(store)
+    _rewrite_same_size(path, path.read_bytes().replace(b"0.25", b"-0.2", 1))
+
+    assert service.waveform(track, "original") is None
 
 
 def test_a_master_render_answers_its_primary_and_member_keys(tmp_path: Path) -> None:

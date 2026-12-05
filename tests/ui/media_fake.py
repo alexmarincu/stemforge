@@ -17,6 +17,7 @@ from pathlib import Path
 
 from stemforge import errors
 from stemforge.domain.cancellation import CancelToken
+from stemforge.domain.waveform import WAVEFORM_BUCKET_COUNT
 from stemforge.engines.media import (
     CanonicalMetadata,
     DecodeResult,
@@ -25,6 +26,7 @@ from stemforge.engines.media import (
     MixFormat,
     MixResult,
     StemMixInput,
+    WaveformMeasurement,
 )
 from stemforge.errors import StemForgeError
 
@@ -83,12 +85,16 @@ class FakeMedia:
         cover: Path | None = None,
         mix_peak_dbfs: float | None = None,
         fail_mix: StemForgeError | None = None,
+        waveform_peaks: Sequence[float] | None = None,
+        fail_waveform: StemForgeError | None = None,
     ) -> None:
         self.duration_s = duration_s
         self.title = title
         self.reported_peak_dbfs = peak_dbfs
         self.mix_peak_dbfs = mix_peak_dbfs
         self.fail_mix = fail_mix
+        self.fail_waveform = fail_waveform
+        self.waveform_peaks = tuple(waveform_peaks) if waveform_peaks is not None else None
         self.fail_probe = fail_probe
         self.fail_decode = fail_decode
         self.source_channels = source_channels
@@ -243,6 +249,27 @@ class FakeMedia:
         del path, log
         cancel.check()
         return self.reported_peak_dbfs
+
+    def measure_waveform(
+        self, path: Path, *, cancel: CancelToken, log: logging.Logger
+    ) -> WaveformMeasurement:
+        del path, log
+        cancel.check()
+        if self.fail_waveform is not None:
+            raise self.fail_waveform
+        peaks = self.waveform_peaks
+        if peaks is None:
+            loudest = (
+                0.0
+                if self.reported_peak_dbfs == float("-inf")
+                else 10 ** (self.reported_peak_dbfs / 20)
+            )
+            peaks = (loudest,) * WAVEFORM_BUCKET_COUNT
+        return WaveformMeasurement(
+            peak_dbfs=self.reported_peak_dbfs,
+            duration_s=self.duration_s,
+            peaks=tuple(peaks),
+        )
 
     def mix_stems(
         self,

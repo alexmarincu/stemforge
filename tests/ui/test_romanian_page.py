@@ -361,6 +361,7 @@ async def test_the_romanian_mixer_renders_its_terms_and_accessible_names(
 
         assert _only(user, "mixer-reset").text == "Resetează"
         assert _only(user, "mixer-toggle").text == "Mixer"
+        assert _only(user, "seek").props["aria-label"] == "Poziția de redare"
         for role, stem in (
             ("vocals", "Voci"),
             ("drums", "Tobe"),

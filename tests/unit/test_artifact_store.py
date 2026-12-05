@@ -156,6 +156,63 @@ def test_a_missing_referenced_file_makes_the_set_invalid(
 
 
 @pytest.mark.unit
+def test_a_waveform_sidecar_is_required_but_never_parsed_by_lookup(
+    store: ArtifactStore,
+) -> None:
+    """A listed sidecar joins the integrity model; malformed content does not."""
+    staging = store.stage("job-waveform")
+    canonical = b"canonical-audio"
+    waveform = b'{"schema_version":1,"buckets":1000,"duration_s":1.0,"peaks":[]}'
+    (staging / "canonical.wav").write_bytes(canonical)
+    (staging / "original_waveform.json").write_bytes(waveform)
+    artifact = store.commit_source(
+        staging,
+        "waveform",
+        _source_manifest(
+            "waveform",
+            [
+                _file_entry("canonical.wav", canonical, "canonical"),
+                _file_entry("original_waveform.json", waveform, "original_waveform"),
+            ],
+        ),
+    )
+
+    assert artifact.path_for("original_waveform") == artifact.directory / "original_waveform.json"
+
+    sidecar = artifact.path_for("original_waveform")
+    assert sidecar is not None
+    sidecar.write_bytes(b" " * len(waveform))
+    assert store.find_source("waveform") is not None
+    sidecar.unlink()
+    assert store.find_source("waveform") is None
+
+
+@pytest.mark.unit
+def test_a_size_mismatched_waveform_sidecar_invalidates_the_set(store: ArtifactStore) -> None:
+    staging = store.stage("job-waveform-size")
+    canonical = b"canonical-audio"
+    waveform = b'{"schema_version":1,"buckets":1000,"duration_s":1.0,"peaks":[]}'
+    (staging / "canonical.wav").write_bytes(canonical)
+    (staging / "original_waveform.json").write_bytes(waveform)
+    artifact = store.commit_source(
+        staging,
+        "waveform-size",
+        _source_manifest(
+            "waveform-size",
+            [
+                _file_entry("canonical.wav", canonical, "canonical"),
+                _file_entry("original_waveform.json", waveform, "original_waveform"),
+            ],
+        ),
+    )
+    sidecar = artifact.path_for("original_waveform")
+    assert sidecar is not None
+    sidecar.write_bytes(waveform + b" ")
+
+    assert store.find_source("waveform-size") is None
+
+
+@pytest.mark.unit
 def test_a_routine_lookup_never_reads_audio_bytes(
     store: ArtifactStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:

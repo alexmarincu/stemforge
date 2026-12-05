@@ -10,11 +10,13 @@ from urllib.parse import quote
 from stemforge.application.identity import separation_key
 from stemforge.application.renders import RenderView, render_scope, render_semitones, render_views
 from stemforge.application.state import WorkspaceState
-from stemforge.application.views import PreviewTarget
+from stemforge.application.views import PreviewTarget, WaveformView
 from stemforge.artifacts import ArtifactStore, RenderArtifact
 from stemforge.domain.display import ORIGINAL_LABEL_KEY, LabelRef, role_label_key
 from stemforge.domain.models import RenderScope, Track
 from stemforge.domain.roles import INSTRUMENTAL_ROLE, presentation_roles
+from stemforge.domain.waveform import waveform_role
+from stemforge.pipeline.waveform import read_waveform_sidecar
 
 ORIGINAL_PREVIEW_KEY: Final = "original"
 RENDER_MEMBER_PREFIX: Final = "render:"
@@ -81,6 +83,24 @@ class PreviewService:
         if track is None:
             return False
         return self._servable_relative(self._preview_path(track, key)) is not None
+
+    def waveform(self, track: Track, key: str) -> WaveformView | None:
+        """Resolve the Waveform for one issued preview key, or ``None``.
+
+        Only the requested output's sidecar is read, so building the version
+        tabs never parses every output. The ``original`` key is the Import
+        output; the Render and Separation key forms join here as their Jobs
+        start committing envelopes. A missing, malformed, wrong-schema,
+        wrong-count, non-finite, or negative sidecar is a placeholder, never an
+        error and never a reason to invalidate the set.
+        """
+        path = self._waveform_path(track, key)
+        if path is None:
+            return None
+        waveform = read_waveform_sidecar(path)
+        if waveform is None:
+            return None
+        return WaveformView(duration_s=waveform.duration_s, peaks=waveform.peaks)
 
     def preview_targets(self, track_id: str) -> tuple[PreviewTarget, ...]:
         """The playable previews for one Track, original first.
@@ -215,6 +235,19 @@ class PreviewService:
         if role is None:
             return None
         return self._preview_url(view.artifact.path_for(role))
+
+    def _waveform_path(self, track: Track, key: str) -> Path | None:
+        """The sidecar for one output key, before parsing it.
+
+        The dispatch mirrors ``_preview_path`` so the same key forms keep
+        resolving their own output's envelope.
+        """
+        if key == ORIGINAL_PREVIEW_KEY:
+            artifact = self._artifacts.find_source(track.source_id)
+            if artifact is None:
+                return None
+            return artifact.path_for(waveform_role(ORIGINAL_PREVIEW_KEY))
+        return None
 
     def _preview_path(self, track: Track, key: str) -> Path | None:
         if key == ORIGINAL_PREVIEW_KEY:
