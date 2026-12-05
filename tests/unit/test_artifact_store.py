@@ -156,6 +156,140 @@ def test_a_missing_referenced_file_makes_the_set_invalid(
 
 
 @pytest.mark.unit
+def test_a_waveform_sidecar_is_required_but_never_parsed_by_lookup(
+    store: ArtifactStore,
+) -> None:
+    """A listed sidecar joins the integrity model; malformed content does not."""
+    staging = store.stage("job-waveform")
+    canonical = b"canonical-audio"
+    waveform = b'{"schema_version":1,"buckets":1000,"duration_s":1.0,"peaks":[]}'
+    (staging / "canonical.wav").write_bytes(canonical)
+    (staging / "original_waveform.json").write_bytes(waveform)
+    artifact = store.commit_source(
+        staging,
+        "waveform",
+        _source_manifest(
+            "waveform",
+            [
+                _file_entry("canonical.wav", canonical, "canonical"),
+                _file_entry("original_waveform.json", waveform, "original_waveform"),
+            ],
+        ),
+    )
+
+    assert artifact.path_for("original_waveform") == artifact.directory / "original_waveform.json"
+
+    sidecar = artifact.path_for("original_waveform")
+    assert sidecar is not None
+    sidecar.write_bytes(b" " * len(waveform))
+    assert store.find_source("waveform") is not None
+    sidecar.unlink()
+    assert store.find_source("waveform") is None
+
+
+@pytest.mark.unit
+def test_a_listed_separation_waveform_is_required_but_malformed_content_still_loads(
+    store: ArtifactStore,
+) -> None:
+    """A Separation sidecar joins the integrity model; its content is presentation."""
+    _commit_source(store, "abc123")
+    staging = store.stage("job-separation-waveform")
+    vocals = b"vocals-audio"
+    waveform = b'{"schema_version":1,"buckets":1000,"duration_s":1.0,"peaks":[]}'
+    (staging / "vocals.wav").write_bytes(vocals)
+    (staging / "vocals_waveform.json").write_bytes(waveform)
+    artifact = store.commit_separation(
+        staging,
+        "abc123",
+        {
+            "schema_version": 1,
+            "kind": "separation",
+            "source_id": "abc123",
+            "stems": ["vocals"],
+            "files": [
+                _file_entry("vocals.wav", vocals, "vocals"),
+                _file_entry("vocals_waveform.json", waveform, "vocals_waveform"),
+            ],
+        },
+    )
+
+    sidecar = artifact.path_for("vocals_waveform")
+    assert sidecar == artifact.directory / "vocals_waveform.json"
+    assert sidecar is not None
+    sidecar.write_bytes(b" " * len(waveform))
+    assert store.find_separation("abc123") is not None
+
+    sidecar.unlink()
+    assert store.find_separation("abc123") is None
+
+
+@pytest.mark.unit
+def test_a_size_mismatched_waveform_sidecar_invalidates_the_set(store: ArtifactStore) -> None:
+    staging = store.stage("job-waveform-size")
+    canonical = b"canonical-audio"
+    waveform = b'{"schema_version":1,"buckets":1000,"duration_s":1.0,"peaks":[]}'
+    (staging / "canonical.wav").write_bytes(canonical)
+    (staging / "original_waveform.json").write_bytes(waveform)
+    artifact = store.commit_source(
+        staging,
+        "waveform-size",
+        _source_manifest(
+            "waveform-size",
+            [
+                _file_entry("canonical.wav", canonical, "canonical"),
+                _file_entry("original_waveform.json", waveform, "original_waveform"),
+            ],
+        ),
+    )
+    sidecar = artifact.path_for("original_waveform")
+    assert sidecar is not None
+    sidecar.write_bytes(waveform + b" ")
+
+    assert store.find_source("waveform-size") is None
+
+
+@pytest.mark.unit
+def test_a_render_waveform_sidecar_is_integrity_checked_but_never_parsed_by_lookup(
+    store: ArtifactStore,
+) -> None:
+    """A malformed render envelope keeps the set playable; a missing one does not."""
+    staging = store.stage("job-render-waveform")
+    preview = b"render-preview"
+    waveform = b'{"schema_version":1,"buckets":1000,"duration_s":1.0,"peaks":[]}'
+    (staging / "original_preview.mp3").write_bytes(preview)
+    (staging / "original_waveform.json").write_bytes(waveform)
+    artifact = store.commit_render(
+        staging,
+        "render-waveform",
+        {
+            "schema_version": 2,
+            "kind": "render",
+            "render_key": "render-waveform",
+            "source_id": "abc123",
+            "scope": "original",
+            "semitones": 3,
+            "files": [
+                _file_entry("original_preview.mp3", preview, "original_preview"),
+                _file_entry("original_waveform.json", waveform, "original_waveform"),
+            ],
+        },
+    )
+
+    sidecar = artifact.path_for("original_waveform")
+    assert sidecar is not None
+    sidecar.write_bytes(b" " * len(waveform))
+    assert store.find_render("render-waveform") is not None
+
+    sidecar.write_bytes(waveform + b" ")
+    assert store.find_render("render-waveform") is None
+
+    sidecar.write_bytes(waveform)
+    assert store.find_render("render-waveform") is not None
+    sidecar.unlink()
+    assert store.find_render("render-waveform") is None
+
+
+@pytest.mark.unit
 def test_a_routine_lookup_never_reads_audio_bytes(
     store: ArtifactStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:

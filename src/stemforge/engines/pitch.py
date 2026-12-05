@@ -222,8 +222,6 @@ class PitchEngine(Protocol):
         log: logging.Logger,
     ) -> None: ...
 
-    def peak_dbfs(self, path: Path, *, cancel: CancelToken, log: logging.Logger) -> float: ...
-
 
 # ---------------------------------------------------------------------------
 # Small helpers shared by the adapter
@@ -456,18 +454,6 @@ class RubberBandEngine:
             raise _render_failed(
                 f"the shifted Instrumental could not be summed: {error.code} {error.detail or ''}",
                 path=dst,
-            ) from error
-
-    def peak_dbfs(self, path: Path, *, cancel: CancelToken, log: logging.Logger) -> float:
-        cancel.check()
-        try:
-            return self._media.peak_dbfs(path, cancel=cancel, log=log)
-        except JobCancelled:
-            raise
-        except StemForgeError as error:
-            raise _render_failed(
-                f"the shifted peak could not be measured: {error.code} {error.detail or ''}",
-                path=path,
             ) from error
 
     # -- internals ----------------------------------------------------------

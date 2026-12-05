@@ -28,17 +28,17 @@ The app is not a marketing site. There is no hero, no gradient, no glass, no pla
 no oversized display type, and no light theme. The one image in the shell is the Badge, an amber
 disc with four ink bars; it appears in the rail and in About.
 
-![The StemForge Workspace after a Separation: the left rail lists the demo Track and the main pane shows the transport, the Mixer card with four Stem rows, the Pitch & Speed card at 100%, and Outputs listing the Original, Vocals, and Instrumental.](docs/screenshots/workspace.png)
+![The StemForge Workspace after a Separation: the left rail lists the demo Track and the main pane shows the transport with its Waveform strip, the Mixer card with four Stem rows, the Pitch & Speed card at 100%, and Outputs listing the Original, Vocals, and Instrumental.](docs/screenshots/workspace.png)
 
 *The Workspace after a Separation. The rail-and-detail shell keeps the Track list, the transport,
 and the Outputs card in one window; the Mixer card sits between the transport and the Pitch & Speed
-card, which sits at 100%.*
+card, which sits at 100%. The Waveform strip fills the width under the play control.*
 
-![The Pitch & Speed card set to plus three semitones and 90% Speed, with the +3 · 90% version selected and the rendered Vocals and Instrumental listed.](docs/screenshots/pitch.png)
+![The Pitch & Speed card set to plus three semitones and 90% Speed, the +3 · 90% version selected with the rendered Vocals and Instrumental listed, and the transport's Waveform strip above.](docs/screenshots/pitch.png)
 
-*A +3 semitone / 90% Speed Render, with the +3 · 90% version tab active and the older 100% and +2
-Render sets still available for A/B. The amber accent appears on the active tab, the primary action,
-and the progress fill, nowhere else.*
+*A +3 semitone / 90% Speed Render, with the +3 · 90% version tab active; the Waveform strip and
+Outputs follow that version. A/B is unlit because no Render set is at 100% Speed. The amber accent
+appears on the active tab, the primary action, and the progress fill, nowhere else.*
 
 ## 2. Colour Palette and Roles
 
@@ -325,36 +325,49 @@ failure icon for unavailable; the named repair is the state.
 
 **Anatomy.** `sf-transport` is a `panel` card with a `line` border, the 12 px radius, 12 px by 14 px
 padding, and a 14 px flex gap. The 42 px round play button is the one large control.
-`sf-transport-main` holds a baseline line and the seek slider. `sf-now-title` is 12.5 px at weight
-600 and ellipses; the time is 10.5 px mono dim; `sf-progress` is the slider with a 5 px track, no
-thumb, an accent selection, and a `line` remainder. `sf-transport-right` holds the A/B group, the
-Mixer toggle, and the compact Export button. `sf-ab` is a `well` field with a `line` border, 8 px
-radius, and 2 px padding; its label is 9.5 px uppercase dim. `sf-ab .q-btn.is-active` adds
-`accent-soft`, `accent`, and an inset `accent-line` ring. `sf-mixer-toggle` is a compact
-`sf-control` beside A/B; when the Mixer source is on it carries `is-active` with the same
-`accent-soft` fill and inset `accent-line` ring.
+`sf-transport-main` holds a baseline line and the Waveform. `sf-now-title` is 12.5 px at weight
+600 and ellipses; the time is 10.5 px mono dim. `sf-waveform` is a 36 px positioned strip that draws
+the peak envelope on two stacked canvases: the base is `line2`, the played overlay is `accent`
+clipped to the position, and the 2 px playhead is `accent`. The server hands the strip its
+normalised amplitudes as data and the page paints each bitmap once when the transport arrives and
+again when the strip settles to a new size, never on a frame loop. The placeholder is a dashed `line2`
+baseline.
+A transparent range input fills the strip so click, drag, arrow keys,
+Home/End, and focus stay native. `sf-transport-right` holds the A/B group, the Mixer toggle, and the
+compact Export button. `sf-ab` is a `well` field with a `line` border, 8 px radius, and 2 px padding;
+its label is 9.5 px uppercase dim. `sf-ab .q-btn.is-active` adds `accent-soft`, `accent`, and an
+inset `accent-line` ring. `sf-mixer-toggle` is a compact `sf-control` beside A/B; when the Mixer
+source is on it carries `is-active` with the same `accent-soft` fill and inset `accent-line` ring.
 
-**States.** Play toggles between play and pause. The slider is disabled when there is no preview or
-the host is degraded. A/B has one active side: Original or the newest Render at 100% Speed. When the
-active version is not that set, neither side is lit rather than mislabelling it. A visible fineprint
-reason explains a disabled B when a Render exists but none is at 100% Speed. The Mixer toggle is
-active only while the Mixer source is on, and absent when the active version carries no Stems. One
-hidden `<audio>` element, `.sf-player`, serves the whole page with `preload=none`; changing versions
-resets its source and position.
+**States.** Play toggles between play and pause. The strip is disabled when there is no preview or
+the host is degraded. A missing envelope sets `is-placeholder`, draws a dashed `line2` baseline, and
+keeps the strip seekable; a manifest-listed sidecar that is missing invalidates its set (ADR 0004),
+while a set that never listed one draws the placeholder. While the Mixer is the source the strip
+carries `is-mix` and dims the dry row's envelope, because the temporary mix has no envelope of its
+own. The played tint and playhead follow the audio element between server updates; the elapsed label
+and slider value still update once per second. A/B has one active side: Original or the newest Render
+at 100% Speed. When the active version is not that set, neither side is lit rather than mislabelling
+it. A visible fineprint reason explains a disabled B when a Render exists but none is at 100% Speed.
+The Mixer toggle is active only while the Mixer source is on, and absent when the active version
+carries no Stems. One hidden `<audio>` element, `.sf-player`, serves the whole page with
+`preload=none`; changing versions resets its source and position.
 
 **Classes.** `sf-transport`, `sf-play-lg`, `sf-transport-main`, `sf-transport-line`, `sf-now-title`,
-`sf-transport-time`, `sf-progress`, `sf-transport-right`, `sf-ab`, `sf-ab-label`, `is-active`,
-`sf-player`.
+`sf-transport-time`, `sf-waveform`, `sf-waveform-canvas`, `sf-waveform-played`,
+`sf-waveform-playhead`, `sf-waveform-hit`, `sf-waveform-svg`, `is-mix`, `is-placeholder`,
+`sf-transport-right`, `sf-ab`, `sf-ab-label`, `is-active`, `sf-player`.
 
 **Do.** Keep one player and one transport for the page. Route every play action through the same
-preview state, including the Mixer source.
+preview state, including the Mixer source. Keep the seek control native underneath the drawing so
+keyboard and screen-reader behaviour survive.
 
-**Don't.** Do not add native audio controls, do not create a second `<audio>`, and do not carry a
+**Don't.** Do not add native audio controls, a second `<audio>`, a second seek slider, or per-row
+Waveforms. Do not draw a spectrum, spectrogram, or visualizer, add zoom or editing, or carry a
 playback position across a version change. Do not keep the Mixer on across A/B.
 
 ### Mixer
 
-![The Mixer on the +3 · 90% Render: the Mixer toggle is active, now-playing reads Mixer · +3 · 90%, Vocals is soloed in amber at +3.0 dB, and the other Stems sit at their own gains.](docs/screenshots/mixer.png)
+![The Mixer on the +3 · 90% Render: the Mixer toggle is active, now-playing reads Mixer · +3 · 90%, Vocals is soloed in amber at +3.0 dB, the Waveform strip is dimmed for the Mixer source, and the other Stems sit at their own gains.](docs/screenshots/mixer.png)
 
 *The Mixer on the +3 · 90% Render. One card carries the per-Stem gain, Mute, and Solo; the same
 transport plays the temporary lossless preview.*
@@ -403,9 +416,9 @@ or shows the Export status bar. The progress value is the Job's own progress, ne
 value. A stalled Separation adds `sf-stall` inside its card rather than replacing the bar.
 
 **Classes.** `sf-jobbar`, `sf-job-text`, `sf-job-detail`, `sf-job-progress`, `sf-job-pct`,
-`sf-dot is-run`, `sf-bar`; `sf-progress` belongs to the transport, not the Job bar.
+`sf-dot is-run`, `sf-bar`; `sf-waveform` belongs to the transport, not the Job bar.
 
-**Do.** Keep one Job bar for the one active Job. Use `sf-bar` for a passive meter and `sf-progress`
+**Do.** Keep one Job bar for the one active Job. Use `sf-bar` for a passive meter and `sf-waveform`
 for the seek control.
 
 **Don't.** Do not stack a second progress bar, add a spinner, or move the Job bar into a card.

@@ -24,13 +24,16 @@ from stemforge import errors
 from stemforge.application import ServiceEngines, WorkspaceService
 from stemforge.artifacts import ArtifactStore, estimate_import_bytes
 from stemforge.domain.cancellation import CancelToken
+from stemforge.domain.waveform import WAVEFORM_BUCKET_COUNT, parse_waveform_document
 from stemforge.engines.media import (
     CanonicalMetadata,
     DecodeResult,
     FfmpegTool,
     MediaInfo,
     MediaTool,
+    WaveformMeasurement,
 )
+from stemforge.errors import StemForgeError
 from stemforge.jobs import JobRunner, JobState
 from stemforge.platform import binaries
 from stemforge.platform.paths import AppPaths
@@ -183,9 +186,20 @@ def test_local_import_commits_a_source_track_and_recent_file(
     assert manifest["metadata"]["title"] == "three-seconds"
     assert manifest["downmixed"] is False
     roles = {entry["role"]: entry["path"] for entry in manifest["files"]}
-    assert {"native", "canonical", "preview"} <= set(roles)
+    assert {"native", "canonical", "preview", "original_waveform"} <= set(roles)
     for relative in roles.values():
         assert (source_dir / relative).is_file()
+
+    waveform_payload = json.loads(
+        (source_dir / roles["original_waveform"]).read_text(encoding="utf-8")
+    )
+    assert waveform_payload["schema_version"] == 1
+    assert waveform_payload["buckets"] == WAVEFORM_BUCKET_COUNT
+    assert waveform_payload["duration_s"] == pytest.approx(3.0, abs=0.05)
+    assert len(waveform_payload["peaks"]) == WAVEFORM_BUCKET_COUNT
+    waveform = parse_waveform_document(waveform_payload)
+    assert waveform is not None
+    assert max(waveform.peaks) == pytest.approx(1.0, abs=0.05)
 
     tool = FfmpegTool()
     canonical = tool.probe(source_dir / roles["canonical"])
@@ -206,6 +220,12 @@ def test_local_import_commits_a_source_track_and_recent_file(
     assert track.source.canonical_path.is_file()
     assert track.title == "three-seconds"
     assert track.source.downmixed is False
+
+    resolved = harness.service.waveform(track, "original")
+    assert resolved is not None
+    assert resolved.duration_s == pytest.approx(3.0, abs=0.05)
+    assert len(resolved.peaks) == WAVEFORM_BUCKET_COUNT
+    assert harness.service.waveform(track, "render:not-a-set:original") is None
 
     recent = harness.service.recent_files()
     assert len(recent) == 1
@@ -330,6 +350,60 @@ def test_reimporting_the_same_bytes_keeps_one_track(
 # --- Coded failures --------------------------------------------------------
 
 
+class FailingWaveformTool(FfmpegTool):
+    """A real adapter whose envelope pass fails after the canonical decode."""
+
+    def measure_waveform(
+        self, path: Path, *, cancel: CancelToken, log: logging.Logger
+    ) -> WaveformMeasurement:
+        raise StemForgeError(
+            errors.MEDIA_ENCODE_FAILED,
+            "ffmpeg could not measure the Waveform",
+            retryable=True,
+            context={"path": str(path)},
+        )
+
+
+def test_a_waveform_failure_fails_the_job_and_discards_staging(
+    tmp_path: Path, three_second_wav: Path
+) -> None:
+    source_id = hashlib.blake2b(three_second_wav.read_bytes(), digest_size=32).hexdigest()
+
+    with Harness(tmp_path / "home", media=FailingWaveformTool()) as harness:
+        job_id = harness.service.import_local(three_second_wav)
+        assert harness.runner.wait_idle(timeout=120) is True
+        snapshot = harness.runner.snapshot(job_id)
+
+        assert snapshot.state is JobState.FAILED
+        assert snapshot.error_code == errors.MEDIA_ENCODE_FAILED
+        assert not (harness.paths.cache / "sources" / source_id).exists()
+        assert not (harness.paths.cache / "staging" / job_id).exists()
+        assert harness.service.snapshot().tracks == ()
+
+
+def test_a_waveform_write_failure_fails_the_job_and_discards_staging(
+    tmp_path: Path,
+    three_second_wav: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def denied(*args: object, **kwargs: object) -> None:
+        raise StemForgeError(errors.STORAGE_PERMISSION_DENIED, "sidecar write denied")
+
+    monkeypatch.setattr("stemforge.pipeline.waveform.write_waveform_sidecar", denied)
+    source_id = hashlib.blake2b(three_second_wav.read_bytes(), digest_size=32).hexdigest()
+
+    with Harness(tmp_path / "home", media=FfmpegTool()) as harness:
+        job_id = harness.service.import_local(three_second_wav)
+        assert harness.runner.wait_idle(timeout=120) is True
+        snapshot = harness.runner.snapshot(job_id)
+
+        assert snapshot.state is JobState.FAILED
+        assert snapshot.error_code == errors.STORAGE_PERMISSION_DENIED
+        assert not (harness.paths.cache / "sources" / source_id).exists()
+        assert not (harness.paths.cache / "staging" / job_id).exists()
+        assert harness.service.snapshot().tracks == ()
+
+
 def test_a_source_over_thirty_minutes_fails_with_import_too_long(
     thirty_one_minute_wav: Path, real_harness: Harness
 ) -> None:
@@ -398,8 +472,8 @@ class BlockingMedia:
     def sum_wavs(self, *args: object, **kwargs: object) -> None:
         raise AssertionError("summing must not run during import")
 
-    def peak_dbfs(self, *args: object, **kwargs: object) -> float:
-        raise AssertionError("peak measurement must not run after cancellation")
+    def measure_waveform(self, *args: object, **kwargs: object) -> WaveformMeasurement:
+        raise AssertionError("waveform measurement must not run after cancellation")
 
 
 def test_cancelling_mid_decode_leaves_no_visible_artifact(

@@ -1,4 +1,4 @@
-"""``MediaTool``: probe, decode, encode, sum, and peak via FFmpeg.
+"""``MediaTool``: probe, decode, encode, sum, and measure peaks via FFmpeg.
 
 One adapter owns every FFmpeg/ffprobe invocation in the application. It
 validates what it produced with ffprobe before returning, writes only
@@ -27,6 +27,7 @@ from typing import Protocol, cast
 from stemforge import errors
 from stemforge.domain.cancellation import CancelToken
 from stemforge.domain.roles import ALL_STEM_ROLES
+from stemforge.domain.waveform import WAVEFORM_BUCKET_COUNT
 from stemforge.errors import StemForgeError
 from stemforge.platform import binaries, process
 
@@ -42,6 +43,7 @@ ERROR_TAIL_CHARS = 2_000
 
 _SOXR_LINE = re.compile(r"^\s*soxr\s+\d", re.MULTILINE)
 _PEAK_LEVEL = re.compile(r"Peak level dB:\s*(-inf|-?\d+(?:\.\d+)?)")
+_WINDOW_PEAK = re.compile(r"^lavfi\.astats\.\d+\.Peak_level=(.+)$")
 _IMAGE_SUFFIXES: Mapping[str, str] = {
     "mjpeg": ".jpg",
     "jpeg": ".jpg",
@@ -103,6 +105,21 @@ class DecodeResult:
     sample_rate: int
     channels: int
     downmixed: bool
+
+
+@dataclass(frozen=True, slots=True)
+class WaveformMeasurement:
+    """One decode's overall sample peak and its bucketed peak envelope.
+
+    ``peak_dbfs`` is the loudest window peak in dBFS (``-inf`` for digital
+    silence). ``peaks`` carries exactly
+    :data:`~stemforge.domain.waveform.WAVEFORM_BUCKET_COUNT` linear amplitudes,
+    the mono peak ``max(|L|, |R|)`` of each bucket, and may exceed full scale.
+    """
+
+    peak_dbfs: float
+    duration_s: float
+    peaks: tuple[float, ...]
 
 
 class ExportFormat(StrEnum):
@@ -303,7 +320,9 @@ class MediaTool(Protocol):
         self, srcs: Sequence[Path], dst: Path, *, cancel: CancelToken, log: logging.Logger
     ) -> None: ...
 
-    def peak_dbfs(self, path: Path, *, cancel: CancelToken, log: logging.Logger) -> float: ...
+    def measure_waveform(
+        self, path: Path, *, cancel: CancelToken, log: logging.Logger
+    ) -> WaveformMeasurement: ...
 
     def mix_stems(
         self,
@@ -659,42 +678,67 @@ class FfmpegTool:
             log=log,
         )
 
-    def peak_dbfs(
+    def measure_waveform(
         self,
         path: Path,
         *,
         cancel: CancelToken,
         log: logging.Logger,
-    ) -> float:
+    ) -> WaveformMeasurement:
+        """Measure one file's overall peak and its peak envelope in one decode.
+
+        The window size keeps the envelope at exactly
+        :data:`~stemforge.domain.waveform.WAVEFORM_BUCKET_COUNT` buckets: a
+        remainder of more than one window is merged into the last bucket by
+        maximum, and a file too short to fill the envelope is padded with
+        silence. ``astats`` is reset per window and the per-channel ``Peak_level``
+        lines are reduced to the loudest channel, which is the mono peak the
+        Waveform draws.
+        """
         cancel.check()
+        source = self.probe(path)
+        total_samples = round(source.duration_s * source.sample_rate)
+        if total_samples <= 0:
+            raise _probe_error(path, "source has no measurable samples")
+        window = max(1, total_samples // WAVEFORM_BUCKET_COUNT)
+        argv = [
+            str(self.ffmpeg),
+            "-hide_banner",
+            "-nostats",
+            "-v",
+            "error",
+            "-nostdin",
+            "-i",
+            str(path),
+            "-map",
+            "0:a:0",
+            "-af",
+            (f"asetnsamples=n={window}:p=0,astats=metadata=1:reset=1,ametadata=mode=print:file=-"),
+            "-f",
+            "null",
+            "-",
+        ]
+        log.debug("media: measure waveform %s", _describe(argv))
         try:
             run = process.run_capture(
-                [
-                    str(self.ffmpeg),
-                    "-hide_banner",
-                    "-nostats",
-                    "-v",
-                    "info",
-                    "-nostdin",
-                    "-i",
-                    str(path),
-                    "-af",
-                    "astats",
-                    "-f",
-                    "null",
-                    "-",
-                ],
+                argv,
                 cancel_check=cancel.check,
                 on_stderr_line=lambda line: log.debug("ffmpeg: %s", line),
             )
         except TimeoutError as error:
-            raise _probe_error(path, "peak measurement timed out") from error
+            raise _probe_error(path, "waveform measurement timed out") from error
         if not run.ok:
             raise _probe_error(path, _tail(run.stderr))
-        peak = _read_peak(run.stderr)
-        if peak is None:
-            raise _probe_error(path, "astats reported no peak")
-        return peak
+        windows = _read_window_peaks(run.stdout)
+        if not windows:
+            raise _probe_error(path, "astats reported no windows")
+        peak_dbfs = max(windows)
+        buckets = _fold_buckets(windows)
+        return WaveformMeasurement(
+            peak_dbfs=peak_dbfs,
+            duration_s=source.duration_s,
+            peaks=tuple(_linear_peak(value) for value in buckets),
+        )
 
     def mix_stems(
         self,
@@ -1139,6 +1183,54 @@ def _read_peak(text: str) -> float | None:
     if not matches:
         return None
     return max(float("-inf") if value == "-inf" else float(value) for value in matches)
+
+
+def _read_window_peaks(text: str) -> list[float]:
+    """The loudest channel peak in each ``ametadata`` window, in sample order."""
+    windows: list[float] = []
+    for block in text.split("frame:")[1:]:
+        loudest = float("-inf")
+        for line in block.splitlines():
+            match = _WINDOW_PEAK.match(line.strip())
+            if match is None:
+                continue
+            level = _db_level(match.group(1))
+            if level is not None and level > loudest:
+                loudest = level
+        windows.append(loudest)
+    return windows
+
+
+def _db_level(value: str) -> float | None:
+    if value == "-inf":
+        return float("-inf")
+    try:
+        number = float(value)
+    except ValueError:
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _fold_buckets(windows: list[float]) -> list[float]:
+    """Exactly 1,000 buckets: merge an oversized tail, pad a short file.
+
+    ``asetnsamples`` emits one window per bucket plus any remainder. Merging the
+    remainder into the last bucket by maximum keeps every sample represented,
+    so a loud final partial window cannot fall off the strip.
+    """
+    if len(windows) > WAVEFORM_BUCKET_COUNT:
+        windows = [
+            *windows[: WAVEFORM_BUCKET_COUNT - 1],
+            max(windows[WAVEFORM_BUCKET_COUNT - 1 :]),
+        ]
+    missing = WAVEFORM_BUCKET_COUNT - len(windows)
+    return [*windows, *(float("-inf") for _ in range(missing))]
+
+
+def _linear_peak(dbfs: float) -> float:
+    if dbfs == float("-inf"):
+        return 0.0
+    return max(0.0, 10 ** (dbfs / 20))
 
 
 def _partial_path(dst: Path) -> Path:

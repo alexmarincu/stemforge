@@ -60,8 +60,14 @@ from stemforge.engines.youtube import (
 )
 from stemforge.errors import JobCancelled, StemForgeError
 from stemforge.jobs.job import JobContext
-from stemforge.pipeline.import_job import CANONICAL_NAME, PREVIEW_NAME
+from stemforge.pipeline.import_job import (
+    CANONICAL_NAME,
+    ORIGINAL_WAVEFORM_NAME,
+    ORIGINAL_WAVEFORM_ROLE,
+    PREVIEW_NAME,
+)
 from stemforge.pipeline.source_manifest import source_manifest
+from stemforge.pipeline.waveform import measure_and_write_waveform
 
 __all__ = [
     "STAGE_CHECKING",
@@ -196,7 +202,14 @@ def run_youtube_import(
             log=ctx.log,
         )
         ctx.progress(0.86, stage=STAGE_DECODING, stage_code=STAGE_YOUTUBE_DECODING)
-        peak_dbfs = media.peak_dbfs(decoded.path, cancel=ctx.cancel, log=ctx.log)
+        waveform_path = staging / ORIGINAL_WAVEFORM_NAME
+        peak_dbfs = measure_and_write_waveform(
+            media,
+            decoded.path,
+            waveform_path,
+            cancel=ctx.cancel,
+            log=ctx.log,
+        )
         gain_db = 0.0 if peak_dbfs <= 0.0 else -1.0 - peak_dbfs
         ctx.cancel.check()
 
@@ -235,6 +248,7 @@ def run_youtube_import(
             native_path=native_path,
             canonical_path=decoded.path,
             preview_path=preview_path,
+            waveform_path=waveform_path,
             duration_s=decoded.duration_s,
             sample_rate=decoded.sample_rate,
             channels=decoded.channels,
@@ -374,7 +388,14 @@ def _recover_from_native(
             log=ctx.log,
         )
         ctx.progress(0.86, stage=STAGE_DECODING, stage_code=STAGE_YOUTUBE_DECODING)
-        peak_dbfs = media.peak_dbfs(decoded.path, cancel=ctx.cancel, log=ctx.log)
+        waveform_path = staging / ORIGINAL_WAVEFORM_NAME
+        peak_dbfs = measure_and_write_waveform(
+            media,
+            decoded.path,
+            waveform_path,
+            cancel=ctx.cancel,
+            log=ctx.log,
+        )
         gain_db = 0.0 if peak_dbfs <= 0.0 else -1.0 - peak_dbfs
         ctx.cancel.check()
 
@@ -411,6 +432,7 @@ def _recover_from_native(
             native_path=native_target,
             canonical_path=decoded.path,
             preview_path=preview_path,
+            waveform_path=waveform_path,
             duration_s=decoded.duration_s,
             sample_rate=decoded.sample_rate,
             channels=decoded.channels,
@@ -627,6 +649,7 @@ def _source_manifest(
     native_path: Path,
     canonical_path: Path,
     preview_path: Path,
+    waveform_path: Path,
     duration_s: float,
     sample_rate: int,
     channels: int,
@@ -666,6 +689,7 @@ def _source_manifest(
             _file_entry(native_path, "native"),
             _file_entry(canonical_path, "canonical"),
             _file_entry(preview_path, "preview"),
+            _file_entry(waveform_path, ORIGINAL_WAVEFORM_ROLE),
         ],
         extra={
             "origin_url": origin,

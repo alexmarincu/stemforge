@@ -365,7 +365,7 @@ def _assert_duration(actual: float, expected: float = DURATION_S) -> None:
 
 
 def _peaks(media: FfmpegTool, path: Path) -> float:
-    return media.peak_dbfs(path, cancel=CancelToken(), log=LOG)
+    return media.measure_waveform(path, cancel=CancelToken(), log=LOG).peak_dbfs
 
 
 def _assert_no_partial(directory: Path) -> None:

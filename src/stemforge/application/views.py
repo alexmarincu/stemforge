@@ -158,6 +158,19 @@ class PreviewTarget:
     label: LabelRef = field(default_factory=LabelRef)
 
 
+@dataclass(frozen=True, slots=True)
+class WaveformView:
+    """One playable output's peak envelope as the transport draws it.
+
+    ``peaks`` is exactly 1,000 linear amplitudes read from the output's own
+    sidecar; ``duration_s`` is the duration recorded with them. A missing or
+    malformed sidecar resolves to ``None`` rather than an empty envelope.
+    """
+
+    duration_s: float
+    peaks: tuple[float, ...]
+
+
 MixPreviewStatus = Literal["idle", "rendering", "ready", "failed"]
 """Where one Mixer preview render is in its latest-wins lifecycle."""
 

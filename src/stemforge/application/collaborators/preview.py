@@ -10,11 +10,13 @@ from urllib.parse import quote
 from stemforge.application.identity import separation_key
 from stemforge.application.renders import RenderView, render_scope, render_semitones, render_views
 from stemforge.application.state import WorkspaceState
-from stemforge.application.views import PreviewTarget
+from stemforge.application.views import PreviewTarget, WaveformView
 from stemforge.artifacts import ArtifactStore, RenderArtifact
 from stemforge.domain.display import ORIGINAL_LABEL_KEY, LabelRef, role_label_key
 from stemforge.domain.models import RenderScope, Track
 from stemforge.domain.roles import INSTRUMENTAL_ROLE, presentation_roles
+from stemforge.domain.waveform import waveform_role
+from stemforge.pipeline.waveform import read_waveform_sidecar
 
 ORIGINAL_PREVIEW_KEY: Final = "original"
 RENDER_MEMBER_PREFIX: Final = "render:"
@@ -81,6 +83,25 @@ class PreviewService:
         if track is None:
             return False
         return self._servable_relative(self._preview_path(track, key)) is not None
+
+    def waveform(self, track: Track, key: str) -> WaveformView | None:
+        """Resolve the Waveform for one issued preview key, or ``None``.
+
+        Only the requested output's sidecar is read, so building the version
+        tabs never parses every output. ``original`` is the Import output, a
+        bare Render key is that set's primary output, and
+        ``render:<key>:<role>`` is one named member; a Separation key resolves
+        once its Job commits envelopes. A missing, malformed, wrong-schema,
+        wrong-count, non-finite, or negative sidecar is a placeholder, never an
+        error and never a reason to invalidate the set.
+        """
+        path = self._waveform_path(track, key)
+        if path is None:
+            return None
+        waveform = read_waveform_sidecar(path)
+        if waveform is None:
+            return None
+        return WaveformView(duration_s=waveform.duration_s, peaks=waveform.peaks)
 
     def preview_targets(self, track_id: str) -> tuple[PreviewTarget, ...]:
         """The playable previews for one Track, original first.
@@ -215,6 +236,64 @@ class PreviewService:
         if role is None:
             return None
         return self._preview_url(view.artifact.path_for(role))
+
+    def _waveform_path(self, track: Track, key: str) -> Path | None:
+        """The sidecar for one output key, before parsing it.
+
+        The dispatch mirrors ``_preview_path`` so the same key forms keep
+        resolving their own output's envelope.
+        """
+        if key == ORIGINAL_PREVIEW_KEY:
+            artifact = self._artifacts.find_source(track.source_id)
+            if artifact is None:
+                return None
+            return artifact.path_for(waveform_role(ORIGINAL_PREVIEW_KEY))
+        if key.startswith(RENDER_MEMBER_PREFIX):
+            return self._render_member_waveform_path(track, key)
+        if ":" in key:
+            return self._separation_member_waveform_path(track, key)
+        return self._render_primary_waveform_path(track, key)
+
+    def _render_primary_waveform_path(self, track: Track, render_key: str) -> Path | None:
+        """The envelope of the one primary output a Render set plays."""
+        artifact = self._artifacts.find_render(render_key)
+        if artifact is None or artifact.source_id != track.source_id:
+            return None
+        scope = _offered_render_scope(artifact)
+        if scope is None:
+            return None
+        role = _render_primary_role(scope)
+        if role is None:
+            return None
+        return artifact.path_for(waveform_role(role.removesuffix("_preview")))
+
+    def _render_member_waveform_path(self, track: Track, key: str) -> Path | None:
+        """The envelope of one named member of a Render set."""
+        render_key, _, role = key.removeprefix(RENDER_MEMBER_PREFIX).rpartition(":")
+        if not render_key or not role:
+            return None
+        artifact = self._artifacts.find_render(render_key)
+        if artifact is None or artifact.source_id != track.source_id:
+            return None
+        scope = _offered_render_scope(artifact)
+        if scope is None:
+            return None
+        file_role = _render_member_role(scope, role, artifact.stem_roles)
+        if file_role is None:
+            return None
+        return artifact.path_for(waveform_role(file_role.removesuffix("_preview")))
+
+    def _separation_member_waveform_path(self, track: Track, key: str) -> Path | None:
+        """The sidecar for one ``<set_key>:<stem>`` row, never a sibling's."""
+        set_key, _, stem = key.rpartition(":")
+        if not set_key:
+            return None
+        artifact = self._artifacts.find_separation(track.source_id)
+        if artifact is None or separation_key(artifact) != set_key:
+            return None
+        if stem not in presentation_roles(artifact.stem_roles):
+            return None
+        return artifact.path_for(waveform_role(stem))
 
     def _preview_path(self, track: Track, key: str) -> Path | None:
         if key == ORIGINAL_PREVIEW_KEY:

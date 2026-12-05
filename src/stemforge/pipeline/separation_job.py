@@ -54,6 +54,7 @@ from stemforge.domain.progress import (
     context_progress,
 )
 from stemforge.domain.roles import INSTRUMENTAL_ROLE, STEM_ROLES, non_vocal_roles
+from stemforge.domain.waveform import waveform_role, waveform_sidecar_name
 from stemforge.engines.media import (
     CANONICAL_CHANNELS,
     CANONICAL_CODEC,
@@ -76,6 +77,7 @@ from stemforge.jobs.job import JobContext
 from stemforge.models import MODEL_NAME, ModelSpec, ModelStore, ModelWeightFile
 from stemforge.models.store import sha256_file
 from stemforge.pipeline.gain import max_peak_dbfs, presentation_gain
+from stemforge.pipeline.waveform import measure_and_write_waveform
 from stemforge.worker_protocol import block_count
 
 __all__ = [
@@ -300,9 +302,18 @@ def run_separation_job(
             CodedText("measuring the set peak", code=DETAIL_SEPARATION_MEASURING_PEAK),
         )
         peaks: dict[str, float] = {}
+        waveforms: dict[str, Path] = {}
         for role, path in masters.items():
             cancel.check()
-            peaks[role] = media.peak_dbfs(path, cancel=cancel, log=log)
+            sidecar = staging / waveform_sidecar_name(role)
+            peaks[role] = measure_and_write_waveform(
+                media,
+                path,
+                sidecar,
+                cancel=cancel,
+                log=log,
+            )
+            waveforms[role] = sidecar
         gain_db = presentation_gain(peaks.values())
         emit(GAIN_END, STAGE_GAIN, "")
         cancel.check()
@@ -327,6 +338,7 @@ def run_separation_job(
             previews[role] = preview
             files.append(_file_entry(masters[role], role))
             files.append(_file_entry(preview, f"{role}_preview"))
+            files.append(_file_entry(waveforms[role], waveform_role(role)))
             emit(
                 GAIN_END + (PREVIEWS_END - GAIN_END) * (index + 1) / len(preview_roles),
                 STAGE_PREVIEWS,

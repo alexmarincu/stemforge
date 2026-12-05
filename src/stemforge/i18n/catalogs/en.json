@@ -359,6 +359,7 @@
   "page.outputs_title": "Outputs",
   "page.outputs_unavailable": "Preview unavailable.",
   "page.pitch_earlier_separation": "based on an earlier separation",
+  "page.playback_position_aria_label": "Playback position",
   "page.playback_unavailable_tooltip": "Playback unavailable",
   "page.recent_days_ago": {
     "one": "{count} d ago",

@@ -14,6 +14,7 @@ the whole page. Pitch and Separation contribute requests and job state only.
 from __future__ import annotations
 
 import contextlib
+import json
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -41,6 +42,7 @@ from stemforge.application import (
     PreflightView,
     PreviewTarget,
     TrackOutputView,
+    WaveformView,
     WorkspaceService,
 )
 from stemforge.domain.display import LabelRef, role_label_key
@@ -102,6 +104,180 @@ RECENT_VISIBLE: Final = 3
 # The visible A/B reason is referenced by the disabled B button's
 # aria-describedby so the explanation survives every transport rebuild.
 AB_REASON_ID: Final = "ab-reason"
+
+# The played tint and playhead move on every media update; the server keeps the
+# whole-second label and the native input's value. Keeping the drawing in CSS
+# makes the strip smooth between throttled round trips without a JS clock.
+PLAYBACK_PROGRESS_JS: Final = """
+(event) => {
+  const root = document.querySelector('.sf-waveform');
+  if (root) {
+    const duration = parseFloat(root.dataset.duration || '0');
+    if (duration > 0) {
+      const progress = Math.min(1, Math.max(0, event.target.currentTime / duration));
+      root.style.setProperty('--sf-waveform-progress', String(progress));
+    }
+    // Keep the native input's live value in step with playback so an arrow-key
+    // step starts from where the media clock is, not from the last click.
+    const seek = root.querySelector('.sf-waveform-hit');
+    if (seek) {
+      const total = Math.max(0, Math.round(event.target.currentTime));
+      const hours = Math.floor(total / 3600);
+      const minutes = Math.floor((total % 3600) / 60);
+      const seconds = String(total % 60).padStart(2, '0');
+      const position = hours > 0
+        ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}`
+        : `${minutes}:${seconds}`;
+      seek.value = String(Math.min(event.target.currentTime, parseFloat(seek.max)));
+      seek.setAttribute('aria-valuetext', position);
+    }
+  }
+  emit(event.target.currentTime);
+}
+"""
+SEEK_PROGRESS_JS: Final = """
+(event) => {
+  const root = event.target.closest('.sf-waveform');
+  const value = parseFloat(event.target.value);
+  if (root) {
+    const duration = parseFloat(root.dataset.duration || '0');
+    if (duration > 0) {
+      root.style.setProperty(
+        '--sf-waveform-progress',
+        String(Math.min(1, Math.max(0, value / duration)))
+      );
+    }
+  }
+  emit(value);
+}
+"""
+
+WAVEFORM_VIEW_WIDTH: Final = 1_000.0
+WAVEFORM_HEIGHT: Final = 36.0
+
+# A canvas strip is one bitmap, so a page-wide repaint does not re-lay out a
+# thousand-point path; the drawing only changes when a new transport arrives or
+# the strip settles to a size. This is event-driven, not a frame loop.
+WAVEFORM_DRAW_JS: Final = """
+(() => {
+  if (window.sfDrawWaveforms) return;
+  const sfDrawWaveform = (canvas, peaks, dpr) => {
+    const cssWidth = canvas.clientWidth;
+    const cssHeight = canvas.clientHeight;
+    // Before layout the strip has no size; the ResizeObserver draws it once
+    // the browser has settled the real width and height.
+    if (cssWidth <= 0 || cssHeight <= 0) return;
+    const width = Math.round(cssWidth * dpr);
+    const height = Math.round(cssHeight * dpr);
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, width, height);
+    ctx.fillStyle = getComputedStyle(canvas).color;
+    const middle = height / 2;
+    const reach = middle - dpr;
+    const step = width / peaks.length;
+    ctx.beginPath();
+    ctx.moveTo(0, middle);
+    peaks.forEach((peak, index) => {
+      ctx.lineTo((index + 0.5) * step, middle - peak * reach);
+    });
+    for (let index = peaks.length - 1; index >= 0; index -= 1) {
+      ctx.lineTo((index + 0.5) * step, middle + peaks[index] * reach);
+    }
+    ctx.closePath();
+    ctx.fill();
+  };
+  const sfObservedStrips = new WeakSet();
+  const sfResizeObserver = new ResizeObserver((entries) => {
+    const dpr = window.devicePixelRatio || 1;
+    for (const entry of entries) {
+      const strip = entry.target;
+      const peaks = JSON.parse(strip.dataset.peaks || '[]');
+      strip.querySelectorAll('canvas.sf-waveform-canvas').forEach((canvas) => {
+        sfDrawWaveform(canvas, peaks, dpr);
+      });
+    }
+  });
+  const sfObserveStrip = (strip) => {
+    if (sfObservedStrips.has(strip)) return;
+    sfObservedStrips.add(strip);
+    sfResizeObserver.observe(strip);
+  };
+  const sfUnobserveStrips = (node) => {
+    if (!(node instanceof Element)) return;
+    const strips = [];
+    if (node.matches('.sf-waveform[data-peaks]')) strips.push(node);
+    node.querySelectorAll('.sf-waveform[data-peaks]').forEach((strip) => strips.push(strip));
+    strips.forEach((strip) => {
+      // A rebuilt transport replaces its strip; the observer must let the
+      // removed canvas bitmaps go instead of retaining them for the page's life.
+      sfResizeObserver.unobserve(strip);
+      sfObservedStrips.delete(strip);
+    });
+  };
+  window.sfDrawWaveforms = () => {
+    const dpr = window.devicePixelRatio || 1;
+    document.querySelectorAll('.sf-waveform[data-peaks]').forEach((strip) => {
+      sfObserveStrip(strip);
+      const peaks = JSON.parse(strip.dataset.peaks || '[]');
+      strip.querySelectorAll('canvas.sf-waveform-canvas').forEach((canvas) => {
+        sfDrawWaveform(canvas, peaks, dpr);
+      });
+    });
+  };
+  new MutationObserver((records) => {
+    let needsDraw = false;
+    for (const record of records) {
+      if (record.type === 'attributes') {
+        needsDraw = true;
+        continue;
+      }
+      for (const node of record.removedNodes) {
+        sfUnobserveStrips(node);
+      }
+      for (const node of record.addedNodes) {
+        if (!(node instanceof Element)) continue;
+        if (
+          node.matches('.sf-waveform[data-peaks]') ||
+          node.querySelector('.sf-waveform[data-peaks]')
+        ) {
+          needsDraw = true;
+        }
+      }
+    }
+    if (needsDraw) window.sfDrawWaveforms();
+  }).observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['data-peaks'],
+  });
+  window.sfDrawWaveforms();
+})();
+"""
+
+
+def _waveform_amplitudes(waveform: WaveformView) -> list[float]:
+    """One envelope normalised to the strip's drawable 0-1 range.
+
+    Every non-silent envelope is scaled by its own loudest peak, so a quiet Stem
+    fills the strip and a hot master scales down instead of clipping. The
+    normalisation is draw-time only: the sidecar and the cache keep the measured
+    linear amplitudes.
+    """
+    peaks = waveform.peaks or (0.0,)
+    loudest = max(peaks)
+    scale = 1.0 / loudest if loudest > 0.0 else 1.0
+    return [round(min(1.0, max(0.0, peak * scale)), 4) for peak in peaks]
+
+
+def _waveform_placeholder_markup() -> str:
+    """The dashed baseline drawn when an output has no readable envelope."""
+    middle = WAVEFORM_HEIGHT / 2
+    return f'<line x1="0" y1="{middle}" x2="{WAVEFORM_VIEW_WIDTH}" y2="{middle}"/>'
+
 
 SHELL_CSS: Final = (
     theme.TOKENS_CSS
@@ -309,6 +485,25 @@ SHELL_CSS: Final = (
 .sf-progress .q-slider__track-container--h { padding: 0; }
 .sf-progress .q-slider__track { background: var(--line) !important; border-radius: 999px; }
 .sf-progress .q-slider__selection { border-radius: inherit; }
+.sf-waveform { position: relative; width: 100%; height: 36px; }
+.sf-waveform-svg { display: block; width: 100%; height: 36px; }
+.sf-waveform-canvas { display: block; width: 100%; height: 36px; color: var(--line2); }
+.sf-waveform-played { position: absolute; inset: 0; color: var(--accent);
+  clip-path: inset(0 calc(100% - var(--sf-waveform-progress, 0) * 100%) 0 0);
+  /* One media update lands every ~266 ms on this host; bridging it keeps the
+     played edge and playhead gliding instead of standing still between events. */
+  transition: clip-path 260ms linear; }
+.sf-waveform-playhead { position: absolute; top: 0; bottom: 0; width: 2px;
+  left: calc(var(--sf-waveform-progress, 0) * 100%); transform: translateX(-1px);
+  background: var(--accent); transition: left 260ms linear; pointer-events: none; }
+.sf-waveform-hit { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0;
+  padding: 0; opacity: 0; cursor: pointer; }
+.sf-waveform:focus-within { outline: 2px solid var(--accent);
+  outline-offset: 2px; border-radius: 4px; }
+.sf-waveform-hit:disabled { cursor: default; }
+.sf-waveform.is-placeholder .sf-waveform-svg line { stroke: var(--line2);
+  stroke-width: 1.5; stroke-dasharray: 4 5; }
+.sf-waveform.is-mix .sf-waveform-canvas { opacity: 0.45; }
 .sf-transport-right { display: flex; align-items: center; gap: 8px; flex: none; }
 .sf-ab { display: inline-flex; align-items: center; gap: 2px; padding: 2px;
   background: var(--well); border: 1px solid var(--line); border-radius: 8px; }
@@ -644,9 +839,8 @@ class WorkspacePage:
         self._is_playing = False
         self._position_s = 0.0
         self._elapsed_label: ui.label | None = None
-        self._seek_slider: ui.slider | None = None
+        self._seek_input: ui.element | None = None
         self._seek_max = 0.1
-        self._syncing_seek = False
         self._active_key: dict[str, str] = {}
         self._show_all_stems: set[str] = set()
         self._export_jobs: dict[str, ExportSpec] = {}
@@ -710,6 +904,7 @@ class WorkspacePage:
         self._client = context.client
         self._set_window_title(i18n.t("app.name"))
         ui.add_css(SHELL_CSS)
+        ui.add_body_html(f"<script>{WAVEFORM_DRAW_JS}</script>")
         theme.apply().mark("theme-colors")
         ui.dark_mode(True)
         with ui.element("div").classes("sf-shell"):
@@ -732,7 +927,7 @@ class WorkspacePage:
                         "timeupdate",
                         self._on_time_update,
                         throttle=PLAYBACK_CLOCK_THROTTLE_S,
-                        js_handler="(event) => emit(event.target.currentTime)",
+                        js_handler=PLAYBACK_PROGRESS_JS,
                     )
                     self._player.on(
                         "ended",
@@ -1337,6 +1532,25 @@ class WorkspacePage:
             return None
         return TransportSource.for_mixer(track_id, target.key, target.url)
 
+    def _waveform_key(
+        self,
+        track: Track,
+        current: OutputRowView | None,
+        mixer_on: bool,
+    ) -> str | None:
+        """The dry row whose envelope the strip draws, including under the Mixer.
+
+        The Mixer's temporary file has no envelope, so its source keeps the dry
+        row's strip visible and dimmed rather than blanking the transport.
+        """
+        if mixer_on:
+            dry = self._mixer_dry_sources.get(track.track_id)
+            if dry is not None:
+                return dry.key
+        if current is None or current.preview is None:
+            return None
+        return current.preview.key
+
     def _transport(self, track: Track, view: TrackOutputView) -> None:
         rows = view.active.outputs
         current = self._current_row(track, rows)
@@ -1359,6 +1573,14 @@ class WorkspacePage:
         mixer_on = track.track_id in self._mixer_on and mixer_available
         mixer_source = self._mixer_source(track.track_id) if mixer_on else None
         mixer_target = self.service.mix_preview_target(track.track_id) if mixer_on else None
+        waveform_key = self._waveform_key(track, current, mixer_on)
+        waveform = self.service.waveform(track, waveform_key) if waveform_key else None
+        progress = 0.0 if duration <= 0 else min(1.0, max(0.0, position / duration))
+        strip_classes = "sf-waveform"
+        if mixer_on:
+            strip_classes += " is-mix"
+        if waveform is None:
+            strip_classes += " is-placeholder"
         unavailable = self._preview_unavailable(
             track.track_id, current.preview if current is not None else None
         )
@@ -1423,22 +1645,64 @@ class WorkspacePage:
                             .classes("sf-time-part")
                             .mark("transport-duration")
                         )
-                self._seek_slider = (
-                    ui.slider(
-                        min=0.0,
-                        max=slider_max,
-                        step=0.1,
-                        value=min(max(position, 0.0), slider_max),
-                        on_change=self._seek,
+                strip = (
+                    ui.element("div")
+                    .classes(strip_classes)
+                    .props(f'data-duration="{duration:.6f}"')
+                    .style(f"--sf-waveform-progress: {progress:.6f}")
+                    .mark("waveform")
+                )
+                if waveform is not None:
+                    peaks = json.dumps(_waveform_amplitudes(waveform), separators=(",", ":"))
+                    strip.props(f'data-peaks="{peaks}"')
+                with strip:
+                    if waveform is None:
+                        (
+                            ui.html(_waveform_placeholder_markup(), sanitize=False, tag="svg")
+                            .classes("sf-waveform-svg")
+                            .props(
+                                f'viewBox="0 0 {WAVEFORM_VIEW_WIDTH:g} {WAVEFORM_HEIGHT:g}" '
+                                'preserveAspectRatio="none" aria-hidden="true" focusable="false"'
+                            )
+                            .mark("waveform-svg")
+                        )
+                    else:
+                        (
+                            ui.element("canvas")
+                            .classes("sf-waveform-canvas")
+                            .props('aria-hidden="true"')
+                            .mark("waveform-canvas")
+                        )
+                        (
+                            ui.element("canvas")
+                            .classes("sf-waveform-canvas sf-waveform-played")
+                            .props('aria-hidden="true"')
+                            .mark("waveform-canvas")
+                        )
+                    (
+                        ui.element("div")
+                        .classes("sf-waveform-playhead")
+                        .props('aria-hidden="true"')
+                        .mark("waveform-playhead")
                     )
-                    .props("dense track-size=5px thumb-size=0px")
-                    .classes("sf-progress")
-                    .mark("seek")
-                )
-                self._seek_slider.set_enabled(
-                    self._playback_allowed()
-                    and (mixer_source is not None if mixer_on else current is not None)
-                )
+                    seek = (
+                        ui.element("input")
+                        .props(
+                            f"type=range min=0 max={slider_max} step=0.1 "
+                            f"value={min(max(position, 0.0), slider_max)} "
+                            f'aria-label="{i18n.t("page.playback_position_aria_label")}" '
+                            f'aria-valuetext="{formatting.format_duration(position)}"'
+                        )
+                        .classes("sf-waveform-hit")
+                        .mark("seek")
+                    )
+                    seek.on("input", self._seek, js_handler=SEEK_PROGRESS_JS)
+                    if not (
+                        self._playback_allowed()
+                        and (mixer_source is not None if mixer_on else current is not None)
+                    ):
+                        seek.props("disabled")
+                    self._seek_input = seek
                 if ab_reason is not None:
                     (
                         ui.label(ab_reason)
@@ -2193,16 +2457,10 @@ class WorkspacePage:
             return
         if self._elapsed_label is not None:
             self._elapsed_label.set_text(formatting.format_duration(self._position_s))
-        if self._seek_slider is not None:
-            # A value change on a NiceGUI slider runs its change handler, so the
-            # clock's own write would seek the player to the position it just
-            # reported. The round trip lands a few milliseconds late, which turns
-            # every timeupdate into a small rewind and makes playback stutter.
-            self._syncing_seek = True
-            try:
-                self._seek_slider.set_value(min(self._position_s, self._seek_max))
-            finally:
-                self._syncing_seek = False
+        if self._seek_input is not None:
+            # A prop write updates the native input's value attribute without
+            # firing its input handler, so the clock cannot seek the player.
+            self._seek_input.props(f"value={min(self._position_s, self._seek_max)}")
 
     def _on_ended(self) -> None:
         self._is_playing = False
@@ -2308,12 +2566,11 @@ class WorkspacePage:
                 return version.key, TransportSource.for_row(track_id, row.preview)
         return None
 
-    def _seek(self, event: events.ValueChangeEventArguments[float | None]) -> None:
-        if self._syncing_seek:
+    def _seek(self, event: events.GenericEventArguments) -> None:
+        value = event.args
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
             return
-        if event.value is None:
-            return
-        self._position_s = float(event.value)
+        self._position_s = float(value)
         source = self._loaded_source
         if (
             self._player is not None

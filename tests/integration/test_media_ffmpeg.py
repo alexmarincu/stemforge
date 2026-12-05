@@ -22,6 +22,7 @@ import pytest
 
 from stemforge import errors
 from stemforge.domain.cancellation import CancelToken
+from stemforge.domain.waveform import WAVEFORM_BUCKET_COUNT
 from stemforge.engines.media import (
     CanonicalMetadata,
     ExportFormat,
@@ -52,6 +53,9 @@ class Fixtures:
     three_channel_44100_3s: Path
     silence_44100_1s: Path
     clipped_f32_44100_1s: Path
+    asymmetric_44100_1s: Path
+    tail_spike_44100_1s: Path
+    tiny_44100_5ms: Path
     stem_a: Path
     stem_b: Path
     stem_c: Path
@@ -265,6 +269,30 @@ def fixtures(tmp_path_factory: pytest.TempPathFactory, ffmpeg: Path) -> Fixtures
             rate=44_100,
             channels="stereo",
             duration=1,
+            codec="pcm_f32le",
+        ),
+        asymmetric_44100_1s=wav(
+            "asymmetric-44100-1s.wav",
+            expression="0.1*sin(2*PI*440*t)|0.8*sin(2*PI*440*t)",
+            rate=44_100,
+            channels="stereo",
+            duration=1,
+            codec="pcm_f32le",
+        ),
+        tail_spike_44100_1s=wav(
+            "tail-spike-44100-1s.wav",
+            expression="0.9*sin(2*PI*440*t)*gte(t\\,0.998)|0.9*sin(2*PI*440*t)*gte(t\\,0.998)",
+            rate=44_100,
+            channels="stereo",
+            duration=1,
+            codec="pcm_f32le",
+        ),
+        tiny_44100_5ms=wav(
+            "tiny-44100-5ms.wav",
+            expression="0.5*sin(2*PI*440*t)|0.5*sin(2*PI*440*t)",
+            rate=44_100,
+            channels="stereo",
+            duration=0.005,
             codec="pcm_f32le",
         ),
         stem_a=wav(
@@ -1009,7 +1037,7 @@ def test_export_with_a_missing_cover_fails_without_an_artifact(
 def test_export_applies_gain_so_no_sample_exceeds_full_scale(
     tool: FfmpegTool, fixtures: Fixtures, out_dir: Path
 ) -> None:
-    source_peak = tool.peak_dbfs(fixtures.clipped_f32_44100_1s, cancel=CancelToken(), log=_logger())
+    source_peak = _measured_peaks(tool, fixtures.clipped_f32_44100_1s).peak_dbfs
     target = out_dir / "export.wav"
 
     tool.encode_export(
@@ -1085,21 +1113,81 @@ def test_sum_wavs_adds_the_inputs_without_normalizing(
     assert not (out_dir / "instrumental.partial.wav").exists()
 
 
-def test_peak_dbfs_reads_full_scale_silence_and_overdriven_sources(
+# --- waveform -------------------------------------------------------------
+
+
+def _measured_peaks(tool: FfmpegTool, path: Path):
+    return tool.measure_waveform(path, cancel=CancelToken(), log=_logger())
+
+
+def _max_bucket_dbfs(peaks: tuple[float, ...]) -> float:
+    loudest = max(peaks)
+    return float("-inf") if loudest <= 0.0 else 20 * math.log10(loudest)
+
+
+def test_measure_waveform_returns_one_thousand_buckets_and_the_overall_peak(
     tool: FfmpegTool, fixtures: Fixtures
 ) -> None:
-    full_scale = tool.peak_dbfs(fixtures.stereo_44100_1s, cancel=CancelToken(), log=_logger())
-    clipped = tool.peak_dbfs(fixtures.clipped_f32_44100_1s, cancel=CancelToken(), log=_logger())
-    silent = tool.peak_dbfs(fixtures.silence_44100_1s, cancel=CancelToken(), log=_logger())
+    measured = _measured_peaks(tool, fixtures.stereo_44100_3s)
 
-    assert abs(full_scale) <= 0.1
-    assert abs(clipped - 6.02) <= 0.1
-    assert silent == float("-inf")
+    assert len(measured.peaks) == WAVEFORM_BUCKET_COUNT
+    assert measured.duration_s == pytest.approx(3.0, abs=DURATION_TOLERANCE_S)
+    assert all(math.isfinite(peak) and peak >= 0.0 for peak in measured.peaks)
+    assert abs(_max_bucket_dbfs(measured.peaks) - measured.peak_dbfs) <= 0.05
 
 
-def test_peak_dbfs_is_deterministic(tool: FfmpegTool, fixtures: Fixtures) -> None:
-    first = tool.peak_dbfs(fixtures.stereo_44100_3s, cancel=CancelToken(), log=_logger())
-    second = tool.peak_dbfs(fixtures.stereo_44100_3s, cancel=CancelToken(), log=_logger())
+def test_measure_waveform_reports_silence_as_zero_linear_peaks(
+    tool: FfmpegTool, fixtures: Fixtures
+) -> None:
+    measured = _measured_peaks(tool, fixtures.silence_44100_1s)
+
+    assert measured.peak_dbfs == float("-inf")
+    assert len(measured.peaks) == WAVEFORM_BUCKET_COUNT
+    assert set(measured.peaks) == {0.0}
+
+
+def test_measure_waveform_preserves_a_hot_float_master_above_full_scale(
+    tool: FfmpegTool, fixtures: Fixtures
+) -> None:
+    measured = _measured_peaks(tool, fixtures.clipped_f32_44100_1s)
+
+    assert measured.peak_dbfs == pytest.approx(6.02, abs=0.1)
+    assert max(measured.peaks) == pytest.approx(2.0, abs=0.05)
+    assert max(measured.peaks) > 1.0
+
+
+def test_measure_waveform_takes_the_loudest_channel_per_bucket(
+    tool: FfmpegTool, fixtures: Fixtures
+) -> None:
+    measured = _measured_peaks(tool, fixtures.asymmetric_44100_1s)
+
+    assert measured.peak_dbfs == pytest.approx(20 * math.log10(0.8), abs=0.1)
+    assert max(measured.peaks) == pytest.approx(0.8, abs=0.05)
+
+
+def test_measure_waveform_covers_a_final_partial_window(
+    tool: FfmpegTool, fixtures: Fixtures
+) -> None:
+    measured = _measured_peaks(tool, fixtures.tail_spike_44100_1s)
+
+    assert len(measured.peaks) == WAVEFORM_BUCKET_COUNT
+    assert measured.peaks[-1] > 0.5
+    assert all(peak == 0.0 for peak in measured.peaks[:-1])
+
+
+def test_measure_waveform_pads_a_file_shorter_than_the_bucket_count(
+    tool: FfmpegTool, fixtures: Fixtures
+) -> None:
+    measured = _measured_peaks(tool, fixtures.tiny_44100_5ms)
+
+    assert len(measured.peaks) == WAVEFORM_BUCKET_COUNT
+    assert max(measured.peaks) == pytest.approx(0.5, abs=0.05)
+    assert measured.peaks[-1] == 0.0
+
+
+def test_measure_waveform_is_deterministic(tool: FfmpegTool, fixtures: Fixtures) -> None:
+    first = _measured_peaks(tool, fixtures.stereo_44100_3s)
+    second = _measured_peaks(tool, fixtures.stereo_44100_3s)
 
     assert first == second
 

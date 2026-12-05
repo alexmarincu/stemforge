@@ -10,6 +10,8 @@ from pathlib import Path
 import pytest
 
 from stemforge.application import WorkspaceService
+from stemforge.domain.waveform import WAVEFORM_BUCKET_COUNT
+from stemforge.engines.media import MediaInfo, WaveformMeasurement
 from stemforge.errors import StemForgeError
 from stemforge.jobs.runner import JobRunner
 from stemforge.models import ModelCatalog, ModelSpec, ModelStore, ModelWeightFile
@@ -339,8 +341,6 @@ def test_the_injected_single_store_still_answers_the_default_model(tmp_path: Pat
 
 class _FakeMedia:
     def probe(self, path: Path):
-        from stemforge.engines.media import MediaInfo
-
         return MediaInfo(
             codec="pcm_f32le",
             sample_rate=44_100,
@@ -350,9 +350,13 @@ class _FakeMedia:
             tags={},
         )
 
-    def peak_dbfs(self, path: Path, *, cancel, log) -> float:
+    def measure_waveform(self, path: Path, *, cancel, log):
         del path, cancel, log
-        return -1.0
+        return WaveformMeasurement(
+            peak_dbfs=-1.0,
+            duration_s=1.0,
+            peaks=(0.891,) * WAVEFORM_BUCKET_COUNT,
+        )
 
     def encode_preview(self, source: Path, destination: Path, **_: object) -> None:
         del source

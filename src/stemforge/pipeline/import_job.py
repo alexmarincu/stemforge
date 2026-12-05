@@ -34,13 +34,17 @@ from stemforge.domain.progress import (
     STAGE_IMPORT_READING_METADATA,
     STAGE_IMPORT_SAVING,
 )
+from stemforge.domain.waveform import waveform_role, waveform_sidecar_name
 from stemforge.engines.media import MAX_DURATION_S, CanonicalMetadata, MediaTool
 from stemforge.errors import StemForgeError
 from stemforge.jobs.job import JobContext
 from stemforge.pipeline.source_manifest import source_manifest
+from stemforge.pipeline.waveform import measure_and_write_waveform
 
 __all__ = [
     "CANONICAL_NAME",
+    "ORIGINAL_WAVEFORM_NAME",
+    "ORIGINAL_WAVEFORM_ROLE",
     "PREVIEW_NAME",
     "STAGE_DECODING",
     "STAGE_PROBING",
@@ -52,6 +56,8 @@ __all__ = [
 
 CANONICAL_NAME: Final = "canonical.wav"
 PREVIEW_NAME: Final = "original.mp3"
+ORIGINAL_WAVEFORM_NAME: Final = waveform_sidecar_name("original")
+ORIGINAL_WAVEFORM_ROLE: Final = waveform_role("original")
 STAGE_PROBING: Final = "Probing"
 STAGE_DECODING: Final = "Decoding"
 STAGE_READING_METADATA: Final = "Reading metadata"
@@ -141,7 +147,14 @@ def run_local_import(
 
         metadata = media.extract_metadata(source_path)
         cover = media.extract_cover(source_path, staging)
-        peak_dbfs = media.peak_dbfs(decoded.path, cancel=ctx.cancel, log=ctx.log)
+        waveform_path = staging / ORIGINAL_WAVEFORM_NAME
+        peak_dbfs = measure_and_write_waveform(
+            media,
+            decoded.path,
+            waveform_path,
+            cancel=ctx.cancel,
+            log=ctx.log,
+        )
         gain_db = 0.0 if peak_dbfs <= 0.0 else -1.0 - peak_dbfs
         ctx.cancel.check()
         ctx.progress(0.85, stage=STAGE_SAVING, stage_code=STAGE_IMPORT_SAVING)
@@ -166,6 +179,7 @@ def run_local_import(
             native_path=native_path,
             canonical_path=decoded.path,
             preview_path=preview_path,
+            waveform_path=waveform_path,
             cover_path=cover,
             decoded_duration_s=decoded.duration_s,
             decoded_sample_rate=decoded.sample_rate,
@@ -288,6 +302,7 @@ def _source_manifest(
     native_path: Path,
     canonical_path: Path,
     preview_path: Path,
+    waveform_path: Path,
     cover_path: Path | None,
     decoded_duration_s: float,
     decoded_sample_rate: int,
@@ -301,6 +316,7 @@ def _source_manifest(
         _file_entry(native_path, "native"),
         _file_entry(canonical_path, "canonical"),
         _file_entry(preview_path, "preview"),
+        _file_entry(waveform_path, ORIGINAL_WAVEFORM_ROLE),
     ]
     if cover_path is not None:
         files.append(_file_entry(cover_path, "cover"))
