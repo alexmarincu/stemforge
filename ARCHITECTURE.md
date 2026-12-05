@@ -218,7 +218,7 @@ contract.
 | Unit | Responsibility | Key modules | Allowed dependencies |
 |---|---|---|---|
 | `ui` (package) | The NiceGUI page, theme tokens, formatting helpers, the error-code-to-catalogue mapping, failure view, and feature cards. The Outputs card renders the application's joined Track view; it owns no copy. | `page.py`, `theme.py`, `formatting.py`, `failure.py`, `toast.py`, `components/` | `application`, `integration`, `domain`, `errors`, `i18n` |
-| `application` (package) | The UI's one facade, shared Workspace state, Job ledger, per-feature collaborators including the temporary-mix Preview service, and the Outputs card's joined read. | `service.py` (`WorkspaceService`), `state.py` (`WorkspaceState`, `JobLedger`), `views.py`, `outputs.py`, `collaborators/` (including `mix.py`) | `pipeline`, `jobs`, `engines`, `artifacts`, `models`, `settings`, `domain`, `platform`, `errors` |
+| `application` (package) | The UI's one facade, shared Workspace state, Job ledger, per-feature collaborators including the session Section and temporary-mix Preview services, and the Outputs card's joined read. | `service.py` (`WorkspaceService`), `state.py` (`WorkspaceState`, `JobLedger`), `views.py`, `outputs.py`, `collaborators/` (including `section.py`, `mix.py`) | `pipeline`, `jobs`, `engines`, `artifacts`, `models`, `settings`, `domain`, `platform`, `errors` |
 | `integration` (package) | The OS edge: native dialogs, the media route, window configuration, path opener, diagnostics. | `dialogs.py`, `media.py`, `window.py`, `shell.py`, `diagnostics.py`, `assets.py` | `artifacts`, `models`, `settings`, `pipeline.export_names`, `platform`, `errors`, `i18n` |
 | `pipeline` (package) | The Job bodies and pure helpers: import, YouTube import, Separation, Render, Export, Save original, model install. | `import_job.py`, `youtube_job.py`, `separation_job.py`, `pitch_job.py`, `export_job.py`, `export_batch_job.py`, `save_original_job.py`, `export_names.py`, `model_job.py`, `gain.py`, `source_manifest.py` | `jobs`, `engines`, `artifacts`, `models`, `settings`, `domain`, `worker_protocol`, `errors` |
 | `jobs` (package) | Job values, the runner thread, immutable snapshots, cancellation. | `job.py`, `runner.py`, `models.py` | `domain`, `platform`, `errors` |
@@ -226,7 +226,7 @@ contract.
 | `artifacts.py` (module) | The cache layout, manifest parsing, staging, promotion, lookup, and LRU eviction. | `ArtifactStore` | `platform`, `errors` |
 | `models` (package) | The pinned model records, the catalog of per-model stores, and the durable weights store. | `spec.py`, `catalog.py`, `store.py`, `models.lock.json` | `domain`, `platform`, `errors` |
 | `settings.py` (module) | The one persisted JSON document: recent files, cache cap, consents, export directory, Interface language, preferred Separation model. | `SettingsStore` | `models`, `domain`, `platform`, `errors`, `i18n` |
-| `domain` (package) | Immutable domain values and pure aggregates: Source, Track, Workspace, roles, cancellation. | `models.py`, `workspace.py`, `roles.py`, `cancellation.py` | `errors` |
+| `domain` (package) | Immutable domain values and pure aggregates: Source, Track, Workspace, roles, the Section boundary model, cancellation. | `models.py`, `workspace.py`, `roles.py`, `section.py`, `cancellation.py` | `errors` |
 | `workers` (package) | The executable worker entry point; the only place torch and Demucs are imported. | `__init__.py` (`dispatch`), `separation.py` | `worker_protocol`, `platform`, `errors` |
 | `worker_protocol.py` (module) | The JSONL event names, parser, exit codes, and block arithmetic shared across the process boundary. | `parse_event`, `format_event` | Standard library only |
 | `platform` (package) | Paths, environment setup, preflight, the instance lock, resource roots, vendor binaries, process helpers, storage constants. | `paths.py`, `environment.py`, `preflight.py`, `instance.py`, `resources.py`, `binaries.py`, `process.py`, `storage.py` | Standard library and `platformdirs` only; no `stemforge` imports. |
@@ -260,13 +260,16 @@ outside the layer contract:
 | `Translator`, `Locale` | `i18n/__init__.py` | Catalogue lookup with English fallback and plural selection; each locale's autonym and plural-rule name. |
 | `LabelRef` | `domain/display.py` | One display label as a catalogue key and the context its template needs; views never carry pre-rendered labels. |
 | `TrackOutputView` | `application/views.py` | The Outputs card's one read: every Output version, the effective version, the fallback flag, and whether a Separation exists. `OutputVersion` carries the ordered rows; `OutputRowView` carries a stable key, role, label, servable preview, export key, and primary flag. |
+| `Section` | `domain/section.py` | One ordered, non-negative integer in/out pair on the canonical 44.1 kHz timeline, with an exclusive end. Placement and clamping keep the 100 ms minimum; the session and Export boundaries reject a shorter raw value. |
+| `SectionView` | `application/views.py` | The transport's read of the stored Section: sample boundaries plus canonical seconds and length, scoped to one Track and Output version. |
+| `SectionService` | `application/collaborators/section.py` | Holds the one session-only Section for an exact Track and Output version; a read for another pair forgets it. It is never persisted, manifested, or cached. |
 | `MixerState`, `MixPreviewTarget` | `application/views.py` | One Track's session-only per-Stem Mixer state and the temporary Preview target the page polls. The state never persists; the target names a derived file, not an Artifact. |
 | `CodedText` | `domain/progress.py` | English text plus a stable stage/detail code and template context. It stays a `str` for logs and the headless CLI; `.text` is the plain form and `.code`/`.context` drive rendering. |
 
 The application facade is also the composition root: it constructs `WorkspaceState`,
-`JobLedger`, `ArtifactStore`, `ModelCatalog`, and the ten collaborators, including the
-Mixer preview service. A collaborator receives explicit dependencies and never holds the
-facade.
+`JobLedger`, `ArtifactStore`, `ModelCatalog`, and the eleven collaborators, including the
+Section state and Mixer preview services. A collaborator receives explicit dependencies
+and never holds the facade.
 
 ### 5.4 Where changes belong
 
@@ -586,9 +589,9 @@ caching it (ADR 0025).
    and renamed with collision handling. Every handled failure or cancel removes the
    partial; a hard crash is the one documented exception.
 
-The export manifest records the target's role, scope, semitones, `speed_percent`,
-measured duration, and either `section: null` or its start sample, end sample, and
-duration. A Section export validates WAV and FLAC to one sample; MP3 keeps one
+The export log records the target's role, scope, semitones, `speed_percent`, and measured
+duration, plus the Section's start sample, end sample, and duration only for a Section
+export. A Section export validates WAV and FLAC to one sample; MP3 keeps one
 encoder-frame of tolerance and its LAME/Info gapless metadata. The general 50 ms
 tolerance applies only to full exports. The UI shows success or the coded failure; it
 never reads the cache store directly.
