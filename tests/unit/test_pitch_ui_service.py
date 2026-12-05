@@ -527,11 +527,6 @@ class _RecordingPitch:
         self.sums.append([Path(path).name for path in srcs])
         Path(dst).write_bytes(b"summed")
 
-    def peak_dbfs(self, path: Path, *, cancel: CancelToken, log: logging.Logger) -> float:
-        del path, log
-        cancel.check()
-        return -3.0
-
 
 class _RenderMedia:
     """The probe, measurement, and preview seams a Render Job needs, without FFmpeg."""
@@ -819,9 +814,6 @@ class _BlockingPitch:
             __import__("time").sleep(0.005)
 
     def sum_stems(self, srcs, dst, *, cancel, log):  # type: ignore[no-untyped-def]
-        raise AssertionError("not reached")
-
-    def peak_dbfs(self, path, *, cancel, log):  # type: ignore[no-untyped-def]
         raise AssertionError("not reached")
 
 

@@ -245,11 +245,6 @@ class FakeMedia:
         cancel.check()
         dst.write_bytes(b"sum:" + b"|".join(path.read_bytes() for path in srcs))
 
-    def peak_dbfs(self, path: Path, *, cancel: CancelToken, log: logging.Logger) -> float:
-        del path, log
-        cancel.check()
-        return self.reported_peak_dbfs
-
     def measure_waveform(
         self, path: Path, *, cancel: CancelToken, log: logging.Logger
     ) -> WaveformMeasurement:

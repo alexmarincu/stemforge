@@ -532,6 +532,11 @@ def quiet_stems(ffmpeg_path: Path, root: Path) -> dict[str, Path]:
     }
 
 
+def measure_peak(media: FfmpegTool, path: Path) -> float:
+    """The loudest peak of ``path``, read from the one-pass envelope measurement."""
+    return media.measure_waveform(path, cancel=CancelToken(), log=LOG).peak_dbfs
+
+
 def assert_committed_envelope(artifact, role: str, *, duration_s: float) -> None:
     """The promoted set carries one readable envelope for ``role``."""
     path = artifact.path_for(waveform_role(role))
@@ -780,18 +785,12 @@ def test_a_set_above_full_scale_gets_one_shared_gain_and_keeps_master_headroom(
     assert rendered.artifact.manifest["gain_db"] == gain
     assert rendered.artifact.gain_db == gain
 
-    master_peaks = {
-        role: media.peak_dbfs(path, cancel=CancelToken(), log=LOG)
-        for role, path in rendered.masters.items()
-    }
+    master_peaks = {role: measure_peak(media, path) for role, path in rendered.masters.items()}
     for role, master_peak in master_peaks.items():
         assert master_peak + gain <= 0.0 + 1e-6, role
     assert master_peaks["instrumental"] > 1.0
 
-    preview_peaks = {
-        role: media.peak_dbfs(path, cancel=CancelToken(), log=LOG)
-        for role, path in rendered.previews.items()
-    }
+    preview_peaks = {role: measure_peak(media, path) for role, path in rendered.previews.items()}
     for role, preview_peak in preview_peaks.items():
         assert preview_peak <= 0.0, (role, preview_peak)
     print(f"set peak {peak:+.3f} dBFS | shared gain {gain:+.3f} dB")
@@ -831,10 +830,7 @@ def test_a_set_below_full_scale_gets_zero_gain_and_keeps_the_masters(
 
     assert rendered.gain_db == 0.0
     assert rendered.artifact.manifest["gain_db"] == 0.0
-    assert all(
-        media.peak_dbfs(path, cancel=CancelToken(), log=LOG) <= 0.0
-        for path in rendered.masters.values()
-    )
+    assert all(measure_peak(media, path) <= 0.0 for path in rendered.masters.values())
     assert {path: file_sha256(path) for path in inputs} == before
 
 
@@ -865,9 +861,6 @@ class CancellingEngine:
     def sum_stems(
         self, srcs: Sequence[Path], dst: Path, *, cancel: CancelToken, log: logging.Logger
     ) -> None:
-        raise AssertionError("the Job continued after cancellation")
-
-    def peak_dbfs(self, path: Path, *, cancel: CancelToken, log: logging.Logger) -> float:
         raise AssertionError("the Job continued after cancellation")
 
 

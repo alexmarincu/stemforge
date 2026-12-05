@@ -103,10 +103,6 @@ class FakePitch:
         cancel.check()
         dst.write_bytes(b"sum:" + b"|".join(path.read_bytes() for path in srcs))
 
-    def peak_dbfs(self, path: Path, *, cancel: CancelToken, log: logging.Logger) -> float:
-        cancel.check()
-        return -3.0
-
 
 class FakeDialog:
     """An injected open dialog; each call pops the next scripted selection."""

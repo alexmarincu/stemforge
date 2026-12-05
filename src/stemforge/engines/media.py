@@ -1,4 +1,4 @@
-"""``MediaTool``: probe, decode, encode, sum, and peak via FFmpeg.
+"""``MediaTool``: probe, decode, encode, sum, and measure peaks via FFmpeg.
 
 One adapter owns every FFmpeg/ffprobe invocation in the application. It
 validates what it produced with ffprobe before returning, writes only
@@ -319,8 +319,6 @@ class MediaTool(Protocol):
     def sum_wavs(
         self, srcs: Sequence[Path], dst: Path, *, cancel: CancelToken, log: logging.Logger
     ) -> None: ...
-
-    def peak_dbfs(self, path: Path, *, cancel: CancelToken, log: logging.Logger) -> float: ...
 
     def measure_waveform(
         self, path: Path, *, cancel: CancelToken, log: logging.Logger
@@ -679,43 +677,6 @@ class FfmpegTool:
             cancel=cancel,
             log=log,
         )
-
-    def peak_dbfs(
-        self,
-        path: Path,
-        *,
-        cancel: CancelToken,
-        log: logging.Logger,
-    ) -> float:
-        cancel.check()
-        try:
-            run = process.run_capture(
-                [
-                    str(self.ffmpeg),
-                    "-hide_banner",
-                    "-nostats",
-                    "-v",
-                    "info",
-                    "-nostdin",
-                    "-i",
-                    str(path),
-                    "-af",
-                    "astats",
-                    "-f",
-                    "null",
-                    "-",
-                ],
-                cancel_check=cancel.check,
-                on_stderr_line=lambda line: log.debug("ffmpeg: %s", line),
-            )
-        except TimeoutError as error:
-            raise _probe_error(path, "peak measurement timed out") from error
-        if not run.ok:
-            raise _probe_error(path, _tail(run.stderr))
-        peak = _read_peak(run.stderr)
-        if peak is None:
-            raise _probe_error(path, "astats reported no peak")
-        return peak
 
     def measure_waveform(
         self,
