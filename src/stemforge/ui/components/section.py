@@ -27,7 +27,6 @@ if TYPE_CHECKING:
 CommitCallback = Callable[[SectionEdge, str], None]
 StepCallback = Callable[[SectionEdge, str, bool, str], None]
 ClearCallback = Callable[[], None]
-EditCallback = Callable[[SectionEdge | None], None]
 
 _KEYS = "['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End']"
 
@@ -82,7 +81,7 @@ class SectionRow:
         self._set_ready()
 
     def cancel_edit(self) -> None:
-        """Drop a draft without committing it, as Clear or a version switch does."""
+        """Drop a draft without committing it, as Clear does."""
         self._editing = None
         self._draft = None
         if self._row is not None:
@@ -103,7 +102,6 @@ class SectionRow:
         on_commit: CommitCallback,
         on_step: StepCallback,
         on_clear: ClearCallback,
-        on_edit: EditCallback,
     ) -> None:
         """Render one row; a new Track or version drops an abandoned draft."""
         identity = (track_id, version_key)
@@ -133,14 +131,12 @@ class SectionRow:
                 section,
                 on_commit,
                 on_step,
-                on_edit,
             )
             self._field(
                 SectionEdge.OUT,
                 section,
                 on_commit,
                 on_step,
-                on_edit,
             )
             with ui.element("div").classes("sf-section-length"):
                 ui.label(i18n.t("page.section_length")).classes("sf-section-label").mark(
@@ -169,7 +165,6 @@ class SectionRow:
         section: SectionView | None,
         on_commit: CommitCallback,
         on_step: StepCallback,
-        on_edit: EditCallback,
     ) -> None:
         if section is None:
             value = ""
@@ -200,7 +195,7 @@ class SectionRow:
             self._inputs[edge] = field
             field.on(
                 "focus",
-                lambda _=None, item=edge: self._focus(item, on_edit),
+                lambda _=None, item=edge: self._focus(item),
                 js_handler="() => emit(true)",
             )
             field.on(
@@ -210,17 +205,17 @@ class SectionRow:
             )
             field.on(
                 "blur",
-                lambda _=None, item=edge: self._blur(item, on_edit),
+                lambda _=None, item=edge: self._blur(item),
                 js_handler="() => emit(true)",
             )
             field.on(
                 "change",
-                lambda event, item=edge: self._commit(item, event.args, on_commit, on_edit),
+                lambda event, item=edge: self._commit(item, event.args, on_commit),
                 js_handler="(e) => emit(e.target.value)",
             )
             field.on(
                 "keydown",
-                lambda event, item=edge: self._step(item, event.args, on_step, on_edit),
+                lambda event, item=edge: self._step(item, event.args, on_step),
                 js_handler=(
                     f"(e) => {{ if ({_KEYS}.includes(e.key)) "
                     "{ e.preventDefault(); "
@@ -228,39 +223,35 @@ class SectionRow:
                 ),
             )
 
-    def _focus(self, edge: SectionEdge, on_edit: EditCallback) -> None:
+    def _focus(self, edge: SectionEdge) -> None:
         if self._editing is edge:
             return
         self._editing = edge
         self._draft = None
         self._set_editing(True)
-        on_edit(edge)
 
     def _type(self, edge: SectionEdge, text: object) -> None:
         """Keep the live text for a rebuild without committing it or starting work."""
         if self._editing is edge and isinstance(text, str):
             self._draft = text
 
-    def _blur(self, edge: SectionEdge, on_edit: EditCallback) -> None:
+    def _blur(self, edge: SectionEdge) -> None:
         if self._editing is not edge:
             return
         self._editing = None
         self._draft = None
         self._set_editing(False)
-        on_edit(None)
 
     def _commit(
         self,
         edge: SectionEdge,
         text: object,
         on_commit: CommitCallback,
-        on_edit: EditCallback,
     ) -> None:
         value = text if isinstance(text, str) else ""
         self._editing = None
         self._draft = None
         self._set_editing(False)
-        on_edit(None)
         on_commit(edge, value)
 
     def _step(
@@ -268,7 +259,6 @@ class SectionRow:
         edge: SectionEdge,
         args: object,
         on_step: StepCallback,
-        on_edit: EditCallback,
     ) -> None:
         if not isinstance(args, dict):
             return
@@ -279,7 +269,6 @@ class SectionRow:
         self._editing = None
         self._draft = None
         self._set_editing(False)
-        on_edit(None)
         on_step(edge, key, bool(args.get("shift")), text if isinstance(text, str) else "")
 
     def _set_editing(self, editing: bool) -> None:

@@ -998,7 +998,6 @@ class WorkspacePage:
         self._mixer_swaps: dict[str, MixerSwap] = {}
         self._mixer_card = MixerCard()
         self._section_row = SectionRow()
-        self._section_editing: SectionEdge | None = None
         self._section_strip: ui.element | None = None
         self._section_handles: dict[SectionEdge, ui.element] = {}
         self._pitch = PitchCard(
@@ -1739,7 +1738,6 @@ class WorkspacePage:
             view = None
         else:
             view = self.service.set_section(track.track_id, version_key, section)
-        self._section_editing = None
         self._show_section(view, duration_s)
 
     def _show_section(self, view: SectionView | None, duration_s: float) -> None:
@@ -1907,12 +1905,8 @@ class WorkspacePage:
 
     def _clear_section(self, track: Track, duration_s: float) -> None:
         self.service.clear_section(track.track_id)
-        self._section_editing = None
         self._section_row.cancel_edit()
         self._show_section(None, duration_s)
-
-    def _section_edit_changed(self, edge: SectionEdge | None) -> None:
-        self._section_editing = edge
 
     def _transport(self, track: Track, view: TrackOutputView) -> None:
         rows = view.active.outputs
@@ -2124,7 +2118,6 @@ class WorkspacePage:
                         track, view.active.key, duration, edge, key, shift, text
                     ),
                     on_clear=lambda: self._clear_section(track, duration),
-                    on_edit=self._section_edit_changed,
                 )
             with ui.element("div").classes("sf-transport-right"):
                 with ui.element("div").classes("sf-ab"):
@@ -2569,7 +2562,6 @@ class WorkspacePage:
         # A/B is a version comparison, so a Section set under the departing side
         # must not silently carry into the comparison.
         self.service.clear_section(track.track_id)
-        self._section_editing = None
         if choice == "original":
             self._select_version(track.track_id, "original")
             return
@@ -3896,7 +3888,6 @@ class WorkspacePage:
             if self._selected_id is not None and self._selected_id != track_id:
                 self._suspend_mixer_for(self._selected_id)
                 self.service.clear_section(self._selected_id)
-                self._section_editing = None
             self._selected_id = track_id
             self._active_key[track_id] = "original"
             self._reset_mixer_for(track_id)
@@ -4147,7 +4138,6 @@ class WorkspacePage:
             # gains stay so selecting it again can restore them.
             self._suspend_mixer_for(self._selected_id)
             self.service.clear_section(self._selected_id)
-            self._section_editing = None
         if track_id != self._loaded_track_id and self._is_playing:
             self._pause()
         if track_id != self._loaded_track_id:
