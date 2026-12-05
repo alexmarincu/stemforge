@@ -24,7 +24,7 @@ from stemforge.domain.display import LabelRef
 from stemforge.domain.models import NEUTRAL_SPEED_PERCENT, ExportBatchItemState
 from stemforge.domain.progress import STAGE_EXPORT_BATCH_ITEM, Progress
 from stemforge.domain.roles import ALL_STEM_ROLES, presentation_roles
-from stemforge.domain.section import SECTION_SAMPLE_RATE, Section
+from stemforge.domain.section import SECTION_SAMPLE_RATE, Section, section_length_samples
 from stemforge.engines.media import ExportFormat, MediaTool
 from stemforge.errors import JobCancelled, StemForgeError
 from stemforge.jobs.job import JobContext
@@ -313,7 +313,9 @@ def _probe_targets(
             state.failures.append(exc)
             continue
         state.durations[target.key] = (
-            info.duration_s if fitted is None else _section_duration(fitted) or 0.0
+            info.duration_s
+            if fitted is None
+            else section_length_samples(fitted) / SECTION_SAMPLE_RATE
         )
 
 
@@ -344,7 +346,7 @@ def _mark_unwritten(
 def _section_duration(section: Section | None) -> float | None:
     if section is None:
         return None
-    return (section.end_sample - section.start_sample) / SECTION_SAMPLE_RATE
+    return section_length_samples(section) / SECTION_SAMPLE_RATE
 
 
 def _item_context(
