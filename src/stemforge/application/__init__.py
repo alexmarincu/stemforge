@@ -38,6 +38,7 @@ from .views import (
     SeparationModelView,
     SeparationSet,
     TrackOutputView,
+    WaveformView,
 )
 
 __all__ = [
@@ -70,5 +71,6 @@ __all__ = [
     "SeparationSet",
     "ServiceEngines",
     "TrackOutputView",
+    "WaveformView",
     "WorkspaceService",
 ]

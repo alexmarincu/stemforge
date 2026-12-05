@@ -28,6 +28,7 @@ from stemforge.application import ServiceEngines, WorkspaceService
 from stemforge.artifacts import ArtifactStore
 from stemforge.domain.models import OriginKind, Source, SourceMetadata, Track
 from stemforge.domain.roles import presentation_roles
+from stemforge.domain.waveform import Waveform, waveform_document, waveform_role
 from stemforge.domain.workspace import Workspace
 from stemforge.errors import StemForgeError
 from stemforge.platform import preflight
@@ -121,8 +122,12 @@ class Harness:
         staging = self.artifacts.stage(f"ui-mixer-source-{source_id}")
         canonical = b"canonical-audio"
         preview = b"source-preview"
+        waveform = json.dumps(
+            waveform_document(Waveform(duration_s=DURATION_S, peaks=(0.4,) * 1_000))
+        ).encode()
         (staging / "canonical.wav").write_bytes(canonical)
         (staging / "original_preview.mp3").write_bytes(preview)
+        (staging / "original_waveform.json").write_bytes(waveform)
         source = self.artifacts.commit_source(
             staging,
             source_id,
@@ -134,6 +139,11 @@ class Harness:
                 "files": [
                     _entry("canonical.wav", "canonical", canonical),
                     _entry("original_preview.mp3", "preview", preview),
+                    _entry(
+                        "original_waveform.json",
+                        waveform_role("original"),
+                        waveform,
+                    ),
                 ],
             },
         )
@@ -453,6 +463,8 @@ async def test_turning_the_mixer_on_plays_the_temporary_file_in_the_one_player(
         await user.should_see(marker="now-playing", content="Mixer · Original")
         assert "is-active" in _classes(user, "mixer-toggle")
         assert _only(user, "mixer-toggle").text == "Mixer"
+        assert "is-mix" in _classes(user, "waveform")
+        assert "<path" in _only(user, "waveform-svg").content
 
 
 async def test_enabling_the_mixer_keeps_the_dry_rows_position_and_play_state(
@@ -1440,6 +1452,8 @@ async def test_every_mixer_and_transport_control_has_an_accessible_name(
     harness.add_separation()
     async for user, workspace_page in _open_page(harness):
         await _select_track(user)
+
+        assert _only(user, "seek").props["aria-label"] == "Playback position"
 
         for role, stem in (
             ("vocals", "Vocals"),

@@ -364,6 +364,7 @@
   "page.outputs_title": "Rezultate",
   "page.outputs_unavailable": "Previzualizare indisponibilă.",
   "page.pitch_earlier_separation": "pe baza unei separări anterioare",
+  "page.playback_position_aria_label": "Poziția de redare",
   "page.playback_unavailable_tooltip": "Redare indisponibilă",
   "page.recent_days_ago": {
     "few": "{count} zile în urmă",
