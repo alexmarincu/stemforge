@@ -630,9 +630,10 @@ SHELL_CSS: Final = (
 .sf-section-field { display: flex; align-items: center; gap: 5px; min-width: 0; }
 .sf-section-label { font-size: 10.5px; color: var(--dim); }
 .sf-section-input { width: 74px; height: var(--control-h); padding: 2px 6px;
-  border: 1px solid var(--line); border-radius: 6px; background: var(--well);
+  border: 1px solid var(--line2); border-radius: 6px; background: var(--well);
   color: var(--text); font-family: var(--mono); font-size: 11px; }
 .sf-section-input::placeholder { color: var(--dim); }
+.sf-section-input:hover { border-color: var(--line-hover); }
 .sf-section-input:focus { outline: 2px solid var(--accent); outline-offset: 1px;
   border-color: var(--accent-line); }
 .sf-section-length { display: flex; align-items: baseline; gap: 5px; }
