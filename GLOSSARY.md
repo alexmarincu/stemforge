@@ -38,7 +38,7 @@ The local summary of versions, paths, settings, and recent log lines a user copi
 
 ## Export
 
-Copying an Artifact out of StemForge to a location on disk the user chooses. An Export always writes a new file and never overwrites an existing one; exporting an Artifact set writes each of its outputs into one chosen folder. Saving a local Source's Native file is a separate operation, not an Export.
+Copying an Artifact, or a copy derived from one at export time, out of StemForge to a location on disk the user chooses. An Export always writes a new file and never overwrites an existing one; exporting an Artifact set writes each of its outputs into one chosen folder. Saving a local Source's Native file is a separate operation, not an Export.
 
 ## Import
 
@@ -59,6 +59,12 @@ _Avoid_: UI language, language pack.
 ## Job
 
 A long-running local operation with observable progress and cancellation: import, download, decode, Render, Separation, or Export.
+
+## Loop
+
+A playback mode that repeats a Section instead of continuing past its out point. Loop is not part of a Section and does not affect Section export.
+
+_Avoid_: repeat mode, A-B repeat, cycle.
 
 ## Mixer
 
@@ -146,6 +152,18 @@ Copying a local Source's Native file to a location the user chooses, byte for by
 
 _Avoid_: Passthrough export, native export, raw export.
 
+## Section
+
+A start and end point within one Output version's timeline. A Section is shared by every output in that version: Loop repeats it and Section export writes it. It selects time only; it never changes audio, is not stored with the Track, and clears when the Output version changes.
+
+_Avoid_: trim, selection, region, clip, range, marker.
+
+## Section export
+
+An Export of the audio inside a Section, either from one output or from every output that version exports in a batch. It applies the Artifact set's presentation gain and ignores the Mixer; it is never cached and never overwrites.
+
+_Avoid_: trimmed export, clip export, range export, region export.
+
 ## Separation
 
 The local process that splits a Track into Stems using a Separation model.
@@ -192,7 +210,7 @@ A third-party executable shipped inside a Bundle rather than installed by the us
 
 ## Waveform
 
-The peak envelope strip in the transport that shows the shape of the selected Artifact's audio as a seek aid. It is not an editor, a spectrum, or a visualizer.
+The peak envelope strip in the transport that shows the shape of the selected Artifact's audio and carries the Playhead and the Section's in and out handles. It is a seek aid and a Section handle surface, never an audio editor: no gesture changes the audio. It is not a spectrum or a visualizer.
 
 _Avoid_: spectrum, spectrogram, visualizer, waveform editor, scrubber, progress bar.
 
