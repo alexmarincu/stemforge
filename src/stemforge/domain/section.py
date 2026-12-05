@@ -54,9 +54,9 @@ class SectionEdge(StrEnum):
 class Section:
     """One Section's integer boundaries; the end is exclusive.
 
-    The pair must be ordered and inside the version's timeline. The minimum
-    length is enforced by placement and clamping, so a Section read from the
-    session state can never be too short without also being rejected.
+    The pair must be ordered and non-negative. Placement, clamping, the session
+    service, and the Export boundary enforce the minimum length, so a raw value
+    may be short but cannot be stored or exported.
     """
 
     start_sample: int
