@@ -107,6 +107,7 @@ class FakeMedia:
         self.encode_gate_after: int | None = None
         self.encode_started = threading.Event()
         self.encode_calls = 0
+        self.export_calls: list[tuple[Path, ExportFormat, float, int | None, int | None]] = []
         self.fail_source_names: set[str] = set()
         self.probed: list[tuple[Path, MediaInfo]] = []
         self.decode_started = threading.Event()
@@ -208,10 +209,13 @@ class FakeMedia:
         cover: Path | None,
         cancel: CancelToken,
         log: logging.Logger,
+        start_sample: int | None = None,
+        end_sample: int | None = None,
     ) -> None:
-        del fmt, gain_db, cover
+        del cover
         cancel.check()
         self.encode_calls += 1
+        self.export_calls.append((src, fmt, gain_db, start_sample, end_sample))
         self.encode_started.set()
         if self.encode_gate is not None and (
             self.encode_gate_after is None or self.encode_calls >= self.encode_gate_after
