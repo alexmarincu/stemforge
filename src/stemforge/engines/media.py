@@ -27,7 +27,11 @@ from typing import Protocol, cast
 from stemforge import errors
 from stemforge.domain.cancellation import CancelToken
 from stemforge.domain.roles import ALL_STEM_ROLES
-from stemforge.domain.section import CANONICAL_SAMPLE_RATE
+from stemforge.domain.section import (
+    CANONICAL_SAMPLE_RATE,
+    Section,
+    section_length_samples,
+)
 from stemforge.domain.waveform import WAVEFORM_BUCKET_COUNT
 from stemforge.errors import StemForgeError
 from stemforge.platform import binaries, process
@@ -314,8 +318,7 @@ class MediaTool(Protocol):
         cover: Path | None,
         cancel: CancelToken,
         log: logging.Logger,
-        start_sample: int | None = None,
-        end_sample: int | None = None,
+        section: Section | None = None,
     ) -> None: ...
 
     def sum_wavs(
@@ -569,8 +572,7 @@ class FfmpegTool:
         cover: Path | None,
         cancel: CancelToken,
         log: logging.Logger,
-        start_sample: int | None = None,
-        end_sample: int | None = None,
+        section: Section | None = None,
     ) -> None:
         cancel.check()
         source = self.probe(src)
@@ -582,7 +584,7 @@ class FfmpegTool:
                 context={"path": str(cover)},
             )
         embed_cover = cover if fmt is not ExportFormat.WAV24 else None
-        section = _section_span(src, source, start_sample, end_sample)
+        section = _validated_section(src, source, section)
 
         argv = [str(self.ffmpeg), "-v", "error", "-y", "-nostdin", "-i", str(src)]
         if embed_cover is not None:
@@ -608,7 +610,7 @@ class FfmpegTool:
             expected_duration = source.duration_s
             duration_tolerance = DURATION_TOLERANCE_S
         else:
-            expected_duration = (section[1] - section[0]) / CANONICAL_SAMPLE_RATE
+            expected_duration = section_length_samples(section) / CANONICAL_SAMPLE_RATE
             duration_tolerance = _section_duration_tolerance(fmt)
         expect = _Expect(
             codec=_EXPORT_CODECS[fmt],
@@ -1068,43 +1070,26 @@ class _Expect:
     duration_tolerance_s: float = DURATION_TOLERANCE_S
 
 
-def _section_span(
+def _validated_section(
     src: Path,
     source: MediaInfo,
-    start_sample: int | None,
-    end_sample: int | None,
-) -> tuple[int, int] | None:
+    section: Section | None,
+) -> Section | None:
     """Validate the optional export Section against the probed source.
 
     The sample indexes belong to the canonical 44.1 kHz timeline; interpreting
     them on any other rate would silently move both boundaries, so a
     non-canonical source is rejected instead of trimmed at the wrong time.
     """
-    if start_sample is None and end_sample is None:
+    if section is None:
         return None
-    if start_sample is None or end_sample is None:
-        raise _section_error(src, "both section boundaries are required")
-    if (
-        isinstance(start_sample, bool)
-        or isinstance(end_sample, bool)
-        or not isinstance(start_sample, int)
-        or not isinstance(end_sample, int)
-    ):
-        raise _section_error(src, "section boundaries must be integer samples")
-    if start_sample < 0 or end_sample <= start_sample:
-        raise _section_error(
-            src,
-            "a section must have a non-negative start before its end",
-            start_sample=start_sample,
-            end_sample=end_sample,
-        )
     if source.sample_rate != CANONICAL_SAMPLE_RATE:
         raise _section_error(
             src,
             "a section export requires canonical 44.1 kHz audio",
             sample_rate=source.sample_rate,
         )
-    return start_sample, end_sample
+    return section
 
 
 def _section_error(
@@ -1121,13 +1106,12 @@ def _section_error(
     )
 
 
-def _export_filter(gain_db: float, section: tuple[int, int] | None) -> str:
+def _export_filter(gain_db: float, section: Section | None) -> str:
     """The export audio chain; a Section is cut before its set gain is applied."""
     if section is None:
         return f"volume={gain_db}dB"
-    start_sample, end_sample = section
     return (
-        f"atrim=start_sample={start_sample}:end_sample={end_sample},"
+        f"atrim=start_sample={section.start_sample}:end_sample={section.end_sample},"
         f"asetpts=PTS-STARTPTS,volume={gain_db}dB"
     )
 

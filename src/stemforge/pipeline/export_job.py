@@ -379,14 +379,6 @@ def run_export_job(
             ),
         )
         try:
-            section_span = (
-                {}
-                if section is None
-                else {
-                    "start_sample": section.start_sample,
-                    "end_sample": section.end_sample,
-                }
-            )
             media.encode_export(
                 resolved.path,
                 encoded,
@@ -396,7 +388,7 @@ def run_export_job(
                 cover=_cover_for(source, export_format),
                 cancel=cancel,
                 log=log,
-                **section_span,
+                section=section,
             )
         except StemForgeError as exc:
             # Both Export encoder failures are retryable even though the shared

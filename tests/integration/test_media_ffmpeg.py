@@ -22,6 +22,7 @@ import pytest
 
 from stemforge import errors
 from stemforge.domain.cancellation import CancelToken
+from stemforge.domain.section import Section
 from stemforge.domain.waveform import WAVEFORM_BUCKET_COUNT
 from stemforge.engines.media import (
     CanonicalMetadata,
@@ -1117,8 +1118,7 @@ def test_a_section_export_is_sample_accurate_and_applies_gain_after_the_cut(
         cover=None,
         cancel=CancelToken(),
         log=_logger(),
-        start_sample=start,
-        end_sample=end,
+        section=Section(start, end),
     )
 
     info = tool.probe(target)
@@ -1149,8 +1149,7 @@ def test_a_section_export_keeps_mp3_gapless_metadata_and_one_frame_tolerance(
         cover=None,
         cancel=CancelToken(),
         log=_logger(),
-        start_sample=start,
-        end_sample=end,
+        section=Section(start, end),
     )
 
     info = tool.probe(target)
@@ -1162,40 +1161,9 @@ def test_a_section_export_keeps_mp3_gapless_metadata_and_one_frame_tolerance(
     assert b"LAME" in payload
 
 
-def test_a_section_export_requires_both_boundaries_and_a_canonical_source(
+def test_a_section_export_requires_a_canonical_source(
     tool: FfmpegTool, fixtures: Fixtures, out_dir: Path
 ) -> None:
-    with pytest.raises(errors.StemForgeError) as incomplete:
-        tool.encode_export(
-            fixtures.stereo_44100_3s,
-            out_dir / "incomplete.wav",
-            fmt=ExportFormat.WAV24,
-            metadata=CanonicalMetadata(),
-            gain_db=0.0,
-            cover=None,
-            cancel=CancelToken(),
-            log=_logger(),
-            start_sample=22_050,
-        )
-    _assert_coded(incomplete, errors.MEDIA_VALIDATION_FAILED)
-    assert incomplete.value.detail == "section"
-
-    with pytest.raises(errors.StemForgeError) as reversed_pair:
-        tool.encode_export(
-            fixtures.stereo_44100_3s,
-            out_dir / "reversed.wav",
-            fmt=ExportFormat.WAV24,
-            metadata=CanonicalMetadata(),
-            gain_db=0.0,
-            cover=None,
-            cancel=CancelToken(),
-            log=_logger(),
-            start_sample=22_050,
-            end_sample=22_050,
-        )
-    _assert_coded(reversed_pair, errors.MEDIA_VALIDATION_FAILED)
-    assert reversed_pair.value.detail == "section"
-
     with pytest.raises(errors.StemForgeError) as non_canonical:
         tool.encode_export(
             fixtures.stereo_48000_3s,
@@ -1206,8 +1174,7 @@ def test_a_section_export_requires_both_boundaries_and_a_canonical_source(
             cover=None,
             cancel=CancelToken(),
             log=_logger(),
-            start_sample=22_050,
-            end_sample=55_125,
+            section=Section(22_050, 55_125),
         )
     _assert_coded(non_canonical, errors.MEDIA_VALIDATION_FAILED)
     assert non_canonical.value.detail == "section"
