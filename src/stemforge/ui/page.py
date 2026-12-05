@@ -205,6 +205,18 @@ WAVEFORM_DRAW_JS: Final = """
     sfObservedStrips.add(strip);
     sfResizeObserver.observe(strip);
   };
+  const sfUnobserveStrips = (node) => {
+    if (!(node instanceof Element)) return;
+    const strips = [];
+    if (node.matches('.sf-waveform[data-peaks]')) strips.push(node);
+    node.querySelectorAll('.sf-waveform[data-peaks]').forEach((strip) => strips.push(strip));
+    strips.forEach((strip) => {
+      // A rebuilt transport replaces its strip; the observer must let the
+      // removed canvas bitmaps go instead of retaining them for the page's life.
+      sfResizeObserver.unobserve(strip);
+      sfObservedStrips.delete(strip);
+    });
+  };
   window.sfDrawWaveforms = () => {
     const dpr = window.devicePixelRatio || 1;
     document.querySelectorAll('.sf-waveform[data-peaks]').forEach((strip) => {
@@ -216,10 +228,14 @@ WAVEFORM_DRAW_JS: Final = """
     });
   };
   new MutationObserver((records) => {
+    let needsDraw = false;
     for (const record of records) {
       if (record.type === 'attributes') {
-        window.sfDrawWaveforms();
-        return;
+        needsDraw = true;
+        continue;
+      }
+      for (const node of record.removedNodes) {
+        sfUnobserveStrips(node);
       }
       for (const node of record.addedNodes) {
         if (!(node instanceof Element)) continue;
@@ -227,11 +243,11 @@ WAVEFORM_DRAW_JS: Final = """
           node.matches('.sf-waveform[data-peaks]') ||
           node.querySelector('.sf-waveform[data-peaks]')
         ) {
-          window.sfDrawWaveforms();
-          return;
+          needsDraw = true;
         }
       }
     }
+    if (needsDraw) window.sfDrawWaveforms();
   }).observe(document.body, {
     childList: true,
     subtree: true,

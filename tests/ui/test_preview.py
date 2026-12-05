@@ -489,6 +489,16 @@ def test_the_waveform_script_is_idempotent_and_sized_by_layout() -> None:
     assert "requestAnimationFrame" not in js
 
 
+def test_the_waveform_script_unobserves_removed_strips() -> None:
+    """A rebuilt transport must not leak its canvas through the ResizeObserver."""
+    js = page.WAVEFORM_DRAW_JS
+    assert "record.removedNodes" in js
+    assert "node.matches('.sf-waveform[data-peaks]')" in js
+    assert "node.querySelectorAll('.sf-waveform[data-peaks]')" in js
+    assert "sfResizeObserver.unobserve(strip);" in js
+    assert "sfObservedStrips.delete(strip);" in js
+
+
 def test_the_playhead_transition_bridges_one_media_update() -> None:
     """The transition spans the measured ~266 ms cadence without a rAF loop."""
     css = page.SHELL_CSS
