@@ -563,7 +563,7 @@ def test_a_full_export_keeps_its_identity_when_a_section_code_path_exists(
     result = _export(store, media, "master", ExportFormat.WAV24, destination)
 
     assert result.path.name == f"{TITLE}.wav"
-    assert result.manifest["section"] is None
+    assert "section" not in result.manifest
 
 
 def test_a_section_past_the_target_is_rejected_before_writing(

@@ -1057,7 +1057,7 @@ def test_a_full_export_identity_and_name_ignore_the_section_code(tmp_path: Path)
     result = _export_section(store, media, destination, section=None)
 
     assert result.path.name == f"{TITLE}.wav"
-    assert result.manifest["section"] is None
+    assert "section" not in result.manifest
     assert "start_sample" not in media.calls[0]
 
 

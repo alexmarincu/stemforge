@@ -848,7 +848,7 @@ def _manifest(
     cover: Path | None,
     section: Section | None,
 ) -> dict[str, object]:
-    return {
+    manifest: dict[str, object] = {
         "kind": "export",
         "source_id": source_id,
         "target": target.key,
@@ -866,15 +866,6 @@ def _manifest(
         "duration_s": info.duration_s,
         "gain_db": target.gain_db,
         "normalization": "none",
-        "section": (
-            None
-            if section is None
-            else {
-                "start_sample": section.start_sample,
-                "end_sample": section.end_sample,
-                "duration_s": (section.end_sample - section.start_sample) / SECTION_SAMPLE_RATE,
-            }
-        ),
         "tags": dict(metadata.tags()),
         "cover": cover.name if cover is not None else None,
         "file": destination.name,
@@ -882,6 +873,13 @@ def _manifest(
         "sha256": sha256,
         "validation": {"ok": True},
     }
+    if section is not None:
+        manifest["section"] = {
+            "start_sample": section.start_sample,
+            "end_sample": section.end_sample,
+            "duration_s": section_length_samples(section) / SECTION_SAMPLE_RATE,
+        }
+    return manifest
 
 
 def _metadata_record(manifest: Mapping[str, object]) -> CanonicalMetadata:
