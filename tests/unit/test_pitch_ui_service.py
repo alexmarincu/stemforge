@@ -27,8 +27,9 @@ from stemforge.domain.models import (
     SourceMetadata,
     Track,
 )
+from stemforge.domain.waveform import WAVEFORM_BUCKET_COUNT
 from stemforge.domain.workspace import Workspace
-from stemforge.engines.media import MediaInfo
+from stemforge.engines.media import MediaInfo, WaveformMeasurement
 from stemforge.errors import StemForgeError
 from stemforge.jobs.runner import JobRunner
 from stemforge.platform.paths import AppPaths
@@ -533,11 +534,22 @@ class _RecordingPitch:
 
 
 class _RenderMedia:
-    """The probe and preview seam a Render Job needs, without FFmpeg."""
+    """The probe, measurement, and preview seams a Render Job needs, without FFmpeg."""
 
     def probe(self, path: Path) -> MediaInfo:
         del path
         return MediaInfo("pcm_f32le", 44_100, 2, 60.0, "wav", {})
+
+    def measure_waveform(
+        self, path: Path, *, cancel: CancelToken, log: logging.Logger
+    ) -> WaveformMeasurement:
+        del path, log
+        cancel.check()
+        return WaveformMeasurement(
+            peak_dbfs=-3.0,
+            duration_s=60.0,
+            peaks=(0.5,) * WAVEFORM_BUCKET_COUNT,
+        )
 
     def encode_preview(self, src: Path, dst: Path, **kwargs: object) -> None:
         del src, kwargs
@@ -750,7 +762,7 @@ def test_a_six_stem_render_shifts_six_and_sums_the_five_non_vocal_stems(
     masters = [
         entry.role
         for entry in artifact.files
-        if entry.role is not None and not entry.role.endswith("_preview")
+        if entry.role is not None and not entry.role.endswith(("_preview", "_waveform"))
     ]
     assert masters == [
         "vocals",

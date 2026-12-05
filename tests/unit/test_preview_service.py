@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -16,7 +17,12 @@ from stemforge.application.identity import separation_key
 from stemforge.application.state import WorkspaceState
 from stemforge.artifacts import ArtifactStore
 from stemforge.domain.models import OriginKind, Source, SourceMetadata, Track
-from stemforge.domain.waveform import WAVEFORM_BUCKET_COUNT
+from stemforge.domain.waveform import (
+    WAVEFORM_BUCKET_COUNT,
+    Waveform,
+    waveform_document,
+    waveform_role,
+)
 from stemforge.platform.paths import AppPaths
 
 pytestmark = pytest.mark.unit
@@ -138,6 +144,210 @@ def test_a_negative_peak_returns_none(tmp_path: Path) -> None:
     _rewrite_same_size(path, path.read_bytes().replace(b"0.25", b"-0.2", 1))
 
     assert service.waveform(track, "original") is None
+
+
+def _waveform_bytes(peak: float = 0.5, duration_s: float = 180.0) -> bytes:
+    return json.dumps(
+        waveform_document(Waveform(duration_s=duration_s, peaks=(peak,) * WAVEFORM_BUCKET_COUNT))
+    ).encode()
+
+
+def _commit_master_render(
+    store: ArtifactStore,
+    *,
+    render_key: str = RENDER_KEY,
+    waveform: bytes | None = None,
+) -> None:
+    staging = store.stage(f"job-render-{render_key}")
+    preview = b"render-preview"
+    (staging / "original_preview.mp3").write_bytes(preview)
+    sidecar = waveform if waveform is not None else _waveform_bytes()
+    (staging / "original_waveform.json").write_bytes(sidecar)
+    store.commit_render(
+        staging,
+        render_key,
+        {
+            "schema_version": 2,
+            "kind": "render",
+            "render_key": render_key,
+            "source_id": SOURCE_ID,
+            "scope": "original",
+            "semitones": 3,
+            "created_at": datetime.now(UTC).isoformat(),
+            "files": [
+                _entry("original_preview.mp3", "original_preview", preview),
+                _entry("original_waveform.json", waveform_role("original"), sidecar),
+            ],
+        },
+    )
+
+
+def test_a_master_render_waveform_resolves_for_its_bare_and_member_keys(
+    tmp_path: Path,
+) -> None:
+    service, track, store = _service(tmp_path)
+    _commit_master_render(store)
+
+    bare = service.waveform(track, RENDER_KEY)
+    member = service.waveform(track, f"render:{RENDER_KEY}:original")
+
+    assert bare is not None
+    assert member is not None
+    assert bare.duration_s == 180.0
+    assert set(bare.peaks) == {0.5}
+    assert member == bare
+    assert service.waveform(track, f"render:{RENDER_KEY}:drums") is None
+
+
+def _commit_stems_render(
+    store: ArtifactStore,
+    *,
+    render_key: str = "render-stems-p3",
+    stems: tuple[str, ...] = ("vocals", "drums", "bass", "other"),
+) -> None:
+    staging = store.stage(f"job-render-{render_key}")
+    files = []
+    peaks = {role: 0.1 * (index + 1) for index, role in enumerate((*stems, "instrumental"))}
+    for role, peak in peaks.items():
+        preview = f"{role}-preview".encode()
+        (staging / f"{role}_preview.mp3").write_bytes(preview)
+        files.append(_entry(f"{role}_preview.mp3", f"{role}_preview", preview))
+        sidecar = _waveform_bytes(peak=peak)
+        (staging / f"{role}_waveform.json").write_bytes(sidecar)
+        files.append(_entry(f"{role}_waveform.json", waveform_role(role), sidecar))
+    store.commit_render(
+        staging,
+        render_key,
+        {
+            "schema_version": 2,
+            "kind": "render",
+            "render_key": render_key,
+            "source_id": SOURCE_ID,
+            "scope": "stems",
+            "semitones": 3,
+            "created_at": datetime.now(UTC).isoformat(),
+            "files": files,
+            "inputs": [
+                {"role": role, "artifact": f"stems/{role}.wav", "sha256": "0" * 64}
+                for role in stems
+            ],
+        },
+    )
+
+
+def test_a_stems_render_waveform_follows_each_members_own_sidecar(tmp_path: Path) -> None:
+    service, track, store = _service(tmp_path)
+    _commit_stems_render(store)
+
+    bare = service.waveform(track, "render-stems-p3")
+    vocals = service.waveform(track, "render:render-stems-p3:vocals")
+    instrumental = service.waveform(track, "render:render-stems-p3:instrumental")
+    drums = service.waveform(track, "render:render-stems-p3:drums")
+
+    assert bare is not None
+    assert vocals is not None
+    assert instrumental is not None
+    assert drums is not None
+    assert set(bare.peaks) == {0.5}
+    assert set(vocals.peaks) == {0.1}
+    assert set(instrumental.peaks) == {0.5}
+    assert set(drums.peaks) == {0.2}
+    assert service.waveform(track, "render:render-stems-p3:original") is None
+    assert service.waveform(track, "render:render-stems-p3:banjo") is None
+
+
+def _render_waveform_path(store: ArtifactStore, render_key: str, role: str) -> Path:
+    artifact = store.find_render(render_key)
+    assert artifact is not None
+    path = artifact.path_for(waveform_role(role))
+    assert path is not None
+    return path
+
+
+def _blank_sidecar(path: Path) -> None:
+    _rewrite_same_size(path, b" ")
+
+
+def _future_schema(path: Path) -> None:
+    _rewrite_same_size(
+        path, path.read_bytes().replace(b'"schema_version": 1', b'"schema_version": 2')
+    )
+
+
+def _short_bucket_list(path: Path) -> None:
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload["peaks"].pop()
+    _rewrite_same_size(path, json.dumps(payload, separators=(",", ":")).encode())
+
+
+def _non_finite_peak(path: Path) -> None:
+    _rewrite_same_size(path, path.read_bytes().replace(b"0.5", b"NaN", 1))
+
+
+def _negative_peak(path: Path) -> None:
+    _rewrite_same_size(path, path.read_bytes().replace(b"0.5", b"-1", 1))
+
+
+@pytest.mark.parametrize(
+    "corrupt",
+    [_blank_sidecar, _future_schema, _short_bucket_list, _non_finite_peak, _negative_peak],
+    ids=["invalid-json", "wrong-schema", "wrong-count", "non-finite", "negative"],
+)
+def test_a_malformed_render_waveform_returns_none(
+    tmp_path: Path, corrupt: Callable[[Path], None]
+) -> None:
+    service, track, store = _service(tmp_path)
+    _commit_master_render(store)
+    corrupt(_render_waveform_path(store, RENDER_KEY, "original"))
+
+    assert service.waveform(track, RENDER_KEY) is None
+
+
+def test_a_missing_render_waveform_returns_none(tmp_path: Path) -> None:
+    service, track, store = _service(tmp_path)
+    _commit_master_render(store)
+    _render_waveform_path(store, RENDER_KEY, "original").unlink()
+
+    assert service.waveform(track, RENDER_KEY) is None
+
+
+def test_a_malformed_sibling_sidecar_only_affects_that_members_strip(tmp_path: Path) -> None:
+    service, track, store = _service(tmp_path)
+    _commit_stems_render(store)
+    _blank_sidecar(_render_waveform_path(store, "render-stems-p3", "vocals"))
+
+    assert service.waveform(track, "render:render-stems-p3:vocals") is None
+    assert service.waveform(track, "render:render-stems-p3:drums") is not None
+    assert service.waveform(track, "render-stems-p3") is not None
+
+
+def test_an_invalid_render_pair_never_answers_a_waveform(tmp_path: Path) -> None:
+    service, track, store = _service(tmp_path)
+    staging = store.stage("job-render-invalid-pair")
+    preview = b"render-preview"
+    sidecar = _waveform_bytes()
+    (staging / "original_preview.mp3").write_bytes(preview)
+    (staging / "original_waveform.json").write_bytes(sidecar)
+    store.commit_render(
+        staging,
+        "render-invalid-pair",
+        {
+            "schema_version": 2,
+            "kind": "render",
+            "render_key": "render-invalid-pair",
+            "source_id": SOURCE_ID,
+            "scope": "original",
+            "semitones": 0,
+            "created_at": datetime.now(UTC).isoformat(),
+            "files": [
+                _entry("original_preview.mp3", "original_preview", preview),
+                _entry("original_waveform.json", waveform_role("original"), sidecar),
+            ],
+        },
+    )
+
+    assert service.waveform(track, "render-invalid-pair") is None
+    assert service.waveform(track, "render:render-invalid-pair:original") is None
 
 
 def test_a_master_render_answers_its_primary_and_member_keys(tmp_path: Path) -> None:

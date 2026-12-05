@@ -5,10 +5,11 @@ the shifted original, or each shifted Stem the committed Separation produced
 plus the summed shifted Instrumental. It composes the
 :class:`~stemforge.engines.pitch.PitchEngine` adapter and the
 :class:`~stemforge.artifacts.ArtifactStore`, writes into
-``staging/<job_id>/``, records one shared presentation gain, encodes the previews
-from the unattenuated float32 masters, writes the manifest last, and promotes the
-directory with one atomic rename. A cancel or failure removes the whole staging
-directory, so no partial render becomes visible.
+``staging/<job_id>/``, measures each output's peak and Waveform envelope in one
+decode, records one shared presentation gain, writes one sidecar per output,
+encodes the previews from the unattenuated float32 masters, writes the manifest
+last, and promotes the directory with one atomic rename. A cancel or failure
+removes the whole staging directory, so no partial render becomes visible.
 
 Identity: ``renders/<render_key>/`` with ``render_key`` over the source id, the
 scope (``original`` or ``stems``), the pitch and Speed pair, the sorted input
@@ -53,6 +54,12 @@ from stemforge.domain.progress import (
     context_progress,
 )
 from stemforge.domain.roles import INSTRUMENTAL_ROLE, non_vocal_roles
+from stemforge.domain.waveform import (
+    WAVEFORM_ROLE_SUFFIX,
+    Waveform,
+    waveform_role,
+    waveform_sidecar_name,
+)
 from stemforge.engines.media import CANONICAL_CHANNELS, CANONICAL_SAMPLE_RATE, MediaTool
 from stemforge.engines.pitch import (
     ENGINE_NAME,
@@ -68,6 +75,7 @@ from stemforge.engines.pitch import (
 )
 from stemforge.jobs.job import JobContext
 from stemforge.pipeline.gain import max_peak_dbfs, presentation_gain
+from stemforge.pipeline.waveform import write_waveform_sidecar
 
 ORIGINAL_ROLE: Final = "original"
 
@@ -148,7 +156,8 @@ def run_pitch_job(
     integer in ``50...150``. The ``(0, 100)`` pair is the Original and is
     rejected; ``0`` semitones is valid at every other Speed. ``scope`` is
     ``original`` (the canonical master) or ``stems`` (every Stem the committed
-    Separation produced plus the summed shifted Instrumental). Rendering an
+    Separation produced plus the summed shifted Instrumental). Every output
+    commits a Waveform sidecar listed before the manifest. Rendering an
     already-cached key returns the existing set without staging another. A
     cancel or failure discards ``staging/<job_id>/`` before the exception
     leaves.
@@ -256,7 +265,12 @@ def run_pitch_job(
         peaks: dict[str, float] = {}
         for role, path in outputs.items():
             cancel.check()
-            peaks[role] = pitch.peak_dbfs(path, cancel=cancel, log=log)
+            measurement = media.measure_waveform(path, cancel=cancel, log=log)
+            peaks[role] = measurement.peak_dbfs
+            write_waveform_sidecar(
+                staging / waveform_sidecar_name(role),
+                Waveform(duration_s=measurement.duration_s, peaks=measurement.peaks),
+            )
         gain_db = presentation_gain(peaks.values())
 
         preview_start = SHIFT_SHARE + INSTRUMENTAL_SHARE + GAIN_SHARE
@@ -278,6 +292,7 @@ def run_pitch_job(
             )
             files.append(_file_entry(path, role))
             files.append(_file_entry(preview, f"{role}_preview"))
+            files.append(_file_entry(staging / waveform_sidecar_name(role), waveform_role(role)))
             emit(
                 preview_start + (preview_end - preview_start) * (index + 1) / len(outputs),
                 STAGE_PREVIEWS,
@@ -460,6 +475,8 @@ def _render_set(
             continue
         if entry.role.endswith("_preview"):
             previews[entry.role.removesuffix("_preview")] = artifact.directory / entry.path
+        elif entry.role.endswith(WAVEFORM_ROLE_SUFFIX):
+            continue
         else:
             masters[entry.role] = artifact.directory / entry.path
     return PitchRenderSet(
