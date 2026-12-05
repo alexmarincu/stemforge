@@ -115,7 +115,21 @@ PLAYBACK_PROGRESS_JS: Final = """
     const duration = parseFloat(root.dataset.duration || '0');
     if (duration > 0) {
       const progress = Math.min(1, Math.max(0, event.target.currentTime / duration));
-      root.style.setProperty('--sf-progress', String(progress));
+      root.style.setProperty('--sf-waveform-progress', String(progress));
+    }
+    // Keep the native input's live value in step with playback so an arrow-key
+    // step starts from where the media clock is, not from the last click.
+    const seek = root.querySelector('.sf-waveform-hit');
+    if (seek) {
+      const total = Math.max(0, Math.round(event.target.currentTime));
+      const hours = Math.floor(total / 3600);
+      const minutes = Math.floor((total % 3600) / 60);
+      const seconds = String(total % 60).padStart(2, '0');
+      const position = hours > 0
+        ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}`
+        : `${minutes}:${seconds}`;
+      seek.value = String(Math.min(event.target.currentTime, parseFloat(seek.max)));
+      seek.setAttribute('aria-valuetext', position);
     }
   }
   emit(event.target.currentTime);
@@ -128,7 +142,10 @@ SEEK_PROGRESS_JS: Final = """
   if (root) {
     const duration = parseFloat(root.dataset.duration || '0');
     if (duration > 0) {
-      root.style.setProperty('--sf-progress', String(Math.min(1, Math.max(0, value / duration))));
+      root.style.setProperty(
+        '--sf-waveform-progress',
+        String(Math.min(1, Math.max(0, value / duration)))
+      );
     }
   }
   emit(value);
@@ -140,70 +157,105 @@ WAVEFORM_HEIGHT: Final = 36.0
 
 # A canvas strip is one bitmap, so a page-wide repaint does not re-lay out a
 # thousand-point path; the drawing only changes when a new transport arrives or
-# the window settles after a resize. This is event-driven, not a frame loop.
+# the strip settles to a size. This is event-driven, not a frame loop.
 WAVEFORM_DRAW_JS: Final = """
-const sfDrawWaveform = (canvas, peaks, dpr) => {
-  const cssWidth = Math.max(1, canvas.clientWidth || 1000);
-  const width = Math.round(cssWidth * dpr);
-  const height = Math.round(36 * dpr);
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  ctx.clearRect(0, 0, width, height);
-  ctx.fillStyle = getComputedStyle(canvas).color;
-  const middle = height / 2;
-  const reach = middle - dpr;
-  const step = width / peaks.length;
-  ctx.beginPath();
-  ctx.moveTo(0, middle);
-  peaks.forEach((peak, index) => {
-    ctx.lineTo((index + 0.5) * step, middle - peak * reach);
-  });
-  for (let index = peaks.length - 1; index >= 0; index -= 1) {
-    ctx.lineTo((index + 0.5) * step, middle + peaks[index] * reach);
-  }
-  ctx.closePath();
-  ctx.fill();
-};
-window.sfDrawWaveforms = () => {
-  const dpr = window.devicePixelRatio || 1;
-  document.querySelectorAll('.sf-waveform[data-peaks]').forEach((strip) => {
-    const peaks = JSON.parse(strip.dataset.peaks || '[]');
-    strip.querySelectorAll('canvas.sf-waveform-canvas').forEach((canvas) => {
-      sfDrawWaveform(canvas, peaks, dpr);
+(() => {
+  if (window.sfDrawWaveforms) return;
+  const sfDrawWaveform = (canvas, peaks, dpr) => {
+    const cssWidth = canvas.clientWidth;
+    const cssHeight = canvas.clientHeight;
+    // Before layout the strip has no size; the ResizeObserver draws it once
+    // the browser has settled the real width and height.
+    if (cssWidth <= 0 || cssHeight <= 0) return;
+    const width = Math.round(cssWidth * dpr);
+    const height = Math.round(cssHeight * dpr);
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, width, height);
+    ctx.fillStyle = getComputedStyle(canvas).color;
+    const middle = height / 2;
+    const reach = middle - dpr;
+    const step = width / peaks.length;
+    ctx.beginPath();
+    ctx.moveTo(0, middle);
+    peaks.forEach((peak, index) => {
+      ctx.lineTo((index + 0.5) * step, middle - peak * reach);
     });
-  });
-};
-new MutationObserver((records) => {
-  for (const record of records) {
-    if (record.type === 'attributes') {
-      window.sfDrawWaveforms();
-      return;
+    for (let index = peaks.length - 1; index >= 0; index -= 1) {
+      ctx.lineTo((index + 0.5) * step, middle + peaks[index] * reach);
     }
-    for (const node of record.addedNodes) {
-      if (!(node instanceof Element)) continue;
-      if (
-        node.matches('.sf-waveform[data-peaks]') ||
-        node.querySelector('.sf-waveform[data-peaks]')
-      ) {
-        window.sfDrawWaveforms();
-        return;
+    ctx.closePath();
+    ctx.fill();
+  };
+  const sfObservedStrips = new WeakSet();
+  const sfResizeObserver = new ResizeObserver((entries) => {
+    const dpr = window.devicePixelRatio || 1;
+    for (const entry of entries) {
+      const strip = entry.target;
+      const peaks = JSON.parse(strip.dataset.peaks || '[]');
+      strip.querySelectorAll('canvas.sf-waveform-canvas').forEach((canvas) => {
+        sfDrawWaveform(canvas, peaks, dpr);
+      });
+    }
+  });
+  const sfObserveStrip = (strip) => {
+    if (sfObservedStrips.has(strip)) return;
+    sfObservedStrips.add(strip);
+    sfResizeObserver.observe(strip);
+  };
+  const sfUnobserveStrips = (node) => {
+    if (!(node instanceof Element)) return;
+    const strips = [];
+    if (node.matches('.sf-waveform[data-peaks]')) strips.push(node);
+    node.querySelectorAll('.sf-waveform[data-peaks]').forEach((strip) => strips.push(strip));
+    strips.forEach((strip) => {
+      // A rebuilt transport replaces its strip; the observer must let the
+      // removed canvas bitmaps go instead of retaining them for the page's life.
+      sfResizeObserver.unobserve(strip);
+      sfObservedStrips.delete(strip);
+    });
+  };
+  window.sfDrawWaveforms = () => {
+    const dpr = window.devicePixelRatio || 1;
+    document.querySelectorAll('.sf-waveform[data-peaks]').forEach((strip) => {
+      sfObserveStrip(strip);
+      const peaks = JSON.parse(strip.dataset.peaks || '[]');
+      strip.querySelectorAll('canvas.sf-waveform-canvas').forEach((canvas) => {
+        sfDrawWaveform(canvas, peaks, dpr);
+      });
+    });
+  };
+  new MutationObserver((records) => {
+    let needsDraw = false;
+    for (const record of records) {
+      if (record.type === 'attributes') {
+        needsDraw = true;
+        continue;
+      }
+      for (const node of record.removedNodes) {
+        sfUnobserveStrips(node);
+      }
+      for (const node of record.addedNodes) {
+        if (!(node instanceof Element)) continue;
+        if (
+          node.matches('.sf-waveform[data-peaks]') ||
+          node.querySelector('.sf-waveform[data-peaks]')
+        ) {
+          needsDraw = true;
+        }
       }
     }
-  }
-}).observe(document.body, {
-  childList: true,
-  subtree: true,
-  attributes: true,
-  attributeFilter: ['data-peaks'],
-});
-let sfWaveformResize;
-window.addEventListener('resize', () => {
-  clearTimeout(sfWaveformResize);
-  sfWaveformResize = setTimeout(window.sfDrawWaveforms, 150);
-});
-window.sfDrawWaveforms();
+    if (needsDraw) window.sfDrawWaveforms();
+  }).observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['data-peaks'],
+  });
+  window.sfDrawWaveforms();
+})();
 """
 
 
@@ -437,11 +489,13 @@ SHELL_CSS: Final = (
 .sf-waveform-svg { display: block; width: 100%; height: 36px; }
 .sf-waveform-canvas { display: block; width: 100%; height: 36px; color: var(--line2); }
 .sf-waveform-played { position: absolute; inset: 0; color: var(--accent);
-  clip-path: inset(0 calc(100% - var(--sf-progress, 0) * 100%) 0 0);
-  transition: clip-path 120ms linear; }
+  clip-path: inset(0 calc(100% - var(--sf-waveform-progress, 0) * 100%) 0 0);
+  /* One media update lands every ~266 ms on this host; bridging it keeps the
+     played edge and playhead gliding instead of standing still between events. */
+  transition: clip-path 260ms linear; }
 .sf-waveform-playhead { position: absolute; top: 0; bottom: 0; width: 2px;
-  left: calc(var(--sf-progress, 0) * 100%); transform: translateX(-1px);
-  background: var(--accent); transition: left 120ms linear; pointer-events: none; }
+  left: calc(var(--sf-waveform-progress, 0) * 100%); transform: translateX(-1px);
+  background: var(--accent); transition: left 260ms linear; pointer-events: none; }
 .sf-waveform-hit { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0;
   padding: 0; opacity: 0; cursor: pointer; }
 .sf-waveform:focus-within { outline: 2px solid var(--accent);
@@ -1595,7 +1649,7 @@ class WorkspacePage:
                     ui.element("div")
                     .classes(strip_classes)
                     .props(f'data-duration="{duration:.6f}"')
-                    .style(f"--sf-progress: {progress:.6f}")
+                    .style(f"--sf-waveform-progress: {progress:.6f}")
                     .mark("waveform")
                 )
                 if waveform is not None:
@@ -1636,7 +1690,8 @@ class WorkspacePage:
                         .props(
                             f"type=range min=0 max={slider_max} step=0.1 "
                             f"value={min(max(position, 0.0), slider_max)} "
-                            f'aria-label="{i18n.t("page.playback_position_aria_label")}"'
+                            f'aria-label="{i18n.t("page.playback_position_aria_label")}" '
+                            f'aria-valuetext="{formatting.format_duration(position)}"'
                         )
                         .classes("sf-waveform-hit")
                         .mark("seek")

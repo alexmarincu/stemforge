@@ -34,12 +34,12 @@ from stemforge.domain.progress import (
     STAGE_IMPORT_READING_METADATA,
     STAGE_IMPORT_SAVING,
 )
-from stemforge.domain.waveform import Waveform, waveform_role, waveform_sidecar_name
+from stemforge.domain.waveform import waveform_role, waveform_sidecar_name
 from stemforge.engines.media import MAX_DURATION_S, CanonicalMetadata, MediaTool
 from stemforge.errors import StemForgeError
 from stemforge.jobs.job import JobContext
 from stemforge.pipeline.source_manifest import source_manifest
-from stemforge.pipeline.waveform import write_waveform_sidecar
+from stemforge.pipeline.waveform import measure_and_write_waveform
 
 __all__ = [
     "CANONICAL_NAME",
@@ -147,13 +147,15 @@ def run_local_import(
 
         metadata = media.extract_metadata(source_path)
         cover = media.extract_cover(source_path, staging)
-        measurement = media.measure_waveform(decoded.path, cancel=ctx.cancel, log=ctx.log)
-        gain_db = 0.0 if measurement.peak_dbfs <= 0.0 else -1.0 - measurement.peak_dbfs
         waveform_path = staging / ORIGINAL_WAVEFORM_NAME
-        write_waveform_sidecar(
+        peak_dbfs = measure_and_write_waveform(
+            media,
+            decoded.path,
             waveform_path,
-            Waveform(duration_s=measurement.duration_s, peaks=measurement.peaks),
+            cancel=ctx.cancel,
+            log=ctx.log,
         )
+        gain_db = 0.0 if peak_dbfs <= 0.0 else -1.0 - peak_dbfs
         ctx.cancel.check()
         ctx.progress(0.85, stage=STAGE_SAVING, stage_code=STAGE_IMPORT_SAVING)
 

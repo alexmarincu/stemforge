@@ -317,7 +317,7 @@ def test_a_waveform_write_failure_leaves_no_committed_set(
         del args, kwargs
         raise StemForgeError(errors.STORAGE_PERMISSION_DENIED, "waveform write failed")
 
-    monkeypatch.setattr("stemforge.pipeline.pitch_job.write_waveform_sidecar", fail_write)
+    monkeypatch.setattr("stemforge.pipeline.waveform.write_waveform_sidecar", fail_write)
 
     with pytest.raises(StemForgeError):
         run_pitch_job(

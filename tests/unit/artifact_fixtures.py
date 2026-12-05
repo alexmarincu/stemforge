@@ -7,7 +7,12 @@ import json
 from collections.abc import Mapping
 
 from stemforge.artifacts import ArtifactStore, SourceArtifact
-from stemforge.domain.waveform import Waveform, waveform_document, waveform_role
+from stemforge.domain.waveform import (
+    WAVEFORM_BUCKET_COUNT,
+    Waveform,
+    waveform_document,
+    waveform_role,
+)
 
 
 def file_entry(name: str, role: str, data: bytes) -> Mapping[str, object]:
@@ -28,7 +33,7 @@ def commit_source(store: ArtifactStore, source_id: str) -> SourceArtifact:
     (staging / "canonical.wav").write_bytes(canonical)
     (staging / "original_preview.mp3").write_bytes(preview)
     waveform = json.dumps(
-        waveform_document(Waveform(duration_s=180.0, peaks=(0.25,) * 1_000))
+        waveform_document(Waveform(duration_s=180.0, peaks=(0.25,) * WAVEFORM_BUCKET_COUNT))
     ).encode()
     (staging / "original_waveform.json").write_bytes(waveform)
     return store.commit_source(

@@ -54,7 +54,7 @@ from stemforge.domain.progress import (
     context_progress,
 )
 from stemforge.domain.roles import INSTRUMENTAL_ROLE, STEM_ROLES, non_vocal_roles
-from stemforge.domain.waveform import Waveform, waveform_role, waveform_sidecar_name
+from stemforge.domain.waveform import waveform_role, waveform_sidecar_name
 from stemforge.engines.media import (
     CANONICAL_CHANNELS,
     CANONICAL_CODEC,
@@ -77,7 +77,7 @@ from stemforge.jobs.job import JobContext
 from stemforge.models import MODEL_NAME, ModelSpec, ModelStore, ModelWeightFile
 from stemforge.models.store import sha256_file
 from stemforge.pipeline.gain import max_peak_dbfs, presentation_gain
-from stemforge.pipeline.waveform import write_waveform_sidecar
+from stemforge.pipeline.waveform import measure_and_write_waveform
 from stemforge.worker_protocol import block_count
 
 __all__ = [
@@ -305,12 +305,13 @@ def run_separation_job(
         waveforms: dict[str, Path] = {}
         for role, path in masters.items():
             cancel.check()
-            measurement = media.measure_waveform(path, cancel=cancel, log=log)
-            peaks[role] = measurement.peak_dbfs
             sidecar = staging / waveform_sidecar_name(role)
-            write_waveform_sidecar(
+            peaks[role] = measure_and_write_waveform(
+                media,
+                path,
                 sidecar,
-                Waveform(duration_s=measurement.duration_s, peaks=measurement.peaks),
+                cancel=cancel,
+                log=log,
             )
             waveforms[role] = sidecar
         gain_db = presentation_gain(peaks.values())

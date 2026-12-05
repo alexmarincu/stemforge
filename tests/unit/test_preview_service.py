@@ -614,7 +614,9 @@ def test_a_malformed_separation_waveform_only_affects_its_own_role(tmp_path: Pat
         ),
     ],
 )
-def test_an_invalid_separation_envelope_is_a_placeholder(tmp_path: Path, mutate) -> None:
+def test_an_invalid_separation_envelope_is_a_placeholder(
+    tmp_path: Path, mutate: Callable[[dict[str, object]], dict[str, object]]
+) -> None:
     service, track, store = _service(tmp_path)
     set_key = _commit_separation_with_waveforms(store)
     path = _separation_waveform_path(store, "drums")

@@ -330,7 +330,8 @@ padding, and a 14 px flex gap. The 42 px round play button is the one large cont
 the peak envelope on two stacked canvases: the base is `line2`, the played overlay is `accent`
 clipped to the position, and the 2 px playhead is `accent`. The server hands the strip its
 normalised amplitudes as data and the page paints each bitmap once when the transport arrives and
-again after a resize settles, never on a frame loop. The placeholder is a dashed `line2` baseline.
+again when the strip settles to a new size, never on a frame loop. The placeholder is a dashed `line2`
+baseline.
 A transparent range input fills the strip so click, drag, arrow keys,
 Home/End, and focus stay native. `sf-transport-right` holds the A/B group, the Mixer toggle, and the
 compact Export button. `sf-ab` is a `well` field with a `line` border, 8 px radius, and 2 px padding;
@@ -340,15 +341,16 @@ source is on it carries `is-active` with the same `accent-soft` fill and inset `
 
 **States.** Play toggles between play and pause. The strip is disabled when there is no preview or
 the host is degraded. A missing envelope sets `is-placeholder`, draws a dashed `line2` baseline, and
-keeps the strip seekable. While the Mixer is the source the strip carries `is-mix` and dims its
-peaks, because the temporary mix has no envelope of its own. The played tint and playhead follow the
-audio element between server updates; the elapsed label and slider value still update once per
-second. A/B has one active side: Original or the newest Render at 100% Speed. When the active version
-is not that set, neither side is lit rather than mislabelling it. A visible fineprint reason explains
-a disabled B when a Render exists but none is at 100% Speed. The Mixer toggle is active only while
-the Mixer source is on, and absent when the active version carries no Stems. One hidden `<audio>`
-element, `.sf-player`, serves the whole page with `preload=none`; changing versions resets its source
-and position.
+keeps the strip seekable; a manifest-listed sidecar that is missing invalidates its set (ADR 0004),
+while a set that never listed one draws the placeholder. While the Mixer is the source the strip
+carries `is-mix` and dims the dry row's envelope, because the temporary mix has no envelope of its
+own. The played tint and playhead follow the audio element between server updates; the elapsed label
+and slider value still update once per second. A/B has one active side: Original or the newest Render
+at 100% Speed. When the active version is not that set, neither side is lit rather than mislabelling
+it. A visible fineprint reason explains a disabled B when a Render exists but none is at 100% Speed.
+The Mixer toggle is active only while the Mixer source is on, and absent when the active version
+carries no Stems. One hidden `<audio>` element, `.sf-player`, serves the whole page with
+`preload=none`; changing versions resets its source and position.
 
 **Classes.** `sf-transport`, `sf-play-lg`, `sf-transport-main`, `sf-transport-line`, `sf-now-title`,
 `sf-transport-time`, `sf-waveform`, `sf-waveform-canvas`, `sf-waveform-played`,

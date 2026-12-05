@@ -56,7 +56,6 @@ from stemforge.domain.progress import (
 from stemforge.domain.roles import INSTRUMENTAL_ROLE, non_vocal_roles
 from stemforge.domain.waveform import (
     WAVEFORM_ROLE_SUFFIX,
-    Waveform,
     waveform_role,
     waveform_sidecar_name,
 )
@@ -75,7 +74,7 @@ from stemforge.engines.pitch import (
 )
 from stemforge.jobs.job import JobContext
 from stemforge.pipeline.gain import max_peak_dbfs, presentation_gain
-from stemforge.pipeline.waveform import write_waveform_sidecar
+from stemforge.pipeline.waveform import measure_and_write_waveform
 
 ORIGINAL_ROLE: Final = "original"
 
@@ -265,11 +264,12 @@ def run_pitch_job(
         peaks: dict[str, float] = {}
         for role, path in outputs.items():
             cancel.check()
-            measurement = media.measure_waveform(path, cancel=cancel, log=log)
-            peaks[role] = measurement.peak_dbfs
-            write_waveform_sidecar(
+            peaks[role] = measure_and_write_waveform(
+                media,
+                path,
                 staging / waveform_sidecar_name(role),
-                Waveform(duration_s=measurement.duration_s, peaks=measurement.peaks),
+                cancel=cancel,
+                log=log,
             )
         gain_db = presentation_gain(peaks.values())
 

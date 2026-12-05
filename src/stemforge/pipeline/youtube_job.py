@@ -50,7 +50,6 @@ from stemforge.domain.progress import (
     STAGE_YOUTUBE_FINISHING,
     CodedText,
 )
-from stemforge.domain.waveform import Waveform
 from stemforge.engines.media import MediaTool
 from stemforge.engines.youtube import (
     YOUTUBE_MAX_DURATION_S,
@@ -68,7 +67,7 @@ from stemforge.pipeline.import_job import (
     PREVIEW_NAME,
 )
 from stemforge.pipeline.source_manifest import source_manifest
-from stemforge.pipeline.waveform import write_waveform_sidecar
+from stemforge.pipeline.waveform import measure_and_write_waveform
 
 __all__ = [
     "STAGE_CHECKING",
@@ -203,13 +202,15 @@ def run_youtube_import(
             log=ctx.log,
         )
         ctx.progress(0.86, stage=STAGE_DECODING, stage_code=STAGE_YOUTUBE_DECODING)
-        measurement = media.measure_waveform(decoded.path, cancel=ctx.cancel, log=ctx.log)
-        gain_db = 0.0 if measurement.peak_dbfs <= 0.0 else -1.0 - measurement.peak_dbfs
         waveform_path = staging / ORIGINAL_WAVEFORM_NAME
-        write_waveform_sidecar(
+        peak_dbfs = measure_and_write_waveform(
+            media,
+            decoded.path,
             waveform_path,
-            Waveform(duration_s=measurement.duration_s, peaks=measurement.peaks),
+            cancel=ctx.cancel,
+            log=ctx.log,
         )
+        gain_db = 0.0 if peak_dbfs <= 0.0 else -1.0 - peak_dbfs
         ctx.cancel.check()
 
         ctx.progress(
@@ -387,13 +388,15 @@ def _recover_from_native(
             log=ctx.log,
         )
         ctx.progress(0.86, stage=STAGE_DECODING, stage_code=STAGE_YOUTUBE_DECODING)
-        measurement = media.measure_waveform(decoded.path, cancel=ctx.cancel, log=ctx.log)
-        gain_db = 0.0 if measurement.peak_dbfs <= 0.0 else -1.0 - measurement.peak_dbfs
         waveform_path = staging / ORIGINAL_WAVEFORM_NAME
-        write_waveform_sidecar(
+        peak_dbfs = measure_and_write_waveform(
+            media,
+            decoded.path,
             waveform_path,
-            Waveform(duration_s=measurement.duration_s, peaks=measurement.peaks),
+            cancel=ctx.cancel,
+            log=ctx.log,
         )
+        gain_db = 0.0 if peak_dbfs <= 0.0 else -1.0 - peak_dbfs
         ctx.cancel.check()
 
         ctx.progress(

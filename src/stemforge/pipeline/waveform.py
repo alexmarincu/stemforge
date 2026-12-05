@@ -10,11 +10,36 @@ from __future__ import annotations
 
 import errno
 import json
+import logging
 from pathlib import Path
 
 from stemforge import errors
+from stemforge.domain.cancellation import CancelToken
 from stemforge.domain.waveform import Waveform, parse_waveform_document, waveform_document
+from stemforge.engines.media import MediaTool
 from stemforge.errors import StemForgeError
+
+
+def measure_and_write_waveform(
+    media: MediaTool,
+    master: Path,
+    sidecar: Path,
+    *,
+    cancel: CancelToken,
+    log: logging.Logger,
+) -> float:
+    """Measure one master once, write its envelope, and return the set peak.
+
+    The returned overall peak feeds Presentation gain, so the sidecar and the
+    set's gain share one decode. A measurement or write failure propagates and
+    fails the Job, exactly as the hand-written call pairs did.
+    """
+    measurement = media.measure_waveform(master, cancel=cancel, log=log)
+    write_waveform_sidecar(
+        sidecar,
+        Waveform(duration_s=measurement.duration_s, peaks=measurement.peaks),
+    )
+    return measurement.peak_dbfs
 
 
 def write_waveform_sidecar(path: Path, waveform: Waveform) -> None:
