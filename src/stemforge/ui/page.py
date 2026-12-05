@@ -142,13 +142,15 @@ _WAVEFORM_HEADROOM: Final = 1.0
 def _waveform_peaks_path(waveform: WaveformView) -> str:
     """The filled silhouette of one envelope in the strip's view box.
 
-    Peaks above full scale are normalised here, at draw time, so a hot master
-    keeps its shape without the sidecar or the cache changing. The path leaves a
-    one-pixel headroom at the top and bottom of the 36 px strip.
+    Every non-silent envelope is normalised by its own loudest peak, so a quiet
+    Stem fills the strip and a hot master scales down instead of clipping. The
+    normalisation is draw-time only: the sidecar and the cache keep the measured
+    linear amplitudes. The path leaves a one-pixel headroom at the top and
+    bottom of the 36 px strip.
     """
     peaks = waveform.peaks or (0.0,)
     loudest = max(peaks)
-    scale = 1.0 / loudest if loudest > 1.0 else 1.0
+    scale = 1.0 / loudest if loudest > 0.0 else 1.0
     middle = WAVEFORM_HEIGHT / 2
     reach = middle - _WAVEFORM_HEADROOM
     step = WAVEFORM_VIEW_WIDTH / len(peaks)
@@ -389,9 +391,7 @@ SHELL_CSS: Final = (
   background: var(--accent); transition: left 120ms linear; pointer-events: none; }
 .sf-waveform-hit { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0;
   padding: 0; opacity: 0; cursor: pointer; }
-.sf-waveform-hit:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px;
-  border-radius: 4px; }
-.sf-waveform:has(.sf-waveform-hit:focus-visible) { outline: 2px solid var(--accent);
+.sf-waveform:focus-within { outline: 2px solid var(--accent);
   outline-offset: 2px; border-radius: 4px; }
 .sf-waveform-hit:disabled { cursor: default; }
 .sf-waveform.is-placeholder .sf-waveform-svg line { stroke: var(--line2);
