@@ -22,6 +22,7 @@ from stemforge.domain.waveform import (
     Waveform,
     waveform_document,
     waveform_role,
+    waveform_sidecar_name,
 )
 from stemforge.platform.paths import AppPaths
 
@@ -489,6 +490,141 @@ def test_a_six_stem_separation_member_answers_guitar_and_piano(tmp_path: Path) -
     assert service.preview_available(track.track_id, f"{set_key}:piano") is True
     assert service.preview_available(track.track_id, f"{set_key}:drums") is False
     assert service.preview_available(track.track_id, f"{set_key}:banjo") is False
+
+
+SEPARATION_AMPLITUDES = {
+    "vocals": 0.1,
+    "drums": 0.3,
+    "bass": 0.5,
+    "other": 0.7,
+    "instrumental": 0.9,
+}
+SEPARATION_STEMS = ("vocals", "drums", "bass", "other")
+
+
+def _separation_waveform(
+    *,
+    duration_s: float = 180.0,
+    peaks: tuple[float, ...] = (0.4,) * WAVEFORM_BUCKET_COUNT,
+) -> bytes:
+    return json.dumps(waveform_document(Waveform(duration_s=duration_s, peaks=peaks))).encode()
+
+
+def _commit_separation_with_waveforms(
+    store: ArtifactStore,
+    amplitudes: dict[str, float] | None = None,
+) -> str:
+    staging = store.stage("job-separation-waveform")
+    files = []
+    for role in (*SEPARATION_STEMS, "instrumental"):
+        master = f"{role}-master".encode()
+        (staging / f"{role}.wav").write_bytes(master)
+        files.append(_entry(f"{role}.wav", role, master))
+    for role, amplitude in (
+        amplitudes if amplitudes is not None else SEPARATION_AMPLITUDES
+    ).items():
+        payload = _separation_waveform(peaks=(amplitude,) * WAVEFORM_BUCKET_COUNT)
+        (staging / waveform_sidecar_name(role)).write_bytes(payload)
+        files.append(_entry(waveform_sidecar_name(role), waveform_role(role), payload))
+    artifact = store.commit_separation(
+        staging,
+        SOURCE_ID,
+        {
+            "schema_version": 1,
+            "kind": "separation",
+            "source_id": SOURCE_ID,
+            "stems": list(SEPARATION_STEMS),
+            "files": files,
+        },
+    )
+    return separation_key(artifact)
+
+
+def _separation_waveform_path(store: ArtifactStore, role: str) -> Path:
+    artifact = store.find_separation(SOURCE_ID)
+    assert artifact is not None
+    path = artifact.path_for(waveform_role(role))
+    assert path is not None
+    return path
+
+
+def test_a_separation_member_resolves_its_own_waveform(tmp_path: Path) -> None:
+    service, track, store = _service(tmp_path)
+    set_key = _commit_separation_with_waveforms(store)
+
+    for role, amplitude in SEPARATION_AMPLITUDES.items():
+        waveform = service.waveform(track, f"{set_key}:{role}")
+        assert waveform is not None, role
+        assert waveform.duration_s == 180.0
+        assert set(waveform.peaks) == {amplitude}, role
+
+    assert service.waveform(track, f"{set_key}:banjo") is None
+    assert service.waveform(track, "other-set:vocals") is None
+
+
+def test_a_separation_without_a_listed_waveform_stays_playable(tmp_path: Path) -> None:
+    """A set committed before the sidecar contract still plays every row."""
+    service, track, store = _service(tmp_path)
+    set_key = _commit_separation_with_waveforms(store, amplitudes={})
+
+    for role in (*SEPARATION_STEMS, "instrumental"):
+        assert service.waveform(track, f"{set_key}:{role}") is None, role
+    assert store.find_separation(SOURCE_ID) is not None
+    artifact = store.find_separation(SOURCE_ID)
+    assert artifact is not None
+    assert artifact.path_for("vocals") is not None
+
+
+def test_a_missing_separation_waveform_only_affects_its_own_role(tmp_path: Path) -> None:
+    service, track, store = _service(tmp_path)
+    set_key = _commit_separation_with_waveforms(store, amplitudes={"vocals": 0.1})
+
+    assert service.waveform(track, f"{set_key}:vocals") is not None
+    assert service.waveform(track, f"{set_key}:drums") is None
+    assert store.find_separation(SOURCE_ID) is not None
+
+
+def test_a_malformed_separation_waveform_only_affects_its_own_role(tmp_path: Path) -> None:
+    service, track, store = _service(tmp_path)
+    set_key = _commit_separation_with_waveforms(store)
+    path = _separation_waveform_path(store, "drums")
+    _rewrite_same_size(path, b"{not json")
+
+    assert service.waveform(track, f"{set_key}:drums") is None
+    assert service.waveform(track, f"{set_key}:vocals") is not None
+    assert store.find_separation(SOURCE_ID) is not None
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        pytest.param(lambda payload: {**payload, "schema_version": 2}, id="schema"),
+        pytest.param(lambda payload: {**payload, "buckets": 999}, id="buckets"),
+        pytest.param(
+            lambda payload: {**payload, "peaks": payload["peaks"][:-1]},
+            id="count",
+        ),
+        pytest.param(
+            lambda payload: {**payload, "peaks": [float("inf"), *payload["peaks"][1:]]},
+            id="non-finite",
+        ),
+        pytest.param(
+            lambda payload: {**payload, "peaks": [-0.1, *payload["peaks"][1:]]},
+            id="negative",
+        ),
+    ],
+)
+def test_an_invalid_separation_envelope_is_a_placeholder(tmp_path: Path, mutate) -> None:
+    service, track, store = _service(tmp_path)
+    set_key = _commit_separation_with_waveforms(store)
+    path = _separation_waveform_path(store, "drums")
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    mutated = json.dumps(mutate(payload), separators=(",", ":")).encode()
+    _rewrite_same_size(path, mutated)
+
+    assert service.waveform(track, f"{set_key}:drums") is None
+    assert service.waveform(track, f"{set_key}:vocals") is not None
+    assert store.find_separation(SOURCE_ID) is not None
 
 
 def test_a_six_stem_render_member_answers_guitar_and_piano(tmp_path: Path) -> None:

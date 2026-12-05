@@ -250,6 +250,8 @@ class PreviewService:
             return artifact.path_for(waveform_role(ORIGINAL_PREVIEW_KEY))
         if key.startswith(RENDER_MEMBER_PREFIX):
             return self._render_member_waveform_path(track, key)
+        if ":" in key:
+            return self._separation_member_waveform_path(track, key)
         return self._render_primary_waveform_path(track, key)
 
     def _render_primary_waveform_path(self, track: Track, render_key: str) -> Path | None:
@@ -280,6 +282,18 @@ class PreviewService:
         if file_role is None:
             return None
         return artifact.path_for(waveform_role(file_role.removesuffix("_preview")))
+
+    def _separation_member_waveform_path(self, track: Track, key: str) -> Path | None:
+        """The sidecar for one ``<set_key>:<stem>`` row, never a sibling's."""
+        set_key, _, stem = key.rpartition(":")
+        if not set_key:
+            return None
+        artifact = self._artifacts.find_separation(track.source_id)
+        if artifact is None or separation_key(artifact) != set_key:
+            return None
+        if stem not in presentation_roles(artifact.stem_roles):
+            return None
+        return artifact.path_for(waveform_role(stem))
 
     def _preview_path(self, track: Track, key: str) -> Path | None:
         if key == ORIGINAL_PREVIEW_KEY:
