@@ -53,6 +53,15 @@ def test_duration_is_m_ss_and_handles_hours() -> None:
     assert formatting.format_duration(-1) == "—"
 
 
+def test_section_time_is_m_ss_mmm_and_keeps_the_millisecond() -> None:
+    assert formatting.format_section_time(0.0) == "0:00.000"
+    assert formatting.format_section_time(62.345) == "1:02.345"
+    assert formatting.format_section_time(3_661.5) == "1:01:01.500"
+    assert formatting.format_section_time(None) == "—"
+    assert formatting.format_section_time(float("nan")) == "—"
+    assert formatting.format_section_time(-1.0) == "—"
+
+
 def test_mixer_gain_is_signed_to_one_decimal_with_the_ui_minus() -> None:
     assert formatting.format_gain_db(6.0) == "+6.0 dB"
     assert formatting.format_gain_db(0.0) == "0.0 dB"
