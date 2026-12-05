@@ -684,6 +684,8 @@ async def test_export_section_opens_the_sheet_in_section_mode_with_target_and_sp
         assert _only(user, "export-section-out").text == "0:20.000"
         assert _only(user, "export-section-length").text == "0:10.000"
         assert _only(user, "export-default-name").text == ("Song [0m10.000s-0m20.000s].wav")
+        with user.scope(marker="export-format-wav24"):
+            await user.should_see(i18n.t("export.estimate", size="2.6"))
         assert _count(user, "save-original") == 0
         assert _count(user, "imported-file") == 0
         assert _only(user, "export-section-this").props["aria-pressed"] == "true"
@@ -937,6 +939,37 @@ async def test_full_output_export_is_unchanged_when_a_section_exists(
         await user.should_see(marker="save-original")
         user.find(marker="export-cancel").click()
         await _assert_sheet_closed(user)
+
+
+async def test_export_section_is_disabled_while_a_job_runs(harness: Harness) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker="section-row")
+        await _set_section(user)
+        gate = threading.Event()
+        harness.media.encode_gate = gate
+        harness.media.encode_started.clear()
+        destination = harness.root / "exports"
+        destination.mkdir()
+        harness.save_backend.results = [str(destination / "Song.wav")]
+
+        user.find(marker="export-action").click()
+        await user.should_see(marker="export-sheet")
+        user.find(marker="export-confirm").click()
+        await _assert_sheet_closed(user)
+        assert await asyncio.to_thread(harness.media.encode_started.wait, 5)
+        with user:
+            workspace_page.poll()
+        await user.should_see(marker="job-bar", retries=20)
+        assert _enabled(user, "section-export") is False
+
+        gate.set()
+        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+
+        await user.should_see(marker="export-success", retries=20)
+        assert _enabled(user, "section-export") is True
+        assert _section_state(user) == ("0:10.000", "0:20.000", "0:10.000")
 
 
 async def test_output_rows_and_the_transport_open_the_sheet_on_that_target(
