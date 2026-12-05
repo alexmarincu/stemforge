@@ -102,6 +102,12 @@ A file that is still being written and has not been promoted to an Artifact. Par
 
 A transformed version of a Track or Stem shifted by an integer number of semitones while preserving Speed.
 
+## Playhead
+
+The marker on a Waveform that shows the current playback position.
+
+_Avoid_: cursor, marker, needle, progress thumb.
+
 ## Portable build
 
 The Windows Bundle distributed as an archive with no installer. "Portable" describes the absence of installation, not where StemForge keeps its data.
@@ -183,6 +189,12 @@ A single audio item loaded into the Workspace, identified by its Source and titl
 ## Vendor binary
 
 A third-party executable shipped inside a Bundle rather than installed by the user — currently FFmpeg, ffprobe, Rubber Band, and Deno. Each keeps its own licence and notice.
+
+## Waveform
+
+The peak envelope strip in the transport that shows the shape of the selected Artifact's audio as a seek aid. It is not an editor, a spectrum, or a visualizer.
+
+_Avoid_: spectrum, spectrogram, visualizer, waveform editor, scrubber, progress bar.
 
 ## Workspace
 
