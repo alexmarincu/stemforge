@@ -464,7 +464,7 @@ sequenceDiagram
     Worker-->>Engine: done
     Engine-->>Job: the declared output paths
     Job->>Media: probe and validate each output
-    Job->>Media: peak_dbfs each master
+    Job->>Media: measure_waveform each master (gain + envelope)
     Job->>Job: presentation_gain(peaks)
     Job->>Media: encode one preview per output
     Job->>Store: commit_separation(manifest written last)

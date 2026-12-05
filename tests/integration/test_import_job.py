@@ -472,9 +472,6 @@ class BlockingMedia:
     def sum_wavs(self, *args: object, **kwargs: object) -> None:
         raise AssertionError("summing must not run during import")
 
-    def peak_dbfs(self, *args: object, **kwargs: object) -> float:
-        raise AssertionError("peak measurement must not run after cancellation")
-
     def measure_waveform(self, *args: object, **kwargs: object) -> WaveformMeasurement:
         raise AssertionError("waveform measurement must not run after cancellation")
 

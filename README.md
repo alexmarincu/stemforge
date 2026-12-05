@@ -48,10 +48,10 @@ Settings.
 ## Screenshots
 
 <p align="center">
-  <img src="docs/screenshots/workspace.png" width="900" alt="The StemForge Workspace with the demo Track after a Separation: the transport sits above the Mixer card's four Stem rows at 0.0 dB, the Pitch &amp; Speed card is at 100%, and Outputs lists the Original, Vocals, and Instrumental.">
+  <img src="docs/screenshots/workspace.png" width="900" alt="The StemForge Workspace with the demo Track after a Separation: the transport's Waveform strip sits above the Mixer card's four Stem rows at 0.0 dB, the Pitch &amp; Speed card is at 100%, and Outputs lists the Original, Vocals, and Instrumental.">
 </p>
 <p align="center">
-  <sub>The Workspace after a Separation: the Mixer card lists the four Stems at neutral gain, the Pitch &amp; Speed card sits at 100%, and the primary outputs come first.</sub>
+  <sub>The Workspace after a Separation: the Waveform strip fills the transport, the Mixer card lists the four Stems at neutral gain, the Pitch &amp; Speed card sits at 100%, and the primary outputs come first.</sub>
 </p>
 
 <p align="center">
@@ -62,10 +62,10 @@ Settings.
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/mixer.png" width="900" alt="The Mixer on the +3 · 90% Render: the Mixer toggle is active, now-playing reads Mixer · +3 · 90%, Vocals is soloed in amber at +3.0 dB, Drums sits at −2.0 dB, Bass at +1.5 dB, and Other at 0.0 dB.">
+  <img src="docs/screenshots/mixer.png" width="900" alt="The Mixer on the +3 · 90% Render: the Mixer toggle is active, now-playing reads Mixer · +3 · 90%, Vocals is soloed in amber at +3.0 dB, Drums sits at −2.0 dB, Bass at +1.5 dB, Other at 0.0 dB, and the Waveform strip is dimmed for the Mixer source.">
 </p>
 <p align="center">
-  <sub>The Mixer on the +3 · 90% Render: solo Vocals and trim Drums and Bass with per-Stem gain. The Mixer is session-only and per Track, and it never rewrites an Artifact.</sub><br>
+  <sub>The Mixer on the +3 · 90% Render: solo Vocals and trim Drums and Bass with per-Stem gain. The Waveform strip dims because the temporary mix has no envelope of its own. The Mixer is session-only and per Track, and it never rewrites an Artifact.</sub><br>
   <sub>Screenshots use a synthesised demo track.</sub>
 </p>
 

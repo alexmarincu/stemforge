@@ -63,9 +63,6 @@ class FailingMedia:
     ) -> None:
         raise AssertionError("the probe fails first")
 
-    def peak_dbfs(self, path: Path, *, cancel: CancelToken, log: logging.Logger) -> float:
-        return -3.0
-
 
 class FakeDialog:
     def __init__(self, selections: tuple[Path, ...]) -> None:

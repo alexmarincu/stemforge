@@ -1037,7 +1037,7 @@ def test_export_with_a_missing_cover_fails_without_an_artifact(
 def test_export_applies_gain_so_no_sample_exceeds_full_scale(
     tool: FfmpegTool, fixtures: Fixtures, out_dir: Path
 ) -> None:
-    source_peak = tool.peak_dbfs(fixtures.clipped_f32_44100_1s, cancel=CancelToken(), log=_logger())
+    source_peak = _measured_peaks(tool, fixtures.clipped_f32_44100_1s).peak_dbfs
     target = out_dir / "export.wav"
 
     tool.encode_export(
@@ -1113,25 +1113,6 @@ def test_sum_wavs_adds_the_inputs_without_normalizing(
     assert not (out_dir / "instrumental.partial.wav").exists()
 
 
-def test_peak_dbfs_reads_full_scale_silence_and_overdriven_sources(
-    tool: FfmpegTool, fixtures: Fixtures
-) -> None:
-    full_scale = tool.peak_dbfs(fixtures.stereo_44100_1s, cancel=CancelToken(), log=_logger())
-    clipped = tool.peak_dbfs(fixtures.clipped_f32_44100_1s, cancel=CancelToken(), log=_logger())
-    silent = tool.peak_dbfs(fixtures.silence_44100_1s, cancel=CancelToken(), log=_logger())
-
-    assert abs(full_scale) <= 0.1
-    assert abs(clipped - 6.02) <= 0.1
-    assert silent == float("-inf")
-
-
-def test_peak_dbfs_is_deterministic(tool: FfmpegTool, fixtures: Fixtures) -> None:
-    first = tool.peak_dbfs(fixtures.stereo_44100_3s, cancel=CancelToken(), log=_logger())
-    second = tool.peak_dbfs(fixtures.stereo_44100_3s, cancel=CancelToken(), log=_logger())
-
-    assert first == second
-
-
 # --- waveform -------------------------------------------------------------
 
 
@@ -1153,13 +1134,6 @@ def test_measure_waveform_returns_one_thousand_buckets_and_the_overall_peak(
     assert measured.duration_s == pytest.approx(3.0, abs=DURATION_TOLERANCE_S)
     assert all(math.isfinite(peak) and peak >= 0.0 for peak in measured.peaks)
     assert abs(_max_bucket_dbfs(measured.peaks) - measured.peak_dbfs) <= 0.05
-    assert (
-        abs(
-            measured.peak_dbfs
-            - tool.peak_dbfs(fixtures.stereo_44100_3s, cancel=CancelToken(), log=_logger())
-        )
-        <= 0.05
-    )
 
 
 def test_measure_waveform_reports_silence_as_zero_linear_peaks(

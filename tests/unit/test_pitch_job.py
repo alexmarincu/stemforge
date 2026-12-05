@@ -86,9 +86,6 @@ class _Pitch:
     def sum_stems(self, *args: object, **kwargs: object) -> None:
         raise AssertionError("not reached")
 
-    def peak_dbfs(self, *args: object, **kwargs: object) -> float:
-        raise AssertionError("not reached")
-
 
 @pytest.mark.unit
 def test_a_full_cache_volume_fails_before_any_render_is_staged(
@@ -182,11 +179,6 @@ class _ShiftPitch:
         log: logging.Logger,
     ) -> None:
         raise AssertionError("not reached")
-
-    def peak_dbfs(self, path: Path, *, cancel: CancelToken, log: logging.Logger) -> float:
-        del path, log
-        cancel.check()
-        return -3.0
 
 
 class _RenderMedia:
