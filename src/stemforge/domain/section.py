@@ -24,7 +24,6 @@ __all__ = [
     "Section",
     "SectionEdge",
     "clamp_section",
-    "format_section_time",
     "nudge_section_point",
     "parse_section_time",
     "place_section_point",
@@ -150,17 +149,6 @@ def clamp_section(section: Section, duration_samples: int) -> Section | None:
 def section_length_samples(section: Section) -> int:
     """The Section's length in canonical samples."""
     return section.end_sample - section.start_sample
-
-
-def format_section_time(sample: int) -> str:
-    """Format one boundary as ``m:ss.mmm`` (or ``h:mm:ss.mmm``)."""
-    total_ms = round(sample * 1_000 / SECTION_SAMPLE_RATE)
-    seconds, milliseconds = divmod(total_ms, 1_000)
-    hours, remainder = divmod(seconds, 3_600)
-    minutes, secs = divmod(remainder, 60)
-    if hours:
-        return f"{hours}:{minutes:02d}:{secs:02d}.{milliseconds:03d}"
-    return f"{minutes}:{secs:02d}.{milliseconds:03d}"
 
 
 def parse_section_time(text: str) -> int | None:

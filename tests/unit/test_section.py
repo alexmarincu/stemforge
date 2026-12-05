@@ -18,7 +18,6 @@ from stemforge.domain.section import (
     Section,
     SectionEdge,
     clamp_section,
-    format_section_time,
     nudge_section_point,
     parse_section_time,
     place_section_point,
@@ -39,13 +38,6 @@ def test_the_section_timeline_is_sample_exact_at_the_canonical_rate() -> None:
     assert SECTION_DRAG_SAMPLES == 441
     assert SECTION_ARROW_SAMPLES == 441
     assert SECTION_SHIFT_ARROW_SAMPLES == 4_410
-
-
-def test_a_section_formats_its_boundaries_to_the_millisecond() -> None:
-    assert format_section_time(0) == "0:00.000"
-    assert format_section_time(SECOND) == "0:01.000"
-    assert format_section_time(round(62.345 * SECTION_SAMPLE_RATE)) == "1:02.345"
-    assert format_section_time(round(3_661.5 * SECTION_SAMPLE_RATE)) == "1:01:01.500"
 
 
 @pytest.mark.parametrize(
