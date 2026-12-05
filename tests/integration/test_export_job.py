@@ -1110,6 +1110,7 @@ def _run_batch(
     *,
     version_key: str = "original",
     target_keys: Sequence[str] | None = None,
+    section: Section | None = None,
 ) -> tuple[str, object]:
     runner.start()
     try:
@@ -1119,6 +1120,7 @@ def _run_batch(
             ExportFormat.WAV24,
             destination,
             target_keys=target_keys,
+            section=section,
         )
         assert runner.wait_idle(timeout=120) is True
         snapshot = runner.snapshot(job_id)
@@ -1191,6 +1193,98 @@ def test_a_two_output_separation_exports_two_files(
         f"{TITLE} - Instrumental.wav",
         f"{TITLE} - Vocals.wav",
     ]
+
+
+def test_a_section_batch_writes_every_target_with_the_suffix_and_no_master(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    canonical = _make_tone(ffmpeg_path, tmp_path / "tone.wav")
+    service, runner, track, _store = _batch_service(tmp_path, canonical, media)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    section = Section(22_050, 66_150)
+
+    job_id, snapshot = _run_batch(service, runner, track, destination, section=section)
+
+    assert snapshot.state is JobState.SUCCEEDED, snapshot
+    assert snapshot.kind is JobKind.EXPORT_BATCH
+    result = service.export_batch_result(job_id)
+    assert result is not None
+    suffix = " [0m00.500s-0m01.500s]"
+    assert [item.path.name for item in result.written] == [
+        f"{TITLE} - Vocals{suffix}.wav",
+        f"{TITLE} - Instrumental{suffix}.wav",
+        f"{TITLE} - Drums{suffix}.wav",
+        f"{TITLE} - Bass{suffix}.wav",
+        f"{TITLE} - Other{suffix}.wav",
+    ]
+    assert not (destination / f"{TITLE}{suffix}.wav").exists()
+    assert [item.duration_s for item in result.items] == pytest.approx([1.0] * 5)
+    assert sorted(path.name for path in destination.iterdir()) == sorted(
+        item.path.name for item in result.written
+    )
+    _assert_no_partial(destination)
+
+
+def test_a_section_batch_on_a_render_set_never_mixes_an_older_version(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    canonical = _make_tone(ffmpeg_path, tmp_path / "tone.wav")
+    service, runner, track, store = _batch_service(tmp_path, canonical, media)
+    rendered = _make_tone(
+        ffmpeg_path,
+        tmp_path / "rendered.wav",
+        duration=DURATION_S * 100 / 90,
+    )
+    render_key = _commit_render(
+        store,
+        canonical,
+        "render-speed",
+        scope="stems",
+        semitones=3,
+        roles=ALL_STEMS,
+        gain_db=-1.0,
+        created_at="2026-11-16T10:00:00+00:00",
+        speed_percent=90,
+        duration_s=DURATION_S * 100 / 90,
+        audio=rendered,
+    )
+    destination = tmp_path / "exports"
+    destination.mkdir()
+
+    job_id, snapshot = _run_batch(
+        service,
+        runner,
+        track,
+        destination,
+        version_key=render_key,
+        section=SECTION,
+    )
+
+    assert snapshot.state is JobState.SUCCEEDED, snapshot
+    result = service.export_batch_result(job_id)
+    assert result is not None
+    assert [item.key for item in result.items] == [
+        f"render:{render_key}:vocals",
+        f"render:{render_key}:instrumental",
+        f"render:{render_key}:drums",
+        f"render:{render_key}:bass",
+        f"render:{render_key}:other",
+    ]
+    assert [item.path.name for item in result.written] == [
+        f"{TITLE} - Vocals +3st 90pct [0m00.500s-0m01.500s].wav",
+        f"{TITLE} - Instrumental +3st 90pct [0m00.500s-0m01.500s].wav",
+        f"{TITLE} - Drums +3st 90pct [0m00.500s-0m01.500s].wav",
+        f"{TITLE} - Bass +3st 90pct [0m00.500s-0m01.500s].wav",
+        f"{TITLE} - Other +3st 90pct [0m00.500s-0m01.500s].wav",
+    ]
+    assert len(list(destination.iterdir())) == 5
+    assert not any("Vocals.wav" in path.name for path in destination.iterdir())
+    _assert_no_partial(destination)
 
 
 def test_a_full_destination_refuses_the_batch_before_writing_anything(

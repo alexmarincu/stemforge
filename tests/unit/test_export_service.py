@@ -526,6 +526,66 @@ def test_submit_export_carries_the_dialog_chosen_name(tmp_path: Path) -> None:
     )
 
 
+def test_a_section_export_adds_its_span_before_the_dialog_name(tmp_path: Path) -> None:
+    service, store, runner, workspace = _service(tmp_path)
+    _commit_source(store)
+    track = _add_track(store, workspace)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    section = Section(22_050, 66_150)
+
+    service.submit_export(
+        track,
+        "master",
+        ExportFormat.WAV24,
+        destination,
+        section=section,
+    )
+    service.submit_export(
+        track,
+        "master",
+        ExportFormat.WAV24,
+        destination,
+        destination_name="Chosen.wav",
+        section=section,
+    )
+
+    assert runner.submitted[0].identity == (
+        JobKind.EXPORT.value,
+        track.track_id,  # type: ignore[attr-defined]
+        "master",
+        ExportFormat.WAV24.value,
+        str(destination),
+        "section:22050-66150",
+        "-",
+    )
+    assert runner.submitted[1].identity[-2:] == ("section:22050-66150", "Chosen.wav")
+
+
+def test_submitting_a_section_export_leaves_the_session_section_untouched(
+    tmp_path: Path,
+) -> None:
+    service, store, _runner, workspace = _service(tmp_path)
+    _commit_source(store)
+    track = _add_track(store, workspace)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    live = Section(4_410, 8_820)
+    service.set_section(track.track_id, "original", live)
+
+    service.submit_export(
+        track,
+        "master",
+        ExportFormat.WAV24,
+        destination,
+        section=Section(22_050, 66_150),
+    )
+
+    stored = service.section(track.track_id, "original")
+    assert stored is not None
+    assert (stored.start_sample, stored.end_sample) == (4_410, 8_820)
+
+
 def test_submit_export_refuses_a_target_that_does_not_belong_to_the_track(
     tmp_path: Path,
 ) -> None:
@@ -631,6 +691,27 @@ def test_preview_export_returns_the_next_free_name_without_writing(tmp_path: Pat
     assert preview == destination / f"{TITLE} (2).wav"
     assert not preview.exists()
     assert list(destination.iterdir()) == [destination / f"{TITLE}.wav"]
+
+
+def test_preview_export_names_the_section_and_walks_its_collisions(tmp_path: Path) -> None:
+    service, store, _, workspace = _service(tmp_path)
+    _commit_source(store)
+    track = _add_track(store, workspace)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    suffixed = f"{TITLE} [0m00.500s-0m01.500s]"
+    (destination / f"{suffixed}.wav").write_bytes(b"already here")
+
+    preview = service.preview_export(
+        track,
+        "master",
+        "wav24",
+        destination,
+        section=Section(22_050, 66_150),
+    )
+
+    assert preview == destination / f"{suffixed} (2).wav"
+    assert not preview.exists()
 
 
 # ---------------------------------------------------------------------------
@@ -1176,6 +1257,58 @@ def test_submit_export_batch_keeps_plan_order_for_a_subset(tmp_path: Path) -> No
     )
 
     assert runner.submitted[0].identity[-2:] == ("stem:vocals", "stem:other")
+
+
+def test_a_section_batch_puts_one_shared_span_before_the_target_keys(tmp_path: Path) -> None:
+    service, store, runner, workspace = _service(tmp_path)
+    _commit_source(store)
+    _commit_separation(store)
+    track = _add_track(store, workspace)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    section = Section(22_050, 66_150)
+
+    service.submit_export_batch(
+        track,
+        "original",
+        ExportFormat.WAV24,
+        destination,
+        target_keys=("stem:other", "stem:vocals"),
+        section=section,
+    )
+
+    assert runner.submitted[0].identity == (
+        JobKind.EXPORT_BATCH.value,
+        track.track_id,
+        "original",
+        ExportFormat.WAV24.value,
+        str(destination),
+        "section:22050-66150",
+        "stem:vocals",
+        "stem:other",
+    )
+
+
+def test_a_section_batch_seeds_each_item_with_the_section_duration(tmp_path: Path) -> None:
+    service, store, _runner, workspace = _service(tmp_path)
+    _commit_source(store)
+    _commit_separation(store)
+    track = _add_track(store, workspace)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+
+    job_id = service.submit_export_batch(
+        track,
+        "original",
+        ExportFormat.WAV24,
+        destination,
+        section=Section(22_050, 66_150),
+    )
+
+    result = service.export_batch_result(job_id)
+
+    assert result is not None
+    assert [item.duration_s for item in result.items] == [1.0] * 5
 
 
 def test_submit_export_batch_refuses_the_original_or_a_missing_target(
