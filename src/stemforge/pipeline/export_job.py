@@ -343,9 +343,7 @@ def run_export_job(
         )
     section = validated_section(section, duration_s=duration_s, path=resolved.path)
     encode_duration_s = (
-        duration_s
-        if section is None
-        else (section.end_sample - section.start_sample) / SECTION_SAMPLE_RATE
+        duration_s if section is None else section_length_samples(section) / SECTION_SAMPLE_RATE
     )
 
     base_name = (

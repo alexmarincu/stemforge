@@ -27,11 +27,11 @@ from typing import Protocol, cast
 from stemforge import errors
 from stemforge.domain.cancellation import CancelToken
 from stemforge.domain.roles import ALL_STEM_ROLES
+from stemforge.domain.section import CANONICAL_SAMPLE_RATE
 from stemforge.domain.waveform import WAVEFORM_BUCKET_COUNT
 from stemforge.errors import StemForgeError
 from stemforge.platform import binaries, process
 
-CANONICAL_SAMPLE_RATE = 44_100
 CANONICAL_CHANNELS = 2
 CANONICAL_CODEC = "pcm_f32le"
 MAX_DURATION_S = 1800.0

@@ -39,7 +39,7 @@ from stemforge.application import (
     ExportTarget,
 )
 from stemforge.domain.models import Track, duration_or
-from stemforge.domain.section import SECTION_SAMPLE_RATE, Section
+from stemforge.domain.section import SECTION_SAMPLE_RATE, Section, section_length_samples
 from stemforge.errors import StemForgeError
 from stemforge.integration.dialogs import FolderDialog, SaveAudioFileDialog, SaveSelection
 from stemforge.integration.shell import PathOpener
@@ -561,7 +561,7 @@ class ExportSheet:
 
     @staticmethod
     def _section_length_s(section: Section) -> float:
-        return (section.end_sample - section.start_sample) / SECTION_SAMPLE_RATE
+        return section_length_samples(section) / SECTION_SAMPLE_RATE
 
     def _batch_destination_label(self) -> str:
         if self._batch_folder is None:
