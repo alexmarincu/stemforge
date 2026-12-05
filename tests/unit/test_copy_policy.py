@@ -576,12 +576,12 @@ def test_section_copy_uses_section_and_avoids_editor_synonyms() -> None:
     english = {
         key: text
         for key, text in _catalog_values(_load_catalog(ENGLISH_CATALOG))
-        if key.startswith("page.section_")
+        if key.startswith(("page.section_", "export.section."))
     }
     romanian = {
         key: text
         for key, text in _catalog_values(_load_catalog(ROMANIAN_CATALOG))
-        if key.startswith("page.section_")
+        if key.startswith(("page.section_", "export.section."))
     }
 
     assert english

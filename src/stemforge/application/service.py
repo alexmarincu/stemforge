@@ -497,6 +497,7 @@ class WorkspaceService:
         destination_dir: Path | str,
         *,
         target_keys: Sequence[str] | None = None,
+        section: Section | None = None,
     ) -> str:
         """Submit one batch Export Job for a version and folder."""
         return self._export.submit_export_batch(
@@ -505,6 +506,7 @@ class WorkspaceService:
             fmt,
             destination_dir,
             target_keys=target_keys,
+            section=section,
         )
 
     def export_batch_result(self, job_id: str) -> ExportBatchResult | None:
@@ -519,6 +521,7 @@ class WorkspaceService:
         destination_dir: Path | str,
         *,
         destination_name: str | None = None,
+        section: Section | None = None,
     ) -> str:
         """Submit one Export Job and return its id."""
         return self._export.submit_export(
@@ -527,6 +530,7 @@ class WorkspaceService:
             fmt,
             destination_dir,
             destination_name=destination_name,
+            section=section,
         )
 
     def export_result(self, job_id: str) -> ExportedFile | None:
@@ -539,9 +543,11 @@ class WorkspaceService:
         target: ExportTarget | str,
         fmt: ExportFormat | str,
         destination_dir: Path | str,
+        *,
+        section: Section | None = None,
     ) -> Path:
         """The filename the Job would write, without creating anything."""
-        return self._export.preview_export(track, target, fmt, destination_dir)
+        return self._export.preview_export(track, target, fmt, destination_dir, section=section)
 
     def imported_file(self, track: Track | str) -> ImportedFile | None:
         """The local Source's Imported file facts, or ``None`` when there is none."""

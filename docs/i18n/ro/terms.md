@@ -68,6 +68,7 @@ definition, the definition wins and this table changes.
 | English | Romanian |
 |---|---|
 | About | **Despre** |
+| All outputs in this version | **Toate rezultatele din această versiune** |
 | App | **Aplicație** |
 | Behaviour | **Comportament** |
 | Bundled versions | **Versiuni incluse** |
@@ -123,6 +124,7 @@ definition, the definition wins and this table changes.
 | Support | **Asistență** |
 | System | **Sistem** |
 | Third-party notices | **Licențe terțe** |
+| This output | **Acest rezultat** |
 | Updating | **Se actualizează** |
 | Version | **Versiune** |
 | View | **Vezi** |

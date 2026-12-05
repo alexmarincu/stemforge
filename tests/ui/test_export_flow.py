@@ -169,13 +169,23 @@ class Harness:
         path.write_bytes(b"fake source bytes for " + name.encode())
         return path
 
-    def add_separation(self, source_id: str) -> None:
+    def add_separation(
+        self,
+        source_id: str,
+        *,
+        gain_db: float = 0.0,
+        previews: bool = False,
+    ) -> None:
         staging = self.artifacts.stage("ui-export-separation")
         files: list[Mapping[str, object]] = []
         for role in ("vocals", "drums", "bass", "other", "instrumental"):
             data = f"{role}-audio".encode()
             (staging / f"{role}.wav").write_bytes(data)
             files.append(_file_entry(f"{role}.wav", role, data))
+            if previews:
+                preview = f"{role}-preview".encode()
+                (staging / f"{role}_preview.mp3").write_bytes(preview)
+                files.append(_file_entry(f"{role}_preview.mp3", f"{role}_preview", preview))
         self.artifacts.commit_separation(
             staging,
             source_id,
@@ -183,6 +193,7 @@ class Harness:
                 "schema_version": 1,
                 "kind": "separation",
                 "source_id": source_id,
+                "gain_db": gain_db,
                 "files": files,
             },
         )
@@ -344,6 +355,26 @@ async def _open_sheet(user) -> None:
 async def _assert_sheet_closed(user) -> None:
     # Confirming submits the Job from a task, so the close follows the save seam.
     await user.should_not_see(marker="export-sheet", retries=20)
+
+
+async def _set_section(
+    user,
+    *,
+    start: str = "0:10.000",
+    end: str = "0:20.000",
+) -> None:
+    user.find(marker="section-in").trigger("change", start)
+    await asyncio.sleep(0)
+    user.find(marker="section-out").trigger("change", end)
+    await asyncio.sleep(0)
+
+
+def _section_state(user) -> tuple[str, str, str]:
+    return (
+        str(_only(user, "section-in").props.get("value", "")),
+        str(_only(user, "section-out").props.get("value", "")),
+        _only(user, "section-length").text,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -610,6 +641,335 @@ async def test_cancelling_the_export_job_leaves_no_file_or_partial(
         _assert_no_partial(destination)
         assert list(harness.artifacts.staging_dir.iterdir()) == []
         await user.should_see("Export cancelled.")
+
+
+async def test_the_section_row_offers_export_only_with_a_committed_section(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker="section-row")
+
+        assert _count(user, "section-export") == 1
+        assert _enabled(user, "section-export") is False
+
+        await _set_section(user)
+        assert _enabled(user, "section-export") is True
+
+        user.find(marker="section-clear").click()
+        await asyncio.sleep(0)
+        assert _enabled(user, "section-export") is False
+
+
+async def test_export_section_opens_the_sheet_in_section_mode_with_target_and_span(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        source_id = harness.service.snapshot().tracks[0].source_id
+        harness.add_separation(source_id)
+        with user:
+            workspace_page.poll()
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker="output-export-vocals")
+        await _set_section(user)
+
+        user.find(marker="section-export").click()
+        await user.should_see(marker="export-sheet")
+
+        await user.should_see(i18n.t("export.section.title"))
+        assert _only(user, "export-source-label").text == i18n.t(ORIGINAL_LABEL_KEY)
+        assert _only(user, "export-section-in").text == "0:10.000"
+        assert _only(user, "export-section-out").text == "0:20.000"
+        assert _only(user, "export-section-length").text == "0:10.000"
+        assert _only(user, "export-default-name").text == ("Song [0m10.000s-0m20.000s].wav")
+        with user.scope(marker="export-format-wav24"):
+            await user.should_see(i18n.t("export.estimate", size="2.6"))
+        assert _count(user, "save-original") == 0
+        assert _count(user, "imported-file") == 0
+        assert _only(user, "export-section-this").props["aria-pressed"] == "true"
+        assert _only(user, "export-section-all").props["aria-pressed"] == "false"
+        assert _only(user, "export-confirm").text == i18n.t("common.export")
+
+
+async def test_export_section_without_batch_targets_offers_no_scope_choice(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker="section-row")
+        await _set_section(user)
+
+        user.find(marker="section-export").click()
+        await user.should_see(marker="export-sheet")
+
+        assert _count(user, "export-section-scope") == 0
+        assert _only(user, "export-default-name").text == ("Song [0m10.000s-0m20.000s].wav")
+
+
+async def test_a_single_section_export_writes_the_dry_output_gain_and_span(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        source_id = harness.service.snapshot().tracks[0].source_id
+        harness.add_separation(source_id, gain_db=-5.0, previews=True)
+        with user:
+            workspace_page.poll()
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker="output-export-vocals")
+        user.find(marker="output-play-vocals").click()
+        await user.should_see(marker="now-playing", content="Vocals")
+        await _set_section(user)
+
+        user.find(marker="section-export").click()
+        await user.should_see(marker="export-sheet")
+        assert _only(user, "export-source-label").text == "Vocals"
+        assert _only(user, "export-default-name").text == (
+            "Song - Vocals [0m10.000s-0m20.000s].wav"
+        )
+
+        destination = harness.root / "exports"
+        destination.mkdir()
+        harness.save_backend.results = [str(destination / "My Section.wav")]
+        user.find(marker="export-confirm").click()
+        await _assert_sheet_closed(user)
+        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+
+        default_name, directory, file_types = harness.save_backend.calls[0]
+        assert default_name == "Song - Vocals [0m10.000s-0m20.000s].wav"
+        assert directory is None
+        assert file_types == (SAVE_FILTERS[".wav"],)
+        final = destination / "My Section.wav"
+        assert final.is_file()
+        separation = harness.artifacts.find_separation(source_id)
+        assert separation is not None
+        vocals = separation.path_for("vocals")
+        assert vocals is not None
+        source, fmt, gain_db, start_sample, end_sample = harness.media.export_calls[-1]
+        assert source == vocals
+        assert fmt is ExportFormat.WAV24
+        assert gain_db == pytest.approx(-5.0)
+        assert (start_sample, end_sample) == (441_000, 882_000)
+        assert harness.media.mix_calls == 0
+
+
+async def test_all_outputs_in_this_version_exports_one_suffixed_batch(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        source_id = harness.service.snapshot().tracks[0].source_id
+        harness.add_separation(source_id)
+        with user:
+            workspace_page.poll()
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker="output-export-vocals")
+        await _set_section(user)
+
+        user.find(marker="section-export").click()
+        await user.should_see(marker="export-sheet")
+        user.find(marker="export-section-all").click()
+        await asyncio.sleep(0)
+
+        await user.should_see(i18n.t("export.section.title"))
+        assert _only(user, "export-batch-source").text == (
+            "Vocals, Instrumental, Drums, Bass, Other"
+        )
+        assert _only(user, "export-confirm").text == formatting.export_batch_confirm(5)
+        assert _enabled(user, "export-confirm") is False
+        await user.should_see(marker="export-batch-folder-required", retries=20)
+
+        destination = harness.root / "chosen"
+        destination.mkdir()
+        harness.folder_dialog.results = [destination]
+        user.find(marker="export-batch-folder-picker").click()
+        await user.should_see(str(destination))
+        user.find(marker="export-confirm").click()
+        await _assert_sheet_closed(user)
+        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+
+        batch = _batch_jobs(harness)[0]
+        result = harness.service.export_batch_result(batch.job_id)
+        assert result is not None
+        assert [item.key for item in result.items] == [
+            "stem:vocals",
+            "instrumental",
+            "stem:drums",
+            "stem:bass",
+            "stem:other",
+        ]
+        suffix = " [0m10.000s-0m20.000s]"
+        assert [item.path.name for item in result.written] == [
+            f"Song - Vocals{suffix}.wav",
+            f"Song - Instrumental{suffix}.wav",
+            f"Song - Drums{suffix}.wav",
+            f"Song - Bass{suffix}.wav",
+            f"Song - Other{suffix}.wav",
+        ]
+        assert [item.duration_s for item in result.items] == [10.0] * 5
+        assert not (destination / f"Song{suffix}.wav").exists()
+        await user.should_see(marker="export-batch-bar", retries=20)
+
+
+async def test_a_failed_section_export_keeps_the_section_and_retries_its_span(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker="section-row")
+        await _set_section(user)
+        destination = harness.root / "exports"
+        destination.mkdir()
+        harness.save_backend.results = [str(destination / "Section.wav")]
+        harness.media.encode_error = StemForgeError(
+            errors.MEDIA_ENCODE_FAILED, "fake encode failure", retryable=True
+        )
+
+        user.find(marker="section-export").click()
+        await user.should_see(marker="export-sheet")
+        user.find(marker="export-confirm").click()
+        await _assert_sheet_closed(user)
+        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+
+        await user.should_see(marker="export-failure", retries=20)
+        assert _section_state(user) == ("0:10.000", "0:20.000", "0:10.000")
+        assert list(destination.iterdir()) == []
+
+        harness.media.encode_error = None
+        user.find(marker="export-retry").click()
+        await _finish_jobs(harness, user, workspace_page, expected_jobs=3)
+
+        export_jobs = [job for job in harness.runner.jobs() if job.kind.value == "export"]
+        assert sorted(job.state.value for job in export_jobs) == ["failed", "succeeded"]
+        assert [call[3:] for call in harness.media.export_calls] == [
+            (441_000, 882_000),
+            (441_000, 882_000),
+        ]
+        assert (destination / "Section.wav").is_file()
+        assert _section_state(user) == ("0:10.000", "0:20.000", "0:10.000")
+
+
+async def test_a_cancelled_section_export_keeps_the_section_values(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker="section-row")
+        await _set_section(user)
+        gate = threading.Event()
+        harness.media.encode_gate = gate
+        harness.media.encode_started.clear()
+        destination = harness.root / "exports"
+        destination.mkdir()
+        harness.save_backend.results = [str(destination / "Section.wav")]
+
+        user.find(marker="section-export").click()
+        await user.should_see(marker="export-sheet")
+        user.find(marker="export-confirm").click()
+        await _assert_sheet_closed(user)
+        assert await asyncio.to_thread(harness.media.encode_started.wait, 5)
+        with user:
+            workspace_page.poll()
+        await user.should_see(marker="job-bar", retries=20)
+        user.find(marker="cancel-job").click()
+        gate.set()
+        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+
+        assert list(destination.iterdir()) == []
+        assert _section_state(user) == ("0:10.000", "0:20.000", "0:10.000")
+        export_jobs = [job for job in harness.runner.jobs() if job.kind.value == "export"]
+        assert [job.state.value for job in export_jobs] == ["cancelled"]
+
+
+async def test_changing_the_section_after_submit_does_not_move_the_queued_job(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker="section-row")
+        await _set_section(user)
+        gate = threading.Event()
+        harness.media.encode_gate = gate
+        harness.media.encode_started.clear()
+        destination = harness.root / "exports"
+        destination.mkdir()
+        harness.save_backend.results = [str(destination / "Section.wav")]
+
+        user.find(marker="section-export").click()
+        await user.should_see(marker="export-sheet")
+        user.find(marker="export-confirm").click()
+        await _assert_sheet_closed(user)
+        assert await asyncio.to_thread(harness.media.encode_started.wait, 5)
+
+        await _set_section(user, start="0:30.000", end="0:40.000")
+        gate.set()
+        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+
+        assert (destination / "Section.wav").is_file()
+        assert harness.media.export_calls[-1][3:] == (441_000, 882_000)
+        assert _section_state(user) == ("0:19.900", "0:40.000", "0:20.100")
+
+        user.find(marker="section-clear").click()
+        await asyncio.sleep(0)
+        assert _section_state(user) == ("", "", "—")
+
+
+async def test_full_output_export_is_unchanged_when_a_section_exists(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker="section-row")
+        await _set_section(user)
+
+        user.find(marker="export-action").click()
+        await user.should_see(marker="export-sheet")
+
+        await user.should_see(i18n.t("export.title"))
+        assert _only(user, "export-default-name").text == "Song.wav"
+        assert _count(user, "export-section-scope") == 0
+        assert _count(user, "export-section-facts") == 0
+        await user.should_see(marker="save-original")
+        user.find(marker="export-cancel").click()
+        await _assert_sheet_closed(user)
+
+
+async def test_export_section_is_disabled_while_a_job_runs(harness: Harness) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker="section-row")
+        await _set_section(user)
+        gate = threading.Event()
+        harness.media.encode_gate = gate
+        harness.media.encode_started.clear()
+        destination = harness.root / "exports"
+        destination.mkdir()
+        harness.save_backend.results = [str(destination / "Song.wav")]
+
+        user.find(marker="export-action").click()
+        await user.should_see(marker="export-sheet")
+        user.find(marker="export-confirm").click()
+        await _assert_sheet_closed(user)
+        assert await asyncio.to_thread(harness.media.encode_started.wait, 5)
+        with user:
+            workspace_page.poll()
+        await user.should_see(marker="job-bar", retries=20)
+        assert _enabled(user, "section-export") is False
+
+        gate.set()
+        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+
+        await user.should_see(marker="export-success", retries=20)
+        assert _enabled(user, "section-export") is True
+        assert _section_state(user) == ("0:10.000", "0:20.000", "0:10.000")
 
 
 async def test_output_rows_and_the_transport_open_the_sheet_on_that_target(

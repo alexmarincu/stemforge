@@ -24,6 +24,7 @@ from stemforge.domain.display import LabelRef
 from stemforge.domain.models import NEUTRAL_SPEED_PERCENT, ExportBatchItemState
 from stemforge.domain.progress import STAGE_EXPORT_BATCH_ITEM, Progress
 from stemforge.domain.roles import ALL_STEM_ROLES, presentation_roles
+from stemforge.domain.section import SECTION_SAMPLE_RATE, Section, section_length_samples
 from stemforge.engines.media import ExportFormat, MediaTool
 from stemforge.errors import JobCancelled, StemForgeError
 from stemforge.jobs.job import JobContext
@@ -32,6 +33,7 @@ from stemforge.pipeline.export_job import (
     english_target_label,
     resolve_export_target,
     run_export_job,
+    validated_section,
 )
 from stemforge.pipeline.export_names import required_export_space
 
@@ -97,13 +99,16 @@ def run_export_batch_job(
     fmt: ExportFormat | str,
     destination_dir: Path,
     record: RecordOutcome,
+    section: Section | None = None,
 ) -> Mapping[str, str]:
     """Export every target into one folder, recording each item as it finishes.
 
-    Returns summary result keys on full success. A batch with any failed item
-    finishes the rest and then fails with the first item's code; a
-    destination-level failure and a cancel stop the batch and mark every item
-    that was not written as not exported.
+    A Section applies to every item unchanged; each target is validated against
+    it first, so a target shorter than the Section is an item-level failure and
+    the rest still run. Returns summary result keys on full success. A batch
+    with any failed item finishes the rest and then fails with the first item's
+    code; a destination-level failure and a cancel stop the batch and mark every
+    item that was not written as not exported.
     """
     if not targets:
         raise StemForgeError(
@@ -128,6 +133,7 @@ def run_export_batch_job(
         targets=targets,
         record=record,
         state=state,
+        section=section,
     )
 
     if state.durations:
@@ -135,7 +141,7 @@ def run_export_batch_job(
         try:
             require_free_space(destination, required, floor=0)
         except StemForgeError:
-            _mark_unwritten(targets, state=state, record=record)
+            _mark_unwritten(targets, state=state, record=record, section=section)
             raise
 
     written = 0
@@ -169,9 +175,10 @@ def run_export_batch_job(
                 target=target,
                 fmt=export_format,
                 destination_dir=destination,
+                section=section,
             )
         except JobCancelled:
-            _mark_unwritten(targets, state=state, record=record)
+            _mark_unwritten(targets, state=state, record=record, section=section)
             raise
         except StemForgeError as exc:
             record(
@@ -180,7 +187,9 @@ def run_export_batch_job(
                     label=target.label,
                     state=ExportBatchItemState.FAILED,
                     error=exc,
-                    duration_s=state.durations.get(target.key),
+                    duration_s=state.durations.get(
+                        target.key, _section_duration(section) or target.duration_s
+                    ),
                     speed_percent=target.speed_percent,
                 )
             )
@@ -193,7 +202,7 @@ def run_export_batch_job(
                 exc.detail or "",
             )
             if exc.code in errors.EXPORT_BATCH_ABORT_CODES:
-                _mark_unwritten(targets, state=state, record=record)
+                _mark_unwritten(targets, state=state, record=record, section=section)
                 raise
             continue
         record(
@@ -253,6 +262,7 @@ def _probe_targets(
     targets: Sequence[ExportTarget],
     record: RecordOutcome,
     state: _RunState,
+    section: Section | None,
 ) -> None:
     """Re-resolve and measure each target once for the free-space sum.
 
@@ -260,6 +270,8 @@ def _probe_targets(
     the sheet saw, exactly like a single Export. A target that is already gone
     or unreadable is an item-level failure: the rest of the batch still runs,
     and the failed item's place in the plan stays visible in the results list.
+    A Section replaces each target's whole length in that sum, and a target too
+    short for the Section is the same item-level validation failure.
     """
     for target in targets:
         ctx.cancel.check()
@@ -285,6 +297,7 @@ def _probe_targets(
                     detail="duration",
                     context={"path": str(resolved.path)},
                 )
+            fitted = validated_section(section, duration_s=info.duration_s, path=resolved.path)
         except StemForgeError as exc:
             record(
                 ExportBatchItemOutcome(
@@ -292,14 +305,18 @@ def _probe_targets(
                     label=target.label,
                     state=ExportBatchItemState.FAILED,
                     error=exc,
-                    duration_s=target.duration_s,
+                    duration_s=_section_duration(section) or target.duration_s,
                     speed_percent=target.speed_percent,
                 )
             )
             state.finished.add(target.key)
             state.failures.append(exc)
             continue
-        state.durations[target.key] = info.duration_s
+        state.durations[target.key] = (
+            info.duration_s
+            if fitted is None
+            else section_length_samples(fitted) / SECTION_SAMPLE_RATE
+        )
 
 
 def _mark_unwritten(
@@ -307,6 +324,7 @@ def _mark_unwritten(
     *,
     state: _RunState,
     record: RecordOutcome,
+    section: Section | None,
 ) -> None:
     """Record every item without a final state as not exported."""
     for target in targets:
@@ -317,10 +335,18 @@ def _mark_unwritten(
                 key=target.key,
                 label=target.label,
                 state=ExportBatchItemState.NOT_EXPORTED,
-                duration_s=target.duration_s,
+                duration_s=state.durations.get(
+                    target.key, _section_duration(section) or target.duration_s
+                ),
                 speed_percent=target.speed_percent,
             )
         )
+
+
+def _section_duration(section: Section | None) -> float | None:
+    if section is None:
+        return None
+    return section_length_samples(section) / SECTION_SAMPLE_RATE
 
 
 def _item_context(

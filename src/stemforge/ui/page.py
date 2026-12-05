@@ -761,6 +761,8 @@ SHELL_CSS: Final = (
 .sf-format-size { font-size: 10.5px; color: var(--muted); }
 .sf-export-summary { border-top: 1px solid var(--line); padding-top: 8px;
   display: flex; flex-direction: column; gap: 2px; }
+.sf-export-scope { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sf-export-section-facts { display: contents; }
 .sf-imported-action { align-self: flex-start; margin-top: 4px; }
 .sf-export-footer { display: flex; justify-content: flex-end; gap: 8px;
   border-top: 1px solid var(--line); padding-top: 10px; }
@@ -1908,6 +1910,65 @@ class WorkspacePage:
         self._section_row.cancel_edit()
         self._show_section(None, duration_s)
 
+    def _section_export_target_key(self, track: Track, version_key: str) -> str | None:
+        """Resolve the selected dry output when the action is clicked, not when built."""
+        view = self._effective_view(track, version_key)
+        mixer_on = track.track_id in self._mixer_on
+        return self._section_export_key(track, view.active.outputs, mixer_on)
+
+    def _section_export_key(
+        self,
+        track: Track,
+        rows: Sequence[OutputRowView],
+        mixer_on: bool,
+    ) -> str | None:
+        """The selected dry output's export key, never the Mixer preview.
+
+        The Mixer plays a temporary sum with no export target, so its source
+        only names which dry row the user selected. A row whose preview is gone
+        still keeps its committed export target; when no playing row resolves,
+        the version's first exportable row is the fallback.
+        """
+        source = self._loaded_source
+        if self._loaded_track_id == track.track_id and source is not None and source.is_row:
+            match = next(
+                (row for row in rows if row.preview is not None and row.preview.key == source.key),
+                None,
+            )
+            if match is not None and match.export_key is not None:
+                return match.export_key
+        if mixer_on:
+            dry = self._mixer_dry_sources.get(track.track_id)
+            if dry is not None:
+                match = next(
+                    (row for row in rows if row.preview is not None and row.preview.key == dry.key),
+                    None,
+                )
+                if match is not None and match.export_key is not None:
+                    return match.export_key
+        return next((row.export_key for row in rows if row.export_key is not None), None)
+
+    def _open_section_export(
+        self,
+        track: Track,
+        *,
+        export_key: str | None,
+        version_key: str,
+        duration_s: float,
+    ) -> None:
+        if self._busy() or export_key is None or self._section_row.editing is not None:
+            return
+        section = self._section_domain(track, version_key, duration_s)
+        if section is None:
+            return
+        self._export_sheet.open_section(
+            track,
+            target_key=export_key,
+            version_key=version_key,
+            section=section,
+            busy=False,
+        )
+
     def _transport(self, track: Track, view: TrackOutputView) -> None:
         rows = view.active.outputs
         current = self._current_row(track, rows)
@@ -1934,6 +1995,7 @@ class WorkspacePage:
         waveform = self.service.waveform(track, waveform_key) if waveform_key else None
         duration_samples = self._section_duration_samples(duration)
         section = self._visible_section(track, view.active.key, duration)
+        section_export_key = self._section_export_key(track, rows, mixer_on)
         section_in = section.start_sample if section is not None else 0
         section_out = section.end_sample if section is not None else duration_samples
         section_in_ratio = section_in / duration_samples
@@ -2118,6 +2180,13 @@ class WorkspacePage:
                         track, view.active.key, duration, edge, key, shift, text
                     ),
                     on_clear=lambda: self._clear_section(track, duration),
+                    on_export=lambda: self._open_section_export(
+                        track,
+                        export_key=self._section_export_target_key(track, view.active.key),
+                        version_key=view.active.key,
+                        duration_s=duration,
+                    ),
+                    can_export=not self._busy() and section_export_key is not None,
                 )
             with ui.element("div").classes("sf-transport-right"):
                 with ui.element("div").classes("sf-ab"):
@@ -3472,6 +3541,7 @@ class WorkspacePage:
                 spec.fmt,
                 spec.destination_dir,
                 target_keys=keys,
+                section=spec.section,
             )
         except StemForgeError as error:
             self._show_error(error)
@@ -3648,6 +3718,7 @@ class WorkspacePage:
                 spec.fmt,
                 spec.destination_dir,
                 destination_name=spec.destination_name,
+                section=spec.section,
             )
         except StemForgeError as error:
             self._export_notice = ExportFailure(
@@ -3676,6 +3747,16 @@ class WorkspacePage:
             None,
         )
         if track is None:
+            return
+        if notice.spec.section is not None:
+            self._export_sheet.open_section(
+                track,
+                target_key=notice.spec.target_key,
+                version_key=notice.spec.version_key or "original",
+                section=notice.spec.section,
+                busy=False,
+                directory=notice.spec.destination_dir,
+            )
             return
         self._export_sheet.open(
             track,

@@ -39,6 +39,7 @@ from stemforge.application import (
     ExportTarget,
 )
 from stemforge.domain.models import Track, duration_or
+from stemforge.domain.section import SECTION_SAMPLE_RATE, Section
 from stemforge.errors import StemForgeError
 from stemforge.integration.dialogs import FolderDialog, SaveAudioFileDialog, SaveSelection
 from stemforge.integration.shell import PathOpener
@@ -91,6 +92,8 @@ class ExportSpec:
     destination_dir: Path
     destination_name: str
     corrected: bool = False
+    section: Section | None = None
+    version_key: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,6 +106,7 @@ class ExportBatchSpec:
     fmt: ExportFormat
     destination_dir: Path
     target_keys: tuple[str, ...]
+    section: Section | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -201,6 +205,8 @@ class ExportSheet:
         self._batch_mode = False
         self._batch_version_key: str | None = None
         self._batch_folder: Path | None = None
+        self._section_mode = False
+        self._section: Section | None = None
 
     # -- composition --------------------------------------------------------
 
@@ -234,6 +240,9 @@ class ExportSheet:
         """Open the sheet for one Track and the artifact the entry point chose."""
         self.build()
         self._batch_mode = False
+        self._section_mode = False
+        self._section = None
+        self._batch_version_key = None
         self._track = track
         self._target_key = target_key
         self._initial_directory = directory
@@ -254,8 +263,41 @@ class ExportSheet:
         """Open the sheet for the active version's whole output set."""
         self.build()
         self._batch_mode = True
+        self._section_mode = False
+        self._section = None
         self._track = track
         self._target_key = None
+        self._batch_version_key = version_key
+        self._batch_folder = directory or self._service.preferred_export_dir()
+        self._initial_directory = directory
+        self._submit_error = None
+        self._saving = False
+        self._render(busy=busy)
+        assert self._dialog is not None
+        self._dialog.open()
+
+    def open_section(
+        self,
+        track: Track,
+        *,
+        target_key: str,
+        version_key: str,
+        section: Section,
+        busy: bool = False,
+        directory: Path | None = None,
+    ) -> None:
+        """Open the sheet for one Section of one Track's active Output version.
+
+        The version key is captured now: a Section set on a Render set must batch
+        that set, never fall back to Original. The Section is a value, so later
+        edits or a Clear cannot move what this sheet will submit.
+        """
+        self.build()
+        self._section_mode = True
+        self._batch_mode = False
+        self._section = section
+        self._track = track
+        self._target_key = target_key
         self._batch_version_key = version_key
         self._batch_folder = directory or self._service.preferred_export_dir()
         self._initial_directory = directory
@@ -289,6 +331,9 @@ class ExportSheet:
         if body is None or track is None:
             return
         body.clear()
+        if self._section_mode and not self._batch_mode:
+            self._render_section(track, busy=busy)
+            return
         if self._batch_mode:
             self._render_batch(track, busy=busy)
             return
@@ -310,25 +355,61 @@ class ExportSheet:
             self._submit_error_block()
             self._footer(busy=busy, can_submit=True)
 
+    def _render_section(self, track: Track, *, busy: bool) -> None:
+        body = self._body
+        section = self._section
+        if body is None or section is None:
+            return
+        targets = self._service.export_targets(track)
+        selected_target = self._selected_target(track, targets)
+        section_s = self._section_length_s(section)
+        with body:
+            ui.label(i18n.t("export.section.title")).classes("sf-export-title")
+            if selected_target is None:
+                ui.label(i18n.t("export.no_targets")).classes("sf-lede")
+                self._footer(busy=busy, can_submit=False)
+                return
+            self._scope_choice(track, busy=busy)
+            ui.label(i18n.t("export.format")).classes("sf-versions-label")
+            self._format_rows(track, duration_s=section_s)
+            self._section_summary(track, selected_target, section)
+            self._submit_error_block()
+            self._footer(busy=busy, can_submit=True)
+
     def _render_batch(self, track: Track, *, busy: bool) -> None:
         body = self._body
         if body is None:
             return
         targets = self._batch_targets(track)
+        section = self._section if self._section_mode else None
         with body:
-            ui.label(i18n.t("page.outputs_export_all")).classes("sf-export-title")
+            ui.label(
+                i18n.t("export.section.title")
+                if section is not None
+                else i18n.t("page.outputs_export_all")
+            ).classes("sf-export-title")
+            if section is not None:
+                self._scope_choice(track, busy=busy)
             if not targets:
                 ui.label(i18n.t("export.no_targets")).classes("sf-lede")
                 self._footer(busy=busy, can_submit=False)
                 return
             ui.label(i18n.t("export.format")).classes("sf-versions-label")
-            self._format_rows(
-                track,
-                duration_s=sum(
-                    duration_or(target.duration_s, track.duration_s) or 0.0 for target in targets
-                ),
-            )
-            self._batch_summary(targets, busy=busy)
+            if section is None:
+                self._format_rows(
+                    track,
+                    duration_s=sum(
+                        duration_or(target.duration_s, track.duration_s) or 0.0
+                        for target in targets
+                    ),
+                )
+            else:
+                self._format_rows(
+                    track,
+                    duration_s=self._section_length_s(section),
+                    count=len(targets),
+                )
+            self._batch_summary(targets, busy=busy, section=section)
             self._submit_error_block()
             self._footer(
                 busy=busy,
@@ -336,6 +417,48 @@ class ExportSheet:
                 confirm=formatting.export_batch_confirm(len(targets)),
                 on_confirm=self._confirm_batch,
             )
+
+    def _scope_choice(self, track: Track, *, busy: bool) -> None:
+        """Offer This output or All outputs in this version when the version can batch."""
+        if not self._section_mode:
+            return
+        if not self._batch_targets(track) and not self._batch_mode:
+            return
+        with (
+            ui.element("div")
+            .classes("sf-export-scope")
+            .props(f'role=group aria-label="{i18n.t("export.section.scope_aria_label")}"')
+            .mark("export-section-scope")
+        ):
+            for batch, label_key, marker in (
+                (False, "export.section.scope_this", "export-section-this"),
+                (True, "export.section.scope_all", "export-section-all"),
+            ):
+                active = " is-active" if batch == self._batch_mode else ""
+                button = (
+                    ui.button(
+                        i18n.t(label_key),
+                        on_click=lambda _=None, batch_scope=batch: self._set_scope(
+                            batch_scope, busy=busy
+                        ),
+                        color=None,
+                    )
+                    .props(
+                        "flat dense no-caps "
+                        f'aria-pressed="{"true" if batch == self._batch_mode else "false"}"'
+                    )
+                    .classes(f"sf-control{active}")
+                    .mark(marker)
+                )
+                button.set_enabled(not busy and not self._saving)
+
+    def _set_scope(self, batch: bool, *, busy: bool) -> None:
+        if self._batch_mode == batch or busy or self._saving:
+            return
+        if batch and self._batch_folder is None:
+            self._batch_folder = self._service.preferred_export_dir()
+        self._batch_mode = batch
+        self._render(busy=False)
 
     def _format_rows(
         self,
@@ -367,13 +490,21 @@ class ExportSheet:
                         ).classes("sf-format-size")
                 row.on("click", lambda _=None, item=fmt: self._choose_format(track, item))
 
-    def _batch_summary(self, targets: tuple[ExportTarget, ...], *, busy: bool) -> None:
+    def _batch_summary(
+        self,
+        targets: tuple[ExportTarget, ...],
+        *,
+        busy: bool,
+        section: Section | None = None,
+    ) -> None:
         with ui.element("div").classes("sf-export-summary"):
             with ui.element("div").classes("sf-fact"):
                 ui.label(i18n.t("export.source")).classes("sf-fact-key")
                 ui.label(
                     ", ".join(formatting.label_text(target.label) for target in targets)
                 ).classes("sf-fact-value").mark("export-batch-source")
+            if section is not None:
+                self._section_facts(section)
             with ui.element("div").classes("sf-fact"):
                 ui.label(i18n.t("export.destination")).classes("sf-fact-key")
                 with ui.element("div").classes("sf-fact-value sf-export-folder"):
@@ -394,6 +525,43 @@ class ExportSheet:
                 ui.label(i18n.t("export.batch.folder_required")).classes("sf-lede").mark(
                     "export-batch-folder-required"
                 )
+
+    def _section_summary(self, track: Track, target: ExportTarget, section: Section) -> None:
+        fmt = self._formats.get(track.track_id, DEFAULT_FORMAT)
+        with ui.element("div").classes("sf-export-summary"):
+            with ui.element("div").classes("sf-fact"):
+                ui.label(i18n.t("export.source")).classes("sf-fact-key")
+                ui.label(formatting.label_text(target.label)).classes("sf-fact-value").mark(
+                    "export-source-label"
+                )
+            self._section_facts(section)
+            with ui.element("div").classes("sf-fact"):
+                ui.label(i18n.t("export.default_name")).classes("sf-fact-key")
+                ui.label(f"{target.base_name_for(section)}{fmt.suffix}").classes(
+                    "sf-fact-value"
+                ).mark("export-default-name")
+
+    def _section_facts(self, section: Section) -> None:
+        start_s = section.start_sample / SECTION_SAMPLE_RATE
+        end_s = section.end_sample / SECTION_SAMPLE_RATE
+        length_s = self._section_length_s(section)
+        with ui.element("div").classes("sf-export-section-facts").mark("export-section-facts"):
+            for label_key, value, marker in (
+                ("page.section_in", formatting.format_section_time(start_s), "export-section-in"),
+                ("page.section_out", formatting.format_section_time(end_s), "export-section-out"),
+                (
+                    "page.section_length",
+                    formatting.format_section_time(length_s),
+                    "export-section-length",
+                ),
+            ):
+                with ui.element("div").classes("sf-fact"):
+                    ui.label(i18n.t(label_key)).classes("sf-fact-key")
+                    ui.label(value).classes("sf-fact-value").mark(marker)
+
+    @staticmethod
+    def _section_length_s(section: Section) -> float:
+        return (section.end_sample - section.start_sample) / SECTION_SAMPLE_RATE
 
     def _batch_destination_label(self) -> str:
         if self._batch_folder is None:
@@ -535,6 +703,7 @@ class ExportSheet:
         targets = self._service.export_targets(track)
         target = self._selected_target(track, targets)
         fmt = self._formats.get(track.track_id, DEFAULT_FORMAT)
+        section = self._section if self._section_mode else None
         if target is None:
             return
         # The native dialog is modal but the webview keeps
@@ -542,7 +711,7 @@ class ExportSheet:
         self._saving = True
         self._render(busy=True)
         selection = await self._save_dialog.save_audio_file(
-            default_name=f"{target.base_name}{fmt.suffix}",
+            default_name=f"{target.base_name_for(section)}{fmt.suffix}",
             suffix=fmt.suffix,
             directory=self._default_directory(),
         )
@@ -571,6 +740,7 @@ class ExportSheet:
                 fmt,
                 spec.destination_dir,
                 destination_name=spec.destination_name,
+                section=spec.section,
             )
         except StemForgeError as error:
             self._submit_error = JobFailure.from_error(error)
@@ -637,6 +807,7 @@ class ExportSheet:
             return
         targets = self._batch_targets(track)
         fmt = self._formats.get(track.track_id, DEFAULT_FORMAT)
+        section = self._section if self._section_mode else None
         if not targets:
             return
         keys = tuple(target.key for target in targets)
@@ -647,6 +818,7 @@ class ExportSheet:
             fmt=fmt,
             destination_dir=folder,
             target_keys=keys,
+            section=section,
         )
         try:
             job_id = self._service.submit_export_batch(
@@ -655,6 +827,7 @@ class ExportSheet:
                 fmt,
                 folder,
                 target_keys=keys,
+                section=section,
             )
         except StemForgeError as error:
             self._submit_error = JobFailure.from_error(error)
@@ -699,6 +872,8 @@ class ExportSheet:
             destination_dir=selection.path.parent,
             destination_name=selection.path.name,
             corrected=selection.corrected,
+            section=self._section if self._section_mode else None,
+            version_key=self._batch_version_key if self._section_mode else None,
         )
 
     def _default_directory(self) -> Path | None:

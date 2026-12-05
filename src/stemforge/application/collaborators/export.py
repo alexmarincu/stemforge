@@ -25,6 +25,7 @@ from stemforge.domain.models import (
     Track,
     duration_or,
 )
+from stemforge.domain.section import SECTION_SAMPLE_RATE, Section
 from stemforge.engines.media import ExportFormat, MediaTool
 from stemforge.errors import StemForgeError
 from stemforge.jobs.job import Job, JobContext, JobRun
@@ -58,6 +59,7 @@ class _BatchOutcomeRecord:
         export_format: ExportFormat,
         destination_dir: Path,
         targets: Sequence[ExportTarget],
+        section: Section | None = None,
     ) -> None:
         self._lock = threading.Lock()
         self._track_id = track_id
@@ -65,11 +67,16 @@ class _BatchOutcomeRecord:
         self._version_key = version_key
         self._format = export_format
         self._destination = destination_dir
+        planned_duration = (
+            None
+            if section is None
+            else (section.end_sample - section.start_sample) / SECTION_SAMPLE_RATE
+        )
         self._items = [
             ExportBatchItem(
                 key=target.key,
                 state=ExportBatchItemState.NOT_EXPORTED,
-                duration_s=target.duration_s,
+                duration_s=planned_duration if planned_duration is not None else target.duration_s,
                 speed_percent=target.speed_percent,
                 label=target.label,
             )
@@ -179,13 +186,16 @@ class ExportService:
         destination_dir: Path | str,
         *,
         target_keys: Sequence[str] | None = None,
+        section: Section | None = None,
     ) -> str:
         """Submit one batch Export Job and return its id.
 
         ``target_keys`` selects a subset for recovery; the order is always the
         batch plan's order, so a failed-only or remaining-only resubmission
-        keeps the card's primary-first sequence. The runner returns an existing
-        job id for a duplicate identity; the existing record is kept.
+        keeps the card's primary-first sequence. A Section is fixed at submit
+        time and applied to every selected target, never rescaling per item. The
+        runner returns an existing job id for a duplicate identity; the existing
+        record is kept.
         """
         found = self._find_track(track)
         if found is None:
@@ -211,13 +221,13 @@ class ExportService:
             )
 
         destination = Path(destination_dir).expanduser().absolute()
-        identity = (
-            JobKind.EXPORT_BATCH.value,
+        identity = _batch_identity(
             found.track_id,
             version_key,
-            export_format.value,
-            str(destination),
-            *(target.key for target in selected),
+            export_format,
+            destination,
+            selected,
+            section,
         )
         outcome = _BatchOutcomeRecord(
             track_id=found.track_id,
@@ -226,6 +236,7 @@ class ExportService:
             export_format=export_format,
             destination_dir=destination,
             targets=selected,
+            section=section,
         )
         job = Job(
             kind=JobKind.EXPORT_BATCH,
@@ -238,6 +249,7 @@ class ExportService:
                 destination,
                 media,
                 outcome,
+                section,
             ),
         )
         job_id = self._ledger.submit(
@@ -262,6 +274,7 @@ class ExportService:
         destination_dir: Path | str,
         *,
         destination_name: str | None = None,
+        section: Section | None = None,
     ) -> str:
         """Submit one Export Job and return its id.
 
@@ -269,7 +282,9 @@ class ExportService:
         Job re-resolves the key against the committed manifests, so a queued
         Export follows a re-separation instead of a stale path. The native save
         dialog and format sheet (#18) own the file name; ``destination_name``
-        carries the dialog's sanitised choice so the Job writes that name.
+        carries the dialog's sanitised choice so the Job writes that name. A
+        Section is captured in the Job identity and closure at submit time, so a
+        later edit or clear cannot move the queued boundaries.
         """
         found = self._find_track(track)
         if found is None:
@@ -285,16 +300,19 @@ class ExportService:
         resolved = self._resolve_target(found, target)
 
         destination = Path(destination_dir).expanduser().absolute()
+        identity: tuple[str, ...] = (
+            JobKind.EXPORT.value,
+            found.track_id,
+            resolved.key,
+            export_format.value,
+            str(destination),
+        )
+        if section is not None:
+            identity += (f"section:{section.start_sample}-{section.end_sample}",)
+        identity += (destination_name or "-",)
         job = Job(
             kind=JobKind.EXPORT,
-            identity=(
-                JobKind.EXPORT.value,
-                found.track_id,
-                resolved.key,
-                export_format.value,
-                str(destination),
-                destination_name or "-",
-            ),
+            identity=identity,
             title=found.title,
             run=self._export_run(
                 resolved,
@@ -302,6 +320,7 @@ class ExportService:
                 destination,
                 media,
                 destination_name,
+                section,
             ),
         )
         return self._ledger.submit(
@@ -336,11 +355,14 @@ class ExportService:
         target: ExportTarget | str,
         fmt: ExportFormat | str,
         destination_dir: Path | str,
+        *,
+        section: Section | None = None,
     ) -> Path:
         """The filename the Job would write, without creating anything.
 
         The format sheet uses this for its size/name summary; the Job uses the
-        same collision sequence when it commits.
+        same collision sequence when it commits. A Section adds the same suffix
+        the Job will use.
         """
         found = self._find_track(track)
         if found is None:
@@ -349,7 +371,7 @@ class ExportService:
         destination = Path(destination_dir).expanduser().absolute()
         return unique_export_path(
             destination,
-            resolved.base_name,
+            resolved.base_name_for(section),
             ExportFormat(fmt).suffix,
         )
 
@@ -439,6 +461,7 @@ class ExportService:
         destination: Path,
         media: MediaTool,
         destination_name: str | None = None,
+        section: Section | None = None,
     ) -> JobRun:
         def run(ctx: JobContext) -> Mapping[str, str]:
             result = run_export_job(
@@ -450,6 +473,7 @@ class ExportService:
                 fmt=fmt,
                 destination_dir=destination,
                 destination_name=destination_name,
+                section=section,
             )
             return {
                 "path": str(result.path),
@@ -494,6 +518,7 @@ class ExportService:
         destination: Path,
         media: MediaTool,
         outcome: _BatchOutcomeRecord,
+        section: Section | None = None,
     ) -> JobRun:
         def run(ctx: JobContext) -> Mapping[str, str]:
             return run_export_batch_job(
@@ -505,6 +530,7 @@ class ExportService:
                 fmt=fmt,
                 destination_dir=destination,
                 record=outcome.record,
+                section=section,
             )
 
         return run
@@ -547,6 +573,27 @@ class ExportService:
     def _find_track(self, track: Track | str) -> Track | None:
         track_id = track.track_id if isinstance(track, Track) else str(track)
         return self._workspace.find(track_id)
+
+
+def _batch_identity(
+    track_id: str,
+    version_key: str,
+    fmt: ExportFormat,
+    destination: Path,
+    targets: Sequence[ExportTarget],
+    section: Section | None,
+) -> tuple[str, ...]:
+    """The one batch Job's identity; a Section part exists only for a Section export."""
+    identity: tuple[str, ...] = (
+        JobKind.EXPORT_BATCH.value,
+        track_id,
+        version_key,
+        fmt.value,
+        str(destination),
+    )
+    if section is not None:
+        identity += (f"section:{section.start_sample}-{section.end_sample}",)
+    return identity + tuple(target.key for target in targets)
 
 
 def _select_targets(
