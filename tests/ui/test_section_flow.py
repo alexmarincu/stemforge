@@ -322,6 +322,9 @@ async def test_typing_an_in_point_creates_the_section_with_the_out_at_the_durati
         await _commit(user, "section-in", "0:10.500")
 
         assert _section_values(user) == ("0:10.500", "0:42.000", "0:31.500")
+        stored = harness.service.section(TRACK_ID, "original")
+        assert stored is not None
+        assert (stored.start_sample, stored.end_sample) == (463_050, 1_852_200)
         assert _enabled(user, "section-clear") is True
         assert "is-unset" not in _classes(user, "waveform")
         assert _only(user, "waveform-handle-in").props["aria-valuetext"] == "0:10.500"
@@ -378,15 +381,19 @@ async def test_arrow_keys_move_ten_milliseconds_and_shift_moves_one_hundred(
         await _select_track(user)
         await _commit(user, "section-in", "10")
         await _commit(user, "section-out", "20")
+        field = _only(user, "section-in")
+        handle = _only(user, "waveform-handle-out")
 
         await _key(user, "section-in", "ArrowRight", text="0:10.000")
         assert _value(user, "section-in") == "0:10.010"
+        assert _only(user, "section-in") is field
 
         await _key(user, "section-in", "ArrowRight", shift=True, text="0:10.010")
         assert _value(user, "section-in") == "0:10.110"
 
         await _key(user, "waveform-handle-out", "ArrowLeft", shift=True)
         assert _value(user, "section-out") == "0:19.900"
+        assert _only(user, "waveform-handle-out") is handle
 
         await _key(user, "section-out", "Home", text="0:19.900")
         assert _section_values(user) == ("0:10.110", "0:10.210", "0:00.100")
@@ -417,6 +424,8 @@ async def test_clear_removes_the_section_and_returns_to_ghosts(harness: Harness)
         await _commit(user, "section-in", "10")
         assert _enabled(user, "section-clear") is True
 
+        await _focus(user, "section-in")
+        user.find(marker="section-in").trigger("input", "99")
         user.find(marker="section-clear").click()
         await asyncio.sleep(0)
 
@@ -424,6 +433,7 @@ async def test_clear_removes_the_section_and_returns_to_ghosts(harness: Harness)
         assert _enabled(user, "section-clear") is False
         assert "is-unset" in _classes(user, "waveform")
         assert "is-ghost" in _classes(user, "waveform-handle-in")
+        assert "is-editing" not in _classes(user, "section-row")
 
 
 async def test_switching_the_playing_output_keeps_the_section(harness: Harness) -> None:

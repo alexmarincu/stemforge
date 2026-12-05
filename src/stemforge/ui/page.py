@@ -194,9 +194,12 @@ SECTION_DRAG_JS: Final = """
     const totalMs = Math.round((sample * 1000) / 44100);
     const seconds = Math.floor(totalMs / 1000);
     const milliseconds = String(totalMs % 1000).padStart(3, '0');
-    const minutes = Math.floor(seconds / 60);
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
     const remainder = String(seconds % 60).padStart(2, '0');
-    return `${minutes}:${remainder}.${milliseconds}`;
+    return hours > 0
+      ? `${hours}:${String(minutes).padStart(2, '0')}:${remainder}.${milliseconds}`
+      : `${minutes}:${remainder}.${milliseconds}`;
   };
   const oppositeSample = () => {
     if (!other) return edge === 'in' ? total : 0;
@@ -626,7 +629,7 @@ SHELL_CSS: Final = (
   text-transform: uppercase; color: var(--dim); }
 .sf-section-field { display: flex; align-items: center; gap: 5px; min-width: 0; }
 .sf-section-label { font-size: 10.5px; color: var(--dim); }
-.sf-section-input { width: 74px; height: 26px; padding: 2px 6px;
+.sf-section-input { width: 74px; height: var(--control-h); padding: 2px 6px;
   border: 1px solid var(--line); border-radius: 6px; background: var(--well);
   color: var(--text); font-family: var(--mono); font-size: 11px; }
 .sf-section-input::placeholder { color: var(--dim); }
@@ -996,6 +999,8 @@ class WorkspacePage:
         self._mixer_card = MixerCard()
         self._section_row = SectionRow()
         self._section_editing: SectionEdge | None = None
+        self._section_strip: ui.element | None = None
+        self._section_handles: dict[SectionEdge, ui.element] = {}
         self._pitch = PitchCard(
             self.service,
             on_select=self._select_version,
@@ -1726,14 +1731,80 @@ class WorkspacePage:
         self,
         track: Track,
         version_key: str,
+        duration_s: float,
         section: Section | None,
     ) -> None:
         if section is None:
             self.service.clear_section(track.track_id)
+            view = None
         else:
-            self.service.set_section(track.track_id, version_key, section)
+            view = self.service.set_section(track.track_id, version_key, section)
         self._section_editing = None
-        self._detail.refresh()
+        self._show_section(view, duration_s)
+
+    def _show_section(self, view: SectionView | None, duration_s: float) -> None:
+        """Reflect a Section on the existing row and handles without a transport rebuild."""
+        self._section_row.set_section(view)
+        self._refresh_section_waveform(view, duration_s)
+
+    def _refresh_section_waveform(
+        self,
+        section: SectionView | None,
+        duration_s: float,
+    ) -> None:
+        duration_samples = self._section_duration_samples(duration_s)
+        start = section.start_sample if section is not None else 0
+        end = section.end_sample if section is not None else duration_samples
+        strip = self._section_strip
+        if strip is not None:
+            strip.style(
+                f"--sf-section-in: {start / duration_samples:.6f}; "
+                f"--sf-section-out: {end / duration_samples:.6f}"
+            )
+            if section is None:
+                strip.classes(add="is-unset")
+            else:
+                strip.classes(remove="is-unset")
+        for edge, sample in ((SectionEdge.IN, start), (SectionEdge.OUT, end)):
+            handle = self._section_handles.get(edge)
+            if handle is None:
+                continue
+            minimum, maximum, text, ghost = self._section_handle_metrics(
+                edge, duration_samples, section
+            )
+            handle.style(f"left: {sample / duration_samples * 100:.6f}%")
+            handle.props(
+                f"aria-valuemin={round(minimum / SECTION_SAMPLE_RATE * 1000)} "
+                f"aria-valuemax={round(maximum / SECTION_SAMPLE_RATE * 1000)} "
+                f"aria-valuenow={round(sample / SECTION_SAMPLE_RATE * 1000)} "
+                f'aria-valuetext="{text}"'
+            )
+            if ghost:
+                handle.classes(add="is-ghost")
+            else:
+                handle.classes(remove="is-ghost")
+
+    @staticmethod
+    def _section_handle_metrics(
+        edge: SectionEdge,
+        duration_samples: int,
+        section: SectionView | None,
+    ) -> tuple[int, int, str, bool]:
+        if section is None:
+            return 0, duration_samples, i18n.t("page.section_unset"), True
+        if edge is SectionEdge.IN:
+            return (
+                0,
+                section.end_sample - SECTION_MIN_SAMPLES,
+                formatting.format_section_time(section.start_s),
+                False,
+            )
+        return (
+            section.start_sample + SECTION_MIN_SAMPLES,
+            duration_samples,
+            formatting.format_section_time(section.end_s),
+            False,
+        )
 
     def _commit_section_text(
         self,
@@ -1749,9 +1820,12 @@ class WorkspacePage:
         placed = section_from_text(current, edge, text, duration_samples)
         if placed is None:
             # Empty or unreadable text is not a request to delete; Clear owns that.
-            self._detail.refresh()
+            self._show_section(
+                self._visible_section(track, version_key, duration_s),
+                duration_s,
+            )
             return
-        self._store_section(track, version_key, placed)
+        self._store_section(track, version_key, duration_s, placed)
 
     def _step_section(
         self,
@@ -1770,7 +1844,10 @@ class WorkspacePage:
         if text.strip():
             typed = section_from_text(current, edge, text, duration_samples)
             if typed is None:
-                self._detail.refresh()
+                self._show_section(
+                    self._visible_section(track, version_key, duration_s),
+                    duration_s,
+                )
                 return
             base = typed
         if key == "Home":
@@ -1782,7 +1859,7 @@ class WorkspacePage:
             if delta is None:
                 return
             placed = nudge_section_point(base, edge, delta, duration_samples)
-        self._store_section(track, version_key, placed)
+        self._store_section(track, version_key, duration_s, placed)
 
     def _commit_section_drag(
         self,
@@ -1805,7 +1882,7 @@ class WorkspacePage:
             duration_samples,
             snap_samples=SECTION_DRAG_SAMPLES,
         )
-        self._store_section(track, version_key, placed)
+        self._store_section(track, version_key, duration_s, placed)
 
     @staticmethod
     def _section_drag_sample(args: object) -> int | None:
@@ -1828,10 +1905,11 @@ class WorkspacePage:
             return None
         return direction * (SECTION_SHIFT_ARROW_SAMPLES if shift else SECTION_ARROW_SAMPLES)
 
-    def _clear_section(self, track_id: str) -> None:
-        self.service.clear_section(track_id)
+    def _clear_section(self, track: Track, duration_s: float) -> None:
+        self.service.clear_section(track.track_id)
         self._section_editing = None
-        self._detail.refresh()
+        self._section_row.cancel_edit()
+        self._show_section(None, duration_s)
 
     def _section_edit_changed(self, edge: SectionEdge | None) -> None:
         self._section_editing = edge
@@ -1949,6 +2027,8 @@ class WorkspacePage:
                     )
                     .mark("waveform")
                 )
+                self._section_strip = strip
+                self._section_handles = {}
                 if waveform is not None:
                     peaks = json.dumps(_waveform_amplitudes(waveform), separators=(",", ":"))
                     strip.props(f'data-peaks="{peaks}"')
@@ -2043,7 +2123,7 @@ class WorkspacePage:
                     on_step=lambda edge, key, shift, text: self._step_section(
                         track, view.active.key, duration, edge, key, shift, text
                     ),
-                    on_clear=lambda: self._clear_section(track.track_id),
+                    on_clear=lambda: self._clear_section(track, duration),
                     on_edit=self._section_edit_changed,
                 )
             with ui.element("div").classes("sf-transport-right"):
@@ -2137,21 +2217,10 @@ class WorkspacePage:
         section: SectionView | None,
     ) -> None:
         """One Waveform handle: pointer drag, arrow keys, Home/End, and slider ARIA."""
-        if section is None:
-            minimum = 0
-            maximum = duration_samples
-            text = i18n.t("page.section_unset")
-            classes = "sf-waveform-handle is-ghost"
-        elif edge is SectionEdge.IN:
-            minimum = 0
-            maximum = section.end_sample - SECTION_MIN_SAMPLES
-            text = formatting.format_section_time(section.start_s)
-            classes = "sf-waveform-handle"
-        else:
-            minimum = section.start_sample + SECTION_MIN_SAMPLES
-            maximum = duration_samples
-            text = formatting.format_section_time(section.end_s)
-            classes = "sf-waveform-handle"
+        minimum, maximum, text, ghost = self._section_handle_metrics(
+            edge, duration_samples, section
+        )
+        classes = "sf-waveform-handle is-ghost" if ghost else "sf-waveform-handle"
         label = i18n.t(
             "page.section_in_handle_aria_label"
             if edge is SectionEdge.IN
@@ -2170,6 +2239,7 @@ class WorkspacePage:
             .style(f"left: {ratio * 100:.6f}%")
             .mark(f"waveform-handle-{edge.value}")
         )
+        self._section_handles[edge] = handle
         handle.on(
             "pointerdown",
             lambda event, item=edge: self._commit_section_drag(

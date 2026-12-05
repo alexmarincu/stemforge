@@ -41,6 +41,9 @@ class SectionRow:
         self._identity: tuple[str, str] | None = None
         self._section: SectionView | None = None
         self._row: ui.element | None = None
+        self._inputs: dict[SectionEdge, ui.element] = {}
+        self._length: ui.label | None = None
+        self._clear: ui.button | None = None
 
     @property
     def editing(self) -> SectionEdge | None:
@@ -51,6 +54,45 @@ class SectionRow:
     def has_section(self) -> bool:
         """Whether the row currently shows a Section."""
         return self._section is not None
+
+    def set_section(self, section: SectionView | None) -> None:
+        """Reflect a committed Section without rebuilding the transport.
+
+        A refresh would drop keyboard focus from the field or handle the user is
+        stepping, so a valid change updates the existing controls in place. The
+        field being edited keeps its draft instead of being overwritten.
+        """
+        self._section = section
+        for edge, field in self._inputs.items():
+            if self._editing is edge and self._draft is not None:
+                continue
+            if section is None:
+                value = ""
+            elif edge is SectionEdge.IN:
+                value = formatting.format_section_time(section.start_s)
+            else:
+                value = formatting.format_section_time(section.end_s)
+            field.props(f'value="{value}"')
+        if self._length is not None:
+            self._length.set_text(
+                formatting.format_section_time(None if section is None else section.length_s)
+            )
+        if self._clear is not None:
+            self._clear.set_enabled(section is not None)
+        self._set_ready()
+
+    def cancel_edit(self) -> None:
+        """Drop a draft without committing it, as Clear or a version switch does."""
+        self._editing = None
+        self._draft = None
+        if self._row is not None:
+            self._row.classes(remove="is-editing")
+        self._set_ready()
+
+    def _set_ready(self) -> None:
+        if self._row is not None:
+            ready = self._editing is None and self._section is not None
+            self._row.props(f'data-section-ready="{"true" if ready else "false"}"')
 
     def build(
         self,
@@ -74,6 +116,7 @@ class SectionRow:
         classes = "sf-section-row"
         if self._editing is not None:
             classes += " is-editing"
+        self._inputs = {}
         with (
             ui.element("div")
             .classes(classes)
@@ -103,9 +146,10 @@ class SectionRow:
                 ui.label(i18n.t("page.section_length")).classes("sf-section-label").mark(
                     "section-length-label"
                 )
-                ui.label(
+                self._length = ui.label(
                     formatting.format_section_time(None if section is None else section.length_s)
-                ).classes("sf-section-value").mark("section-length")
+                ).classes("sf-section-value")
+                self._length.mark("section-length")
             clear = (
                 ui.button(
                     i18n.t("page.section_clear"),
@@ -116,6 +160,7 @@ class SectionRow:
                 .classes("sf-control sf-section-clear")
                 .mark("section-clear")
             )
+            self._clear = clear
             clear.set_enabled(section is not None)
 
     def _field(
@@ -152,6 +197,7 @@ class SectionRow:
                 .classes("sf-section-input")
                 .mark(f"section-{edge.value}")
             )
+            self._inputs[edge] = field
             field.on(
                 "focus",
                 lambda _=None, item=edge: self._focus(item, on_edit),
@@ -242,5 +288,4 @@ class SectionRow:
                 self._row.classes(add="is-editing")
             else:
                 self._row.classes(remove="is-editing")
-            ready = not editing and self._section is not None
-            self._row.props(f'data-section-ready="{"true" if ready else "false"}"')
+            self._set_ready()
