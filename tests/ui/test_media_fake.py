@@ -3,13 +3,20 @@
 from __future__ import annotations
 
 import inspect
+import logging
+from pathlib import Path
 
 import pytest
 from media_fake import FakeMedia, MediaProfile
 
-from stemforge.engines.media import MediaTool
+from stemforge import errors
+from stemforge.domain.cancellation import CancelToken
+from stemforge.engines.media import MediaTool, MixFormat, StemMixInput
+from stemforge.errors import StemForgeError
 
 pytestmark = pytest.mark.ui
+
+_LOGGER = logging.getLogger("stemforge.tests.media_fake")
 
 _PROTOCOL_METHODS = {
     name: member
@@ -75,3 +82,88 @@ def test_extract_cover_returns_a_real_staged_cover(tmp_path) -> None:
 
 def test_extract_cover_returns_none_without_configured_art(tmp_path) -> None:
     assert FakeMedia().extract_cover(tmp_path / "Song.wav", tmp_path / "staging") is None
+
+
+def _stem(tmp_path: Path, role: str, payload: bytes) -> StemMixInput:
+    master = tmp_path / f"{role}.wav"
+    master.write_bytes(payload)
+    return StemMixInput(role=role, master=master, gain_db=1.5)
+
+
+def test_mix_stems_writes_a_deterministic_stand_in_and_returns_the_peak(tmp_path: Path) -> None:
+    fake = FakeMedia(mix_peak_dbfs=2.5)
+    drums = _stem(tmp_path, "drums", b"drums")
+    bass = _stem(tmp_path, "bass", b"bass")
+    target = tmp_path / "out" / "mix.flac"
+
+    result = fake.mix_stems(
+        [drums, bass],
+        target,
+        presentation_gain_db=-3.0,
+        cancel=CancelToken(),
+        log=_LOGGER,
+    )
+
+    assert result.path == target
+    assert result.format is MixFormat.FLAC
+    assert result.peak_dbfs == 2.5
+    assert target.read_bytes() == b"mix:drums|bass"
+    assert fake.last_mix == (drums, bass)
+    assert fake.last_presentation_gain_db == -3.0
+    assert fake.mix_calls == 1
+
+
+def test_mix_stems_uses_the_requested_format_suffix(tmp_path: Path) -> None:
+    fake = FakeMedia()
+    drums = _stem(tmp_path, "drums", b"drums")
+
+    result = fake.mix_stems(
+        [drums],
+        tmp_path / "mix.flac",
+        presentation_gain_db=0.0,
+        fmt=MixFormat.WAV,
+        cancel=CancelToken(),
+        log=_LOGGER,
+    )
+
+    assert result.format is MixFormat.WAV
+    assert result.path == tmp_path / "mix.wav"
+    assert result.path.exists()
+
+
+def test_mix_stems_raises_the_configured_failure_without_writing(tmp_path: Path) -> None:
+    failure = StemForgeError(errors.MEDIA_ENCODE_FAILED, "fake mix failure")
+    fake = FakeMedia(fail_mix=failure)
+    drums = _stem(tmp_path, "drums", b"drums")
+    target = tmp_path / "mix.flac"
+
+    with pytest.raises(StemForgeError) as raised:
+        fake.mix_stems(
+            [drums],
+            target,
+            presentation_gain_db=0.0,
+            cancel=CancelToken(),
+            log=_LOGGER,
+        )
+
+    assert raised.value is failure
+    assert not target.exists()
+
+
+def test_mix_stems_does_not_start_after_cancellation(tmp_path: Path) -> None:
+    fake = FakeMedia()
+    drums = _stem(tmp_path, "drums", b"drums")
+    token = CancelToken()
+    token.cancel()
+
+    with pytest.raises(errors.JobCancelled):
+        fake.mix_stems(
+            [drums],
+            tmp_path / "mix.flac",
+            presentation_gain_db=0.0,
+            cancel=token,
+            log=_LOGGER,
+        )
+
+    assert fake.mix_calls == 0
+    assert not (tmp_path / "mix.flac").exists()

@@ -28,16 +28,17 @@ The app is not a marketing site. There is no hero, no gradient, no glass, no pla
 no oversized display type, and no light theme. The one image in the shell is the Badge, an amber
 disc with four ink bars; it appears in the rail and in About.
 
-![The StemForge Workspace after a Separation: the left rail lists the demo Track and the main pane lists the Original, Vocals, Instrumental, Drums, Bass, and Other outputs, with the Pitch & Speed card at 100%.](docs/screenshots/workspace.png)
+![The StemForge Workspace after a Separation: the left rail lists the demo Track and the main pane shows the transport, the Mixer card with four Stem rows, the Pitch & Speed card at 100%, and Outputs listing the Original, Vocals, and Instrumental.](docs/screenshots/workspace.png)
 
 *The Workspace after a Separation. The rail-and-detail shell keeps the Track list, the transport,
-and the Outputs card in one window; the Pitch & Speed card sits at 100%.*
+and the Outputs card in one window; the Mixer card sits between the transport and the Pitch & Speed
+card, which sits at 100%.*
 
-![The Pitch & Speed card set to plus three semitones and 90% Speed, with the +3 · 90% version selected and every output listed as shifted.](docs/screenshots/pitch.png)
+![The Pitch & Speed card set to plus three semitones and 90% Speed, with the +3 · 90% version selected and the rendered Vocals and Instrumental listed.](docs/screenshots/pitch.png)
 
-*A +3 semitone / 90% Speed Render, with the version tab active and the older 100% Render still
-available for A/B. The amber accent appears on the active tab, the primary action, and the progress
-fill, nowhere else.*
+*A +3 semitone / 90% Speed Render, with the +3 · 90% version tab active and the older 100% and +2
+Render sets still available for A/B. The amber accent appears on the active tab, the primary action,
+and the progress fill, nowhere else.*
 
 ## 2. Colour Palette and Roles
 
@@ -265,8 +266,8 @@ inside it.
 **Classes.** `sf-card`, `sf-card-head`, `sf-card-title`; the detail card also uses `sf-detail` for
 its 18 px vertical rhythm and `sf-two-up` for a side-by-side pair.
 
-**Do.** Use a card for a Track-level group: Pitch, Separation, Outputs, transport. Use `well` inside
-it for a field.
+**Do.** Use a card for a Track-level group: Pitch, Separation, Mixer, Outputs, transport. Use `well`
+inside it for a field.
 
 **Don't.** Do not nest cards, do not add elevation, and do not give a card a second background
 token.
@@ -326,27 +327,68 @@ failure icon for unavailable; the named repair is the state.
 padding, and a 14 px flex gap. The 42 px round play button is the one large control.
 `sf-transport-main` holds a baseline line and the seek slider. `sf-now-title` is 12.5 px at weight
 600 and ellipses; the time is 10.5 px mono dim; `sf-progress` is the slider with a 5 px track, no
-thumb, an accent selection, and a `line` remainder. `sf-transport-right` holds the A/B group and the
-compact Export button. `sf-ab` is a `well` field with a `line` border, 8 px radius, and 2 px
-padding; its label is 9.5 px uppercase dim. `sf-ab .q-btn.is-active` adds `accent-soft`, `accent`,
-and an inset `accent-line` ring.
+thumb, an accent selection, and a `line` remainder. `sf-transport-right` holds the A/B group, the
+Mixer toggle, and the compact Export button. `sf-ab` is a `well` field with a `line` border, 8 px
+radius, and 2 px padding; its label is 9.5 px uppercase dim. `sf-ab .q-btn.is-active` adds
+`accent-soft`, `accent`, and an inset `accent-line` ring. `sf-mixer-toggle` is a compact
+`sf-control` beside A/B; when the Mixer source is on it carries `is-active` with the same
+`accent-soft` fill and inset `accent-line` ring.
 
 **States.** Play toggles between play and pause. The slider is disabled when there is no preview or
 the host is degraded. A/B has one active side: Original or the newest Render at 100% Speed. When the
 active version is not that set, neither side is lit rather than mislabelling it. A visible fineprint
-reason explains a disabled B when a Render exists but none is at 100% Speed. One hidden
-`<audio>` element, `.sf-player`, serves the whole page with `preload=none`; changing versions resets
-its source and position.
+reason explains a disabled B when a Render exists but none is at 100% Speed. The Mixer toggle is
+active only while the Mixer source is on, and absent when the active version carries no Stems. One
+hidden `<audio>` element, `.sf-player`, serves the whole page with `preload=none`; changing versions
+resets its source and position.
 
 **Classes.** `sf-transport`, `sf-play-lg`, `sf-transport-main`, `sf-transport-line`, `sf-now-title`,
 `sf-transport-time`, `sf-progress`, `sf-transport-right`, `sf-ab`, `sf-ab-label`, `is-active`,
 `sf-player`.
 
 **Do.** Keep one player and one transport for the page. Route every play action through the same
-preview state.
+preview state, including the Mixer source.
 
 **Don't.** Do not add native audio controls, do not create a second `<audio>`, and do not carry a
-playback position across a version change.
+playback position across a version change. Do not keep the Mixer on across A/B.
+
+### Mixer
+
+![The Mixer on the +3 · 90% Render: the Mixer toggle is active, now-playing reads Mixer · +3 · 90%, Vocals is soloed in amber at +3.0 dB, and the other Stems sit at their own gains.](docs/screenshots/mixer.png)
+
+*The Mixer on the +3 · 90% Render. One card carries the per-Stem gain, Mute, and Solo; the same
+transport plays the temporary lossless preview.*
+
+**Anatomy.** `sf-mixer` is a full-width `sf-card` directly below `sf-transport` and above
+`sf-two-up`. `sf-mixer-head` is a card head with the `sf-card-title` "Mixer", a `sf-mixer-badge`
+cluster, and a compact `sf-mixer-reset`; the badge cluster carries "Updating" and "Clipping". Each
+`sf-mixer-row` is a 40 px-minimum flex row with a one-pixel top `line` separator: `sf-mixer-stem` is
+the 12.5 px Stem name, `sf-mixer-ms` holds two 32 px `sf-control--icon` toggles labelled M and S,
+`sf-mixer-gain` is the gain slider, and `sf-mixer-db` is a 10.5 px mono readout in a 46 px column.
+The slider has a 5 px track, a 12 px thumb, and the `accent` selection. The card lists the Stems in
+presentation order, without the Instrumental.
+
+**States.** The Mixer has a source state: off (the card is editable, the toggle is flat, the
+transport plays the current row) and on (`is-active` on the toggle, the transport plays the mix, and
+now-playing reads `Mixer · <version>`). The card is absent when the active Output version carries no
+Stems; a version with Stems but an unavailable master shows the existing `sf-output-repair` and
+disables the toggle. Mute and Solo are mutually exclusive per Stem: `is-muted` uses `muted`,
+`is-soloed` uses `accent`, and each toggle exposes `aria-pressed`. A render in flight sets
+`is-updating` on the card and keeps the old source; a failed render keeps the old source and shows
+the coded error with a Retry. A mix whose post-gain peak exceeds full scale sets `is-clipping` on the
+badge. The card never carries a playing-row highlight.
+
+**Classes.** `sf-mixer`, `sf-mixer-head`, `sf-mixer-badge`, `sf-mixer-reset`, `sf-mixer-row`,
+`sf-mixer-stem`, `sf-mixer-ms`, `sf-mixer-gain`, `sf-mixer-db`, `sf-mixer-toggle`, `is-active`,
+`is-updating`, `is-clipping`, `is-muted`, `is-soloed`, `is-unavailable`.
+
+**Do.** Keep one player and one source; the Mixer is another source for the same transport. Show the
+card only for a Stem-bearing Output version. Keep the controls editable while the source is off.
+Name the version in now-playing. Keep the −24…+12 dB range and the 0.5 dB step across every row.
+
+**Don't.** Do not add a second `<audio>`, a second transport, or per-row native controls. Do not add
+per-Stem meters; the one clipping badge is the level evidence. Do not persist the Mixer state or
+write it into an Artifact, a manifest, or an Export. Do not use "volume", "fader", or "mix" in copy.
 
 ### Job bar and progress
 
@@ -551,6 +593,7 @@ detached from its list.
 - Don't use inline styles where a token or class exists.
 - Don't add `size=sm` to a control that is already `sf-control`.
 - Don't add a second `<audio>` element or per-row native controls.
+- Don't add per-Stem meters or persist Mixer state.
 - Don't let the page scroll; scroll the rail lists and the main pane.
 - Don't use a modal for an inline failure.
 - Don't add a marketing hero, a light theme, or a decorative illustration.

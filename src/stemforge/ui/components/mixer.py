@@ -1,0 +1,238 @@
+"""The per-Track Mixer card: one row per Stem of the active Output version.
+
+Each row carries the Mute and Solo toggles, the Mixer gain, and its signed
+readout; the card head carries the Updating and Clipping badges, the coded
+failure with its Retry, and the Reset action. The card never owns a player, an
+Artifact, or persisted state: the page supplies the session state and the
+transport keeps its one ``<audio>``.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from typing import TYPE_CHECKING
+
+from nicegui import events, ui
+
+from stemforge import i18n
+from stemforge.application import (
+    MAX_MIXER_GAIN_DB,
+    MIN_MIXER_GAIN_DB,
+    MIXER_GAIN_STEP_DB,
+)
+from stemforge.domain.models import Track
+from stemforge.ui import formatting
+
+if TYPE_CHECKING:
+    from stemforge.application import MixerState
+
+GainCallback = Callable[[str, float], None]
+ToggleCallback = Callable[[str, bool], None]
+
+
+def _snap_gain(value: float) -> float:
+    """Clamp to the shared range and snap to a half-decibel step."""
+    stepped = round(value / MIXER_GAIN_STEP_DB) * MIXER_GAIN_STEP_DB
+    return max(MIN_MIXER_GAIN_DB, min(MAX_MIXER_GAIN_DB, stepped))
+
+
+class MixerCard:
+    """The Mixer card's controls for one selected Track."""
+
+    def __init__(self) -> None:
+        self._current_track_id: str | None = None
+        self._readouts: dict[str, ui.label] = {}
+
+    @ui.refreshable_method
+    def build(
+        self,
+        track: Track,
+        *,
+        roles: Sequence[str],
+        state: MixerState,
+        source_on: bool,
+        on_gain: GainCallback,
+        on_reset: Callable[[], None],
+        on_retry: Callable[[], None] | None = None,
+        updating: bool = False,
+        error_code: str | None = None,
+        unavailable: bool = False,
+        on_mute: ToggleCallback,
+        on_solo: ToggleCallback,
+        clipping: bool = False,
+        repair_label: str | None = None,
+        repair_action: str | None = None,
+        on_repair: Callable[[], None] | None = None,
+    ) -> None:
+        self._current_track_id = track.track_id
+        self._readouts = {}
+        classes = "sf-card sf-mixer"
+        if source_on:
+            classes += " is-active"
+        if updating:
+            classes += " is-updating"
+        if unavailable:
+            classes += " is-unavailable"
+        if clipping:
+            classes += " is-clipping"
+        with ui.element("section").classes(classes).mark("mixer-card", "mixer"):
+            with ui.element("div").classes("sf-mixer-head"):
+                ui.label(i18n.t("page.mixer_title")).classes("sf-card-title")
+                with ui.element("div").classes("sf-mixer-badge"):
+                    if updating:
+                        ui.label(i18n.t("page.mixer_updating")).mark("mixer-badge-updating")
+                    if clipping:
+                        ui.label(i18n.t("page.mixer_clipping")).mark("mixer-badge-clipping")
+                (
+                    ui.button(
+                        i18n.t("page.mixer_reset"),
+                        on_click=lambda _=None: self._reset(on_reset),
+                        color=None,
+                    )
+                    .props(f'flat dense no-caps size=sm aria-label="{i18n.t("page.mixer_reset")}"')
+                    .classes("sf-control sf-mixer-reset")
+                    .mark("mixer-reset")
+                )
+                if error_code is not None:
+                    self._error(error_code, on_retry)
+            for role in roles:
+                self._row(role, state, on_gain, on_mute, on_solo)
+            if unavailable:
+                self._unavailable(repair_label, repair_action, on_repair)
+
+    def _unavailable(
+        self,
+        repair_label: str | None,
+        repair_action: str | None,
+        on_repair: Callable[[], None] | None,
+    ) -> None:
+        """The Repair block; a missing master names its Artifact, not an error."""
+        with ui.element("div").classes("sf-output-repair").mark("mixer-unavailable"):
+            ui.label(repair_label or i18n.t("page.mixer_unavailable")).mark("mixer-repair-copy")
+            if repair_action is not None and on_repair is not None:
+                (
+                    ui.button(
+                        repair_action,
+                        on_click=lambda _=None: on_repair(),
+                        color=None,
+                    )
+                    .props(f'flat dense no-caps size=sm aria-label="{repair_action}"')
+                    .mark("mixer-repair")
+                )
+
+    def _error(self, error_code: str, on_retry: Callable[[], None] | None) -> None:
+        copy = formatting.copy_for(error_code)
+        with ui.element("div").classes("sf-mixer-error").mark("mixer-error"):
+            with ui.element("div").classes("sf-mixer-error-copy"):
+                ui.label(copy.headline).classes("sf-notice-headline").mark("mixer-error-headline")
+                ui.label(copy.action).classes("sf-notice-action")
+            if on_retry is not None:
+                (
+                    ui.button(
+                        i18n.t("common.retry"),
+                        on_click=lambda _=None: on_retry(),
+                        color=None,
+                    )
+                    .props(f'flat dense no-caps size=sm aria-label="{i18n.t("common.retry")}"')
+                    .classes("sf-control sf-mixer-retry")
+                    .mark("mixer-retry")
+                )
+
+    def _row(
+        self,
+        role: str,
+        state: MixerState,
+        on_gain: GainCallback,
+        on_mute: ToggleCallback,
+        on_solo: ToggleCallback,
+    ) -> None:
+        channel = state.channel(role)
+        gain_db = channel.gain_db
+        classes = "sf-mixer-row"
+        if channel.muted:
+            classes += " is-muted"
+        elif channel.soloed:
+            classes += " is-soloed"
+        with ui.element("div").classes(classes).mark("mixer-row", f"mixer-row-{role}"):
+            stem = formatting.role_label(role)
+            gain_label = i18n.t("page.mixer_gain", stem=stem)
+            ui.label(stem).classes("sf-mixer-stem").mark("mixer-stem", f"mixer-stem-{role}")
+            with ui.element("div").classes("sf-mixer-ms"):
+                self._toggle(
+                    role,
+                    pressed=channel.muted,
+                    short_key="page.mixer_mute_short",
+                    label_key="page.mixer_mute",
+                    marker="mixer-mute",
+                    on_toggle=on_mute,
+                    toggled=not channel.muted,
+                )
+                self._toggle(
+                    role,
+                    pressed=channel.soloed,
+                    short_key="page.mixer_solo_short",
+                    label_key="page.mixer_solo",
+                    marker="mixer-solo",
+                    on_toggle=on_solo,
+                    toggled=not channel.soloed,
+                )
+            (
+                ui.slider(
+                    min=MIN_MIXER_GAIN_DB,
+                    max=MAX_MIXER_GAIN_DB,
+                    step=MIXER_GAIN_STEP_DB,
+                    value=gain_db,
+                    on_change=lambda event, item=role: self._gain_changed(item, event, on_gain),
+                )
+                .props(f'dense track-size=5px thumb-size=12px aria-label="{gain_label}"')
+                .classes("sf-mixer-gain")
+                .mark("mixer-gain", f"mixer-gain-{role}")
+            )
+            self._readouts[role] = (
+                ui.label(formatting.format_gain_db(gain_db))
+                .props(f'aria-label="{gain_label}"')
+                .classes("sf-mixer-db")
+                .mark("mixer-db", f"mixer-db-{role}")
+            )
+
+    def _toggle(
+        self,
+        role: str,
+        *,
+        pressed: bool,
+        short_key: str,
+        label_key: str,
+        marker: str,
+        on_toggle: ToggleCallback,
+        toggled: bool,
+    ) -> None:
+        label = i18n.t(label_key, stem=formatting.role_label(role))
+        (
+            ui.button(
+                i18n.t(short_key), on_click=lambda _=None: on_toggle(role, toggled), color=None
+            )
+            .props(
+                f'flat dense no-caps aria-label="{label}" '
+                f'aria-pressed="{"true" if pressed else "false"}"'
+            )
+            .classes("sf-control sf-control--icon")
+            .mark(marker, f"{marker}-{role}")
+        )
+
+    def _gain_changed(
+        self,
+        role: str,
+        event: events.ValueChangeEventArguments[float | None],
+        on_gain: GainCallback,
+    ) -> None:
+        if event.value is None:
+            return
+        gain_db = _snap_gain(float(event.value))
+        readout = self._readouts.get(role)
+        if readout is not None:
+            readout.set_text(formatting.format_gain_db(gain_db))
+        on_gain(role, gain_db)
+
+    def _reset(self, on_reset: Callable[[], None]) -> None:
+        on_reset()
+        self.build.refresh()

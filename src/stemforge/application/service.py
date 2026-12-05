@@ -43,6 +43,7 @@ from stemforge.settings import RecentFile, SettingsStore
 from .collaborators.cache import CacheService
 from .collaborators.export import ExportService
 from .collaborators.importing import ImportService
+from .collaborators.mix import MixPreviewService
 from .collaborators.model import ModelService
 from .collaborators.pitch import PitchService
 from .collaborators.preview import PreviewService
@@ -56,6 +57,8 @@ from .views import (
     ExportedFile,
     ImportedFile,
     LicenceFiles,
+    MixerState,
+    MixPreviewTarget,
     PitchSet,
     PreviewTarget,
     RemoveOutcome,
@@ -137,6 +140,7 @@ class WorkspaceService:
             self._engines.media,
         )
         self._preview = PreviewService(self._artifacts, self._state)
+        self._mix = MixPreviewService(self._artifacts, self._state, self._engines.media)
         self._pitch = PitchService(
             self._artifacts,
             self._ledger,
@@ -339,6 +343,37 @@ class WorkspaceService:
     def pitch_preview_target(self, track: Track, render_key: str) -> PreviewTarget | None:
         """The playable preview of one render set, or ``None`` when it is gone."""
         return self._preview.pitch_preview_target(track, render_key)
+
+    # -- Mixer -------------------------------------------------------------
+
+    def mix_preview_target(self, track_id: str) -> MixPreviewTarget:
+        """The current temporary Mixer target; polled by the transport timer."""
+        return self._mix.mix_preview_target(track_id)
+
+    def request_mix_preview(
+        self,
+        track: Track,
+        version_key: str,
+        state: MixerState,
+    ) -> None:
+        """Resolve one Output version and render its latest-wins temporary mix."""
+        self._mix.request_mix_preview(track, version_key, state)
+
+    def stop_mix_preview(self, track_id: str) -> None:
+        """Cancel the render and delete the Track's temporary mix file."""
+        self._mix.stop_mix_preview(track_id)
+
+    def mix_preview_available(self, track_id: str, key: str) -> bool:
+        """Whether the loaded temporary mix still exists and matches its key."""
+        return self._mix.mix_preview_available(track_id, key)
+
+    def mix_preview_version_available(self, track: Track, version_key: str) -> bool:
+        """Whether a version's required Stem masters all resolve for the Mixer."""
+        return self._mix.mix_preview_version_available(track, version_key)
+
+    def mix_preview_version_roles(self, track: Track, version_key: str) -> tuple[str, ...]:
+        """The version's Stem roles, retained when a master needs repair."""
+        return self._mix.mix_preview_version_roles(track, version_key)
 
     # -- Pitch -------------------------------------------------------------
 

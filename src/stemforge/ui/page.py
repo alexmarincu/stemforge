@@ -18,6 +18,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
+from enum import StrEnum
 from functools import partial
 from pathlib import Path
 from typing import Final, Protocol
@@ -32,6 +33,8 @@ from stemforge.application import (
     ExportBatchItemState,
     ExportBatchResult,
     JobView,
+    MixerState,
+    MixPreviewStatus,
     OutputRowView,
     OutputVersion,
     PitchSet,
@@ -49,7 +52,7 @@ from stemforge.domain.models import (
     Track,
     duration_or,
 )
-from stemforge.domain.roles import ALL_STEM_ROLES, INSTRUMENTAL_ROLE
+from stemforge.domain.roles import ALL_STEM_ROLES, INSTRUMENTAL_ROLE, mixer_roles
 from stemforge.errors import StemForgeError
 from stemforge.integration.dialogs import (
     AudioFileDialog,
@@ -83,6 +86,7 @@ from stemforge.ui.components.export import (
     SaveOriginalStatusBar,
     SaveOriginalSuccess,
 )
+from stemforge.ui.components.mixer import MixerCard
 from stemforge.ui.components.pitch import PitchCard
 from stemforge.ui.components.separation import SeparationCard
 from stemforge.ui.components.settings import SettingsDialog
@@ -313,6 +317,30 @@ SHELL_CSS: Final = (
 .sf-ab .q-btn { border-radius: 6px; }
 .sf-ab .q-btn.is-active { background: var(--accent-soft); color: var(--accent);
   box-shadow: inset 0 0 0 1px var(--accent-line); }
+.sf-mixer { display: flex; flex-direction: column; gap: 0; }
+.sf-mixer-head { display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: 12px; margin-bottom: 4px; }
+.sf-mixer-head .sf-card-title { margin-bottom: 0; }
+.sf-mixer-badge { display: inline-flex; align-items: center; gap: 6px; }
+.sf-mixer-error { flex-basis: 100%; display: flex; align-items: center;
+  justify-content: space-between; gap: 12px; padding-top: 4px; }
+.sf-mixer-error-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sf-mixer-row { display: flex; align-items: center; gap: 10px; min-height: 40px;
+  border-top: 1px solid var(--line); }
+.sf-mixer-row:first-of-type { border-top: 0; }
+.sf-mixer-stem { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 550; }
+.sf-mixer-ms { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+.sf-mixer-gain { flex: 1; min-width: 80px; }
+.sf-mixer-gain .q-slider { color: var(--accent); }
+.sf-mixer-gain .q-slider__track { background: var(--line) !important; border-radius: 999px; }
+.sf-mixer-db { width: 46px; flex: none; font-size: 10.5px; font-family: var(--mono);
+  color: var(--dim); text-align: right; }
+.q-btn.sf-mixer-toggle.is-active { background: var(--accent-soft); color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent-line); }
+.sf-mixer.is-updating .sf-mixer-badge { color: var(--accent); }
+.sf-mixer.is-clipping .sf-mixer-badge { color: var(--bad-text); }
+.sf-mixer-row.is-muted .sf-mixer-stem { color: var(--dim); }
+.sf-mixer-row.is-soloed .sf-mixer-stem { color: var(--accent); }
 .sf-stepper { display: inline-flex; align-items: center; gap: 8px; }
 .sf-semi { min-width: 86px; text-align: center; display: flex; flex-direction: column;
   gap: 1px; padding: 4px 10px; border: 1px solid var(--line2); border-radius: 10px;
@@ -536,6 +564,53 @@ def _render_unconfigured() -> None:
         ui.label(i18n.t("app.tagline")).classes("text-base")
 
 
+class TransportSourceKind(StrEnum):
+    """Where one playable source comes from."""
+
+    ROW = "row"
+    MIXER = "mixer"
+
+
+MixerStatusSignature = tuple[MixPreviewStatus, str, str | None]
+"""The Mixer fields whose change the page reflects: status, target key, error."""
+
+
+@dataclass(frozen=True, slots=True)
+class MixerSwap:
+    """Where a pending ready mix should land when no mix is loaded yet."""
+
+    position_s: float
+    playing: bool
+
+
+@dataclass(frozen=True, slots=True)
+class TransportSource:
+    """One playable source the page's single player can carry.
+
+    A row source mirrors one Output row's Preview; a Mixer source is a temporary
+    mix with no Output row. Only a row source carries a Preview key that the
+    service can resolve, so availability must dispatch on the kind.
+    """
+
+    kind: TransportSourceKind
+    key: str
+    url: str
+    track_id: str
+
+    @property
+    def is_row(self) -> bool:
+        """Whether the service can resolve this source as an Output Preview."""
+        return self.kind is TransportSourceKind.ROW
+
+    @classmethod
+    def for_row(cls, track_id: str, preview: PreviewTarget) -> TransportSource:
+        return cls(TransportSourceKind.ROW, preview.key, preview.url, track_id)
+
+    @classmethod
+    def for_mixer(cls, track_id: str, key: str, url: str) -> TransportSource:
+        return cls(TransportSourceKind.MIXER, key, url, track_id)
+
+
 class WorkspacePage:
     """The variant A shell for one client."""
 
@@ -565,7 +640,7 @@ class WorkspacePage:
         self._last_busy = False
         self._player: ui.audio | None = None
         self._loaded_track_id: str | None = None
-        self._loaded_preview: PreviewTarget | None = None
+        self._loaded_source: TransportSource | None = None
         self._is_playing = False
         self._position_s = 0.0
         self._elapsed_label: ui.label | None = None
@@ -588,6 +663,12 @@ class WorkspacePage:
             context.save_dialog if context.save_dialog is not None else NativeSaveDialog()
         )
         self._unavailable_previews: set[tuple[str, str]] = set()
+        self._mixer_states: dict[str, MixerState] = {}
+        self._mixer_on: set[str] = set()
+        self._mixer_dry_sources: dict[str, TransportSource] = {}
+        self._mixer_statuses: dict[str, MixerStatusSignature] = {}
+        self._mixer_swaps: dict[str, MixerSwap] = {}
+        self._mixer_card = MixerCard()
         self._pitch = PitchCard(
             self.service,
             on_select=self._select_version,
@@ -1005,6 +1086,7 @@ class WorkspacePage:
             view = self._effective_view(track)
             self._signal_path(track, view)
             self._transport(track, view)
+            self._mixer(track, view)
             with ui.element("div").classes("sf-two-up"):
                 self._pitch_card(track, view.active.key)
                 self._separation_card(track)
@@ -1096,6 +1178,165 @@ class WorkspacePage:
     def _separation_card(self, track: Track) -> None:
         self._separation.build(track, busy=self._busy())
 
+    def _mixer_roles(self, track: Track, view: TrackOutputView) -> tuple[str, ...]:
+        """The active version's Stem roles in presentation order, no Instrumental.
+
+        Output rows already carry the version's Stem set; a master Render has a
+        single ``master``/``original`` row and therefore no Mixer. A set whose
+        master is gone keeps its recorded roles so the card can name the repair.
+        """
+        version = view.active
+        if version.scope is not None and version.scope is not RenderScope.STEMS:
+            return ()
+        roles = mixer_roles(row.role for row in version.outputs)
+        if roles:
+            return roles
+        return self.service.mix_preview_version_roles(track, version.key)
+
+    def _mixer_state(self, track_id: str, roles: Sequence[str]) -> MixerState:
+        state = self._mixer_states.get(track_id)
+        if state is None:
+            state = MixerState.neutral(roles)
+            self._mixer_states[track_id] = state
+        return state
+
+    def _mixer(self, track: Track, view: TrackOutputView) -> None:
+        if not self._playback_allowed():
+            return
+        roles = self._mixer_roles(track, view)
+        if not roles:
+            return
+        available = self.service.mix_preview_version_available(track, view.active.key)
+        source_on = track.track_id in self._mixer_on and available
+        target = self.service.mix_preview_target(track.track_id)
+        repair_label, repair_action, on_repair = self._mixer_repair(track, view)
+        clip_peak = target.clip_peak_dbfs
+        self._mixer_card.build(
+            track,
+            roles=roles,
+            state=self._mixer_state(track.track_id, roles),
+            source_on=source_on,
+            on_gain=lambda role, gain_db: self._set_mixer_gain(track, view, role, gain_db),
+            on_reset=lambda: self._reset_mixer(track, view),
+            on_retry=lambda: self._retry_mixer(track, view),
+            updating=(source_on and target.status == "rendering" and bool(target.url)),
+            error_code=target.error_code if target.status == "failed" else None,
+            unavailable=not available,
+            on_mute=lambda role, muted: self._set_mixer_mute(track, view, role, muted),
+            on_solo=lambda role, soloed: self._set_mixer_solo(track, view, role, soloed),
+            clipping=clip_peak is not None and clip_peak > 0.0,
+            repair_label=repair_label if not available else None,
+            repair_action=repair_action if not available else None,
+            on_repair=on_repair if not available else None,
+        )
+
+    def _mixer_repair(
+        self,
+        track: Track,
+        view: TrackOutputView,
+    ) -> tuple[str, str, Callable[[], None]]:
+        """The existing repair for the active version's kind, naming its Artifact."""
+        if view.active.scope is not None:
+            return (
+                i18n.t("page.outputs_repair_render"),
+                i18n.t("page.outputs_repair_render_action"),
+                lambda: self._rerender(track, view.active),
+            )
+        return (
+            i18n.t("page.outputs_repair_separate"),
+            i18n.t("page.outputs_repair_separate_action"),
+            lambda: self._separation.request_separation(track),
+        )
+
+    def _set_mixer_gain(
+        self,
+        track: Track,
+        view: TrackOutputView,
+        role: str,
+        gain_db: float,
+    ) -> None:
+        """Store one row's gain and re-render only while the Mixer source is on."""
+        state = self._mixer_state(track.track_id, self._mixer_roles(track, view))
+        channel = replace(state.channel(role), gain_db=gain_db)
+        self._mixer_states[track.track_id] = state.with_channel(role, channel)
+        self._rerender_mixer(track, view)
+
+    def _set_mixer_mute(
+        self,
+        track: Track,
+        view: TrackOutputView,
+        role: str,
+        muted: bool,
+    ) -> None:
+        """Apply one row's Mute; muting clears Solo so the two never coexist."""
+        self._set_mixer_toggle(track, view, role, muted=muted)
+
+    def _set_mixer_solo(
+        self,
+        track: Track,
+        view: TrackOutputView,
+        role: str,
+        soloed: bool,
+    ) -> None:
+        """Apply one row's Solo; soloing clears Mute so the two never coexist."""
+        self._set_mixer_toggle(track, view, role, soloed=soloed)
+
+    def _set_mixer_toggle(
+        self,
+        track: Track,
+        view: TrackOutputView,
+        role: str,
+        *,
+        muted: bool | None = None,
+        soloed: bool | None = None,
+    ) -> None:
+        """Write one Mute or Solo, clearing the other so the pair stays exclusive."""
+        state = self._mixer_state(track.track_id, self._mixer_roles(track, view))
+        channel = state.channel(role)
+        if muted is not None:
+            channel = (
+                replace(channel, muted=True, soloed=False)
+                if muted
+                else replace(channel, muted=False)
+            )
+        if soloed is not None:
+            channel = (
+                replace(channel, soloed=True, muted=False)
+                if soloed
+                else replace(channel, soloed=False)
+            )
+        self._mixer_states[track.track_id] = state.with_channel(role, channel)
+        self._rerender_mixer(track, view)
+        self._detail.refresh()
+
+    def _reset_mixer(self, track: Track, view: TrackOutputView) -> None:
+        """Return every channel to neutral, keeping the Mixer source as it was."""
+        roles = self._mixer_roles(track, view)
+        if not roles:
+            return
+        self._mixer_states[track.track_id] = self._mixer_state(track.track_id, roles).reset(roles)
+        self._rerender_mixer(track, view)
+
+    def _rerender_mixer(self, track: Track, view: TrackOutputView) -> None:
+        if track.track_id not in self._mixer_on:
+            return
+        if not self.service.mix_preview_version_available(track, view.active.key):
+            self._mixer_off(track)
+            return
+        state = self._mixer_states[track.track_id]
+        self.service.request_mix_preview(track, view.active.key, state)
+
+    def _retry_mixer(self, track: Track, view: TrackOutputView) -> None:
+        """Re-request the current state and version after a coded failure."""
+        self._rerender_mixer(track, view)
+        self._detail.refresh()
+
+    def _mixer_source(self, track_id: str) -> TransportSource | None:
+        target = self.service.mix_preview_target(track_id)
+        if not target.url:
+            return None
+        return TransportSource.for_mixer(track_id, target.key, target.url)
+
     def _transport(self, track: Track, view: TrackOutputView) -> None:
         rows = view.active.outputs
         current = self._current_row(track, rows)
@@ -1111,10 +1352,30 @@ class WorkspacePage:
         )
         active_key = view.active.key
         version_label = formatting.label_text(view.active.label)
+        mixer_roles = self._mixer_roles(track, view)
+        mixer_available = bool(mixer_roles) and self.service.mix_preview_version_available(
+            track, view.active.key
+        )
+        mixer_on = track.track_id in self._mixer_on and mixer_available
+        mixer_source = self._mixer_source(track.track_id) if mixer_on else None
+        mixer_target = self.service.mix_preview_target(track.track_id) if mixer_on else None
         unavailable = self._preview_unavailable(
             track.track_id, current.preview if current is not None else None
         )
-        if current is None or unavailable:
+        if mixer_on:
+            # A first render has no source yet; naming it as the mix would make
+            # an empty player look ready to play.
+            if mixer_source is not None or (
+                mixer_target is not None and mixer_target.status == "rendering"
+            ):
+                now_text = i18n.t(
+                    "page.now_playing_version",
+                    name=i18n.t("page.mixer_title"),
+                    version=version_label,
+                )
+            else:
+                now_text = i18n.t("page.transport_preview_unavailable")
+        elif current is None or unavailable:
             now_text = i18n.t("page.transport_preview_unavailable")
         else:
             now_text = formatting.label_text(current.label)
@@ -1137,7 +1398,11 @@ class WorkspacePage:
             )
             self._apply_play_enabled(
                 play,
-                available=current is not None and current.preview is not None and not unavailable,
+                available=(
+                    mixer_source is not None
+                    if mixer_on
+                    else current is not None and current.preview is not None and not unavailable
+                ),
             )
             with ui.element("div").classes("sf-transport-main"):
                 with ui.element("div").classes("sf-transport-line"):
@@ -1170,7 +1435,10 @@ class WorkspacePage:
                     .classes("sf-progress")
                     .mark("seek")
                 )
-                self._seek_slider.set_enabled(self._playback_allowed() and current is not None)
+                self._seek_slider.set_enabled(
+                    self._playback_allowed()
+                    and (mixer_source is not None if mixer_on else current is not None)
+                )
                 if ab_reason is not None:
                     (
                         ui.label(ab_reason)
@@ -1217,6 +1485,32 @@ class WorkspacePage:
                     if ab_reason is not None:
                         ab.props(f"aria-describedby={AB_REASON_ID}")
                     ab.set_enabled(ab_version is not None and self._playback_allowed())
+                if mixer_roles and self._playback_allowed():
+                    toggle_label = (
+                        i18n.t("page.mixer_toggle")
+                        if mixer_available
+                        else i18n.t("page.mixer_unavailable")
+                    )
+                    toggle = (
+                        ui.button(
+                            i18n.t("page.mixer_toggle"),
+                            on_click=lambda _=None: self._toggle_mixer(track, view),
+                            color=None,
+                        )
+                        .props(
+                            f'flat dense no-caps aria-label="{toggle_label}" '
+                            f'aria-pressed="{"true" if mixer_on else "false"}"'
+                        )
+                        .classes(
+                            "sf-control sf-mixer-toggle"
+                            + (" is-active" if mixer_on else "")
+                            + ("" if mixer_available else " is-unavailable")
+                        )
+                        .mark("mixer-toggle")
+                    )
+                    toggle.set_enabled(mixer_available)
+                    if not mixer_available:
+                        toggle.tooltip(toggle_label)
                 export_key = current.export_key if current is not None else None
                 export = (
                     ui.button(
@@ -1342,11 +1636,13 @@ class WorkspacePage:
         return preview is not None and (track_id, preview.key) in self._unavailable_previews
 
     def _output_row(self, track: Track, row: OutputRowView, version: OutputVersion) -> None:
+        source = self._loaded_source
         playing = (
             self._loaded_track_id == track.track_id
-            and self._loaded_preview is not None
+            and source is not None
+            and source.is_row
             and row.preview is not None
-            and self._loaded_preview.key == row.preview.key
+            and source.key == row.preview.key
             and self._is_playing
         )
         unavailable = row.preview is None or self._preview_unavailable(track.track_id, row.preview)
@@ -1499,13 +1795,10 @@ class WorkspacePage:
                 button.set_enabled(not self._busy())
 
     def _current_row(self, track: Track, rows: Sequence[OutputRowView]) -> OutputRowView | None:
-        if self._loaded_track_id == track.track_id and self._loaded_preview is not None:
+        source = self._loaded_source
+        if self._loaded_track_id == track.track_id and source is not None and source.is_row:
             match = next(
-                (
-                    row
-                    for row in rows
-                    if row.preview is not None and row.preview.key == self._loaded_preview.key
-                ),
+                (row for row in rows if row.preview is not None and row.preview.key == source.key),
                 None,
             )
             if match is not None:
@@ -1513,6 +1806,9 @@ class WorkspacePage:
         return next((row for row in rows if row.preview is not None), None)
 
     def _select_ab(self, track: Track, choice: str) -> None:
+        # A/B is a dry comparison: it always turns the Mixer source off while
+        # keeping every per-Track gain so the next enable restores the shape.
+        self._stop_mixer_for(track.track_id)
         if choice == "original":
             self._select_version(track.track_id, "original")
             return
@@ -1531,16 +1827,21 @@ class WorkspacePage:
         )
         if track is None:
             return
+        mixer_on = track_id in self._mixer_on
+        was_playing = self._is_playing
         view = self._effective_view(track, key)
         self._active_key[track_id] = view.active.key
+        roles = self._mixer_roles(track, view)
         manages_player = self._loaded_track_id == track_id or (
             self._loaded_track_id is None and self._selected_id == track_id
         )
         if manages_player:
             rows = view.active.outputs
-            still_present = self._loaded_preview is not None and any(
-                row.preview is not None and row.preview.key == self._loaded_preview.key
-                for row in rows
+            source = self._loaded_source
+            still_present = (
+                source is not None
+                and source.is_row
+                and any(row.preview is not None and row.preview.key == source.key for row in rows)
             )
             if not still_present:
                 if self._player is not None:
@@ -1548,15 +1849,30 @@ class WorkspacePage:
                 self._is_playing = False
                 self._position_s = 0.0
                 first = next((row for row in rows if row.preview is not None), None)
-                self._loaded_preview = first.preview if first is not None else None
+                self._loaded_source = (
+                    TransportSource.for_row(track_id, first.preview)
+                    if first is not None and first.preview is not None
+                    else None
+                )
                 if (
-                    first is not None
-                    and first.preview is not None
+                    self._loaded_source is not None
                     and self._player is not None
                     and self._playback_allowed()
                 ):
-                    self._player.set_source(first.preview.url)
+                    self._player.set_source(self._loaded_source.url)
                     self._player.seek(0.0)
+        if mixer_on:
+            if roles and track_id == self._selected_id:
+                if self.service.mix_preview_version_available(track, view.active.key):
+                    state = self._mixer_state(track_id, roles)
+                    self._mixer_swaps[track_id] = MixerSwap(0.0, was_playing)
+                    self.service.request_mix_preview(track, view.active.key, state)
+                else:
+                    self._stop_mixer_for(track_id)
+            elif not roles:
+                # A version without Stems hides the Mixer; the per-Track gains
+                # stay in the state for the next stem-bearing version.
+                self._stop_mixer_for(track_id)
         self._refresh_playback()
 
     def _toggle_stems(self, track: Track) -> None:
@@ -1587,19 +1903,241 @@ class WorkspacePage:
         )
         if track is None:
             return
+        if track_id in self._mixer_on:
+            view = self._effective_view(track)
+            if not self.service.mix_preview_version_available(track, view.active.key):
+                self._mixer_off(track)
+                return
+            source = self._mixer_source(track_id)
+            if source is not None:
+                self._toggle_source(source)
+            # The Mixer is the source; never fall through to a dry row while it
+            # is on but has no playable file yet.
+            return
         view = self._effective_view(track)
         row = self._current_row(track, view.active.outputs)
         if row is not None:
             self._toggle_row(track, row)
 
+    def _toggle_source(self, source: TransportSource) -> None:
+        same = self._loaded_track_id == source.track_id and self._loaded_source == source
+        if same and self._is_playing:
+            self._pause()
+            return
+        self._start_source(source, resume=same)
+
+    def _toggle_mixer(self, track: Track, view: TrackOutputView) -> None:
+        """Turn the Mixer source on (request, then poll) or off (return to dry)."""
+        if not self._playback_allowed():
+            return
+        if track.track_id in self._mixer_on:
+            self._mixer_off(track)
+            return
+        roles = self._mixer_roles(track, view)
+        if not roles:
+            return
+        if not self.service.mix_preview_version_available(track, view.active.key):
+            self._detail.refresh()
+            return
+        state = self._mixer_state(track.track_id, roles)
+        source = self._loaded_source
+        if source is not None and source.is_row and source.track_id == track.track_id:
+            self._mixer_dry_sources[track.track_id] = source
+            self._mixer_swaps[track.track_id] = MixerSwap(self._position_s, self._is_playing)
+        else:
+            # Enabling the source is a request to play it from the top.
+            self._mixer_swaps[track.track_id] = MixerSwap(0.0, True)
+        self.service.request_mix_preview(track, view.active.key, state)
+        self._mixer_on.add(track.track_id)
+        self._poll_mixer()
+        self._refresh_playback()
+
+    def _mixer_off(self, track: Track) -> None:
+        """Stop and delete the mix, then restore the dry row and its clock."""
+        source = self._loaded_source
+        was_mixer = (
+            self._loaded_track_id == track.track_id and source is not None and not source.is_row
+        )
+        playing = self._is_playing
+        position = self._position_s
+        self.service.stop_mix_preview(track.track_id)
+        self._mixer_on.discard(track.track_id)
+        self._mixer_statuses.pop(track.track_id, None)
+        self._mixer_swaps.pop(track.track_id, None)
+        if not was_mixer:
+            self._refresh_playback()
+            return
+        view = self._effective_view(track)
+        dry = self._mixer_dry_sources.pop(track.track_id, None)
+        row = next(
+            (
+                item
+                for item in view.active.outputs
+                if dry is not None and item.preview is not None and item.preview.key == dry.key
+            ),
+            None,
+        )
+        if row is None:
+            row = self._current_row(track, view.active.outputs)
+        if row is None or row.preview is None:
+            if self._player is not None:
+                self._player.pause()
+                self._player.set_source("")
+            self._is_playing = False
+            self._position_s = 0.0
+            self._loaded_source = None
+            self._refresh_playback()
+            return
+        self._loaded_track_id = track.track_id
+        self._loaded_source = TransportSource.for_row(track.track_id, row.preview)
+        self._position_s = position
+        self._is_playing = playing
+        if self._player is not None:
+            self._player.pause()
+            self._player.set_source(row.preview.url)
+            self._player.seek(position)
+            if playing:
+                self._player.play()
+        self._refresh_playback()
+
+    def _stop_mixer_for(self, track_id: str) -> None:
+        """Turn the Mixer source off, keeping the per-Track gains for the next enable.
+
+        A/B and a version without Stems use this: the temporary file is deleted
+        and the player leaves the Mixer source, but the state survives so the
+        next toggle restores it.
+        """
+        self._mixer_statuses.pop(track_id, None)
+        self._mixer_swaps.pop(track_id, None)
+        if track_id not in self._mixer_on and track_id not in self._mixer_states:
+            return
+        self.service.stop_mix_preview(track_id)
+        self._mixer_on.discard(track_id)
+        self._mixer_dry_sources.pop(track_id, None)
+        self._leave_mixer_source(track_id)
+
+    def _suspend_mixer_for(self, track_id: str) -> None:
+        """Leave a Track's temporary mix on a Track switch but keep its intent.
+
+        The temp file is deleted when the Track leaves; selecting the Track
+        again re-requests the mix from its retained state.
+        """
+        self._mixer_statuses.pop(track_id, None)
+        self._mixer_swaps.pop(track_id, None)
+        self.service.stop_mix_preview(track_id)
+        self._mixer_dry_sources.pop(track_id, None)
+        self._leave_mixer_source(track_id)
+
+    def _leave_mixer_source(self, track_id: str) -> None:
+        """Pause the one player when it is carrying this Track's mix."""
+        source = self._loaded_source
+        if source is not None and source.track_id == track_id and not source.is_row:
+            if self._player is not None:
+                self._player.pause()
+            self._is_playing = False
+            self._position_s = 0.0
+            self._loaded_source = None
+
+    def _reset_mixer_for(self, track_id: str) -> None:
+        """Drop a Track's Mixer state and source, as a new Separation does."""
+        self._stop_mixer_for(track_id)
+        self._mixer_dry_sources.pop(track_id, None)
+        self._mixer_states.pop(track_id, None)
+
+    def _resume_mixer_for(self, track_id: str) -> None:
+        """Re-request a retained Mixer source when its Track is selected again."""
+        if track_id not in self._mixer_on:
+            return
+        track = next(
+            (item for item in self.service.snapshot().tracks if item.track_id == track_id),
+            None,
+        )
+        if track is None:
+            return
+        view = self._effective_view(track)
+        roles = self._mixer_roles(track, view)
+        if not roles or not self.service.mix_preview_version_available(track, view.active.key):
+            self._stop_mixer_for(track_id)
+            return
+        self.service.request_mix_preview(
+            track,
+            view.active.key,
+            self._mixer_state(track_id, roles),
+        )
+
+    def _poll_mixer(self) -> None:
+        """Reflect the selected Track's Mixer status and swap the one player when ready.
+
+        Only the selected Track may take the transport: a suspended Track keeps
+        its source intent until it is selected again. The card is rebuilt only
+        when the status signature changes, so a poll does not restart playback.
+        A re-render replaces the file under a loaded Mixer source and keeps the
+        clock and play state; a paused player stays paused, and a failed render
+        leaves the last good source loaded. A first ready mix lands at the
+        position and play state a pending swap recorded.
+        """
+        for track_id in tuple(self._mixer_on):
+            if track_id != self._selected_id:
+                continue
+            track = next(
+                (item for item in self.service.snapshot().tracks if item.track_id == track_id),
+                None,
+            )
+            if track is not None:
+                view = self._effective_view(track)
+                if not self.service.mix_preview_version_available(track, view.active.key):
+                    self._mixer_off(track)
+                    continue
+            target = self.service.mix_preview_target(track_id)
+            signature: MixerStatusSignature = (target.status, target.key, target.error_code)
+            changed = self._mixer_statuses.get(track_id) != signature
+            source = self._loaded_source
+            loaded_mixer = (
+                self._loaded_track_id == track_id and source is not None and not source.is_row
+            )
+            if target.status == "ready" and target.url:
+                if loaded_mixer and source is not None and source.key == target.key:
+                    if changed:
+                        self._mixer_statuses[track_id] = signature
+                        self._detail.refresh()
+                    continue
+                self._mixer_statuses[track_id] = signature
+                replacement = TransportSource.for_mixer(track_id, target.key, target.url)
+                if loaded_mixer:
+                    self._start_source(
+                        replacement,
+                        position=self._position_s,
+                        play=self._is_playing,
+                    )
+                else:
+                    swap = self._mixer_swaps.pop(track_id, MixerSwap(0.0, True))
+                    self._start_source(
+                        replacement,
+                        position=swap.position_s,
+                        play=swap.playing,
+                    )
+                continue
+            if not changed:
+                continue
+            self._mixer_statuses[track_id] = signature
+            if loaded_mixer:
+                self._detail.refresh()
+            else:
+                self._refresh_playback()
+
     def _toggle_row(self, track: Track, row: OutputRowView) -> None:
         preview = row.preview
         if preview is None:
             return
+        # A row play is a dry source: leaving the Mixer on would let the next
+        # poll reclaim the player, so turn it off while keeping the gains.
+        if track.track_id in self._mixer_on:
+            self._stop_mixer_for(track.track_id)
         same = (
             self._loaded_track_id == track.track_id
-            and self._loaded_preview is not None
-            and self._loaded_preview.key == preview.key
+            and self._loaded_source is not None
+            and self._loaded_source.is_row
+            and self._loaded_source.key == preview.key
         )
         if same and self._is_playing:
             self._pause()
@@ -1607,24 +2145,37 @@ class WorkspacePage:
         self._start_preview(track, row, resume=same)
 
     def _start_preview(self, track: Track, row: OutputRowView, *, resume: bool) -> None:
-        player = self._player
         preview = row.preview
-        if player is None or preview is None or not self._playback_allowed():
+        if preview is None:
             return
         self._unavailable_previews.discard((track.track_id, preview.key))
+        self._start_source(TransportSource.for_row(track.track_id, preview), resume=resume)
+
+    def _start_source(
+        self,
+        source: TransportSource,
+        *,
+        resume: bool = False,
+        position: float = 0.0,
+        play: bool = True,
+    ) -> None:
+        player = self._player
+        if player is None or not self._playback_allowed():
+            return
         if resume:
             player.play()
         else:
             player.pause()
-            self._position_s = 0.0
-            player.set_source(preview.url)
-            # The element outlives the Track: reset its clock explicitly so a
+            self._position_s = position
+            player.set_source(source.url)
+            # The element outlives the Track: set its clock explicitly so a
             # reused source cannot resume at the previous Track's position.
-            player.seek(0.0)
-            player.play()
-        self._loaded_track_id = track.track_id
-        self._loaded_preview = preview
-        self._is_playing = True
+            player.seek(position)
+            if play:
+                player.play()
+        self._loaded_track_id = source.track_id
+        self._loaded_source = source
+        self._is_playing = True if resume else play
         self._refresh_playback()
 
     def _pause(self) -> None:
@@ -1661,58 +2212,76 @@ class WorkspacePage:
     def _reconcile_playback(self) -> None:
         """Stop when a Job removed or replaced the file that is currently playing.
 
-        Ask only about the loaded key: rebuilding every Output row here would
-        re-read every render manifest on each poll.
+        Ask only about the loaded source: rebuilding every Output row here would
+        re-read every render manifest on each poll. A non-row source has no
+        Preview key the service can resolve, so its availability check is not
+        the row check.
         """
-        if self._loaded_track_id is None:
+        source = self._loaded_source
+        if source is None or self._loaded_track_id is None:
             return
         track = next(
-            (
-                item
-                for item in self.service.snapshot().tracks
-                if item.track_id == self._loaded_track_id
-            ),
+            (item for item in self.service.snapshot().tracks if item.track_id == source.track_id),
             None,
         )
         if track is None:
-            self._mark_preview_unavailable(self._loaded_track_id)
+            self._mark_preview_unavailable(source.track_id)
             return
-        if self._loaded_preview is None:
+        if not source.is_row:
+            if self._loaded_track_id not in self._mixer_on:
+                return
+            if self.service.mix_preview_available(track.track_id, source.key):
+                return
+            target = self.service.mix_preview_target(track.track_id)
+            if target.status in ("rendering", "ready") and target.key != source.key:
+                # A newer mix replaced this file; the poll swaps it in place.
+                return
+            self.service.stop_mix_preview(track.track_id)
+            self._mixer_on.discard(track.track_id)
+            self._mixer_dry_sources.pop(track.track_id, None)
+            self._mark_preview_unavailable(track.track_id)
             return
-        if not self.service.preview_available(track.track_id, self._loaded_preview.key):
+        if not self.service.preview_available(track.track_id, source.key):
             self._mark_preview_unavailable(track.track_id)
 
     def _on_player_error(self) -> None:
         """The browser's ``<audio>`` error handler maps to playback.unavailable."""
-        track_id = self._loaded_track_id
-        if track_id is not None:
-            self._mark_preview_unavailable(track_id)
+        if self._loaded_track_id is None:
+            return
+        source = self._loaded_source
+        if source is not None and not source.is_row:
+            # Stop the Mixer before the dry fallback: leaving it on would make
+            # the next poll reload the URL that just failed.
+            self._stop_mixer_for(source.track_id)
+        if source is not None:
+            self._mark_preview_unavailable(source.track_id)
 
     def _mark_preview_unavailable(self, track_id: str) -> None:
         if self._player is not None:
             self._player.pause()
-        if self._loaded_preview is not None:
-            self._unavailable_previews.add((track_id, self._loaded_preview.key))
+        source = self._loaded_source
+        if source is not None:
+            self._unavailable_previews.add((track_id, source.key))
         self._is_playing = False
         self._position_s = 0.0
         self._loaded_track_id = None
-        self._loaded_preview = None
+        self._loaded_source = None
         fallback = self._fallback_version(track_id)
         if fallback is None:
             if self._player is not None:
                 self._player.set_source("")
         else:
-            key, preview = fallback
+            key, fallback_source = fallback
             self._active_key[track_id] = key
             if self._player is not None and self._playback_allowed():
-                self._player.set_source(preview.url)
+                self._player.set_source(fallback_source.url)
                 self._player.seek(0.0)
-            self._loaded_track_id = track_id
-            self._loaded_preview = preview
+            self._loaded_track_id = fallback_source.track_id
+            self._loaded_source = fallback_source
         toast(formatting.copy_for(errors.PLAYBACK_UNAVAILABLE).headline, type="negative")
         self._refresh_playback()
 
-    def _fallback_version(self, track_id: str) -> tuple[str, PreviewTarget] | None:
+    def _fallback_version(self, track_id: str) -> tuple[str, TransportSource] | None:
         """Original first, then the other sets, then the active one."""
         track = next(
             (item for item in self.service.snapshot().tracks if item.track_id == track_id),
@@ -1736,7 +2305,7 @@ class WorkspacePage:
                     continue
                 if self._preview_unavailable(track_id, row.preview):
                     continue
-                return version.key, row.preview
+                return version.key, TransportSource.for_row(track_id, row.preview)
         return None
 
     def _seek(self, event: events.ValueChangeEventArguments[float | None]) -> None:
@@ -1745,7 +2314,13 @@ class WorkspacePage:
         if event.value is None:
             return
         self._position_s = float(event.value)
-        if self._player is not None and self._loaded_track_id == self._selected_id:
+        source = self._loaded_source
+        if (
+            self._player is not None
+            and source is not None
+            and source.track_id == self._selected_id
+            and self._loaded_track_id == self._selected_id
+        ):
             self._player.seek(self._position_s)
 
     def _playback_allowed(self) -> bool:
@@ -2425,6 +3000,7 @@ class WorkspacePage:
 
         self._process_finished_jobs()
         self._reconcile_playback()
+        self._poll_mixer()
         self._sync_actions()
 
     def _process_finished_jobs(self) -> None:
@@ -2488,6 +3064,9 @@ class WorkspacePage:
             self._separation.clear_failure(track_id)
         else:
             self._separation.record_success(track_id)
+            # A new Separation is a new Stem set: its Mixer starts neutral and
+            # off, while a failed or cancelled run leaves the old state alone.
+            self._reset_mixer_for(track_id)
         self._refresh_all()
 
     def _finish_model_job(self, snapshot: JobView) -> None:
@@ -2560,8 +3139,11 @@ class WorkspacePage:
     def _on_import_success(self, snapshot: JobView) -> None:
         track_id = snapshot.result_keys.get("track_id")
         if track_id is not None:
+            if self._selected_id is not None and self._selected_id != track_id:
+                self._suspend_mixer_for(self._selected_id)
             self._selected_id = track_id
             self._active_key[track_id] = "original"
+            self._reset_mixer_for(track_id)
             self._unavailable_previews = {
                 pair for pair in self._unavailable_previews if pair[0] != track_id
             }
@@ -2666,10 +3248,11 @@ class WorkspacePage:
 
     def _remove_track(self, track: Track, dialog: ui.dialog) -> None:
         dialog.close()
+        self._reset_mixer_for(track.track_id)
         if self._loaded_track_id == track.track_id:
             self._pause()
             self._loaded_track_id = None
-            self._loaded_preview = None
+            self._loaded_source = None
         if self._track_owns_active_job(track.track_id):
             toast(i18n.t("page.removing"), type="info")
         try:
@@ -2801,6 +3384,11 @@ class WorkspacePage:
         return None
 
     def _select_track(self, track_id: str) -> None:
+        switching = self._selected_id != track_id
+        if switching and self._selected_id is not None:
+            # Leaving a Track deletes its temporary mix; its source intent and
+            # gains stay so selecting it again can restore them.
+            self._suspend_mixer_for(self._selected_id)
         if track_id != self._loaded_track_id and self._is_playing:
             self._pause()
         if track_id != self._loaded_track_id:
@@ -2811,6 +3399,8 @@ class WorkspacePage:
             if self._player is not None:
                 self._player.seek(0.0)
         self._selected_id = track_id
+        if switching:
+            self._resume_mixer_for(track_id)
         self._sync_title()
         self._tracks.refresh()
         self._detail.refresh()

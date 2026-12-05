@@ -758,9 +758,17 @@ class ArtifactStore:
         )
 
     def find_separation(
-        self, source_id: str, *, verify_hashes: bool = False
+        self,
+        source_id: str,
+        *,
+        verify_hashes: bool = False,
+        require_files: bool = True,
     ) -> SeparationArtifact | None:
-        """Return the committed Stems set; see :meth:`find_source` for integrity."""
+        """Return the committed Stems set; see :meth:`find_source` for integrity.
+
+        ``require_files=False`` trusts the manifest's roles even when a recorded
+        file is gone, so the Mixer can name the repair instead of hiding the set.
+        """
         if not _is_valid_identity(source_id):
             return None
         directory = self.sources_dir / source_id / "stems"
@@ -771,6 +779,7 @@ class ArtifactStore:
             identity_field="source_id",
             identity=source_id,
             required_roles=frozenset(),
+            require_files=require_files,
             verify_hashes=verify_hashes,
         )
         if result.status is not _ManifestStatus.VALID:
@@ -787,8 +796,18 @@ class ArtifactStore:
             gain_db=_gain_db(result.payload),
         )
 
-    def find_render(self, render_key: str, *, verify_hashes: bool = False) -> RenderArtifact | None:
-        """Return a committed Render set; see :meth:`find_source` for integrity."""
+    def find_render(
+        self,
+        render_key: str,
+        *,
+        verify_hashes: bool = False,
+        require_files: bool = True,
+    ) -> RenderArtifact | None:
+        """Return a committed Render set; see :meth:`find_source` for integrity.
+
+        ``require_files=False`` keeps the recorded roles available for repair
+        when one of the set's files is gone.
+        """
         if not _is_valid_identity(render_key):
             return None
         directory = self.renders_dir / render_key
@@ -799,6 +818,7 @@ class ArtifactStore:
             identity_field="render_key",
             identity=render_key,
             required_roles=frozenset(),
+            require_files=require_files,
             verify_hashes=verify_hashes,
         )
         if result.status is not _ManifestStatus.VALID:

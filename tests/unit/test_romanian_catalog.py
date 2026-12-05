@@ -241,6 +241,26 @@ def test_the_ab_fallback_names_the_100_speed_render() -> None:
     assert translator.t("page.ab_render_fallback") == "Randare 100%"
 
 
+def test_the_mixer_controls_name_the_stem_and_the_action_in_romanian(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    translator = _roman_translator()
+    monkeypatch.setattr(formatting, "i18n", translator)
+
+    assert translator.t("page.mixer_title") == "Mixer"
+    assert translator.t("page.mixer_toggle") == "Mixer"
+    assert translator.t("page.mixer_updating") == "Se actualizează"
+    assert translator.t("page.mixer_clipping") == "Saturație"
+    assert translator.t("page.mixer_reset") == "Resetează"
+    assert translator.t("page.mixer_mute", stem=formatting.role_label("vocals")) == "Mut Voci"
+    assert translator.t("page.mixer_solo", stem=formatting.role_label("drums")) == "Solo Tobe"
+    assert (
+        translator.t("page.mixer_gain", stem=formatting.role_label("bass"))
+        == "Câștig Mixer pentru Bas"
+    )
+    assert translator.t("page.mixer_gain_value", db="\u22126.0") == "\u22126.0 dB"
+
+
 def test_the_speed_note_matches_the_product_wording() -> None:
     translator = _roman_translator()
 

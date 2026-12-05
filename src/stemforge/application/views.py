@@ -7,12 +7,13 @@ behaviour beyond small derived properties.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+import math
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from types import MappingProxyType
-from typing import Protocol
+from typing import Final, Literal, Protocol
 
 from stemforge.artifacts import RemoveReport
 from stemforge.domain.display import LabelRef
@@ -155,6 +156,102 @@ class PreviewTarget:
     url: str
     gain_db: float = 0.0
     label: LabelRef = field(default_factory=LabelRef)
+
+
+MixPreviewStatus = Literal["idle", "rendering", "ready", "failed"]
+"""Where one Mixer preview render is in its latest-wins lifecycle."""
+
+MIN_MIXER_GAIN_DB: Final = -24.0
+MAX_MIXER_GAIN_DB: Final = 12.0
+MIXER_GAIN_STEP_DB: Final = 0.5
+
+
+@dataclass(frozen=True, slots=True)
+class MixerChannelState:
+    """One Stem's Mixer controls: gain in dB, mute, and solo.
+
+    The neutral channel is ``0 dB``, unmuted, and unsoloed, so a Track that has
+    never touched its Mixer plays the unshaped sum. A gain outside the shared
+    range, or a non-finite one, is a programmer error rather than a UI state.
+    """
+
+    gain_db: float = 0.0
+    muted: bool = False
+    soloed: bool = False
+
+    def __post_init__(self) -> None:
+        if not math.isfinite(self.gain_db):
+            raise ValueError("gain_db must be finite")
+        if not MIN_MIXER_GAIN_DB <= self.gain_db <= MAX_MIXER_GAIN_DB:
+            raise ValueError(
+                f"gain_db must be within {MIN_MIXER_GAIN_DB}..{MAX_MIXER_GAIN_DB}, "
+                f"not {self.gain_db}"
+            )
+
+
+def _empty_channels() -> Mapping[str, MixerChannelState]:
+    return MappingProxyType({})
+
+
+@dataclass(frozen=True, slots=True)
+class MixerState:
+    """One Track's session-only Mixer state, keyed by Stem role.
+
+    A role that has never been changed reads as the neutral channel rather than
+    disappearing; the page owns one state per Track and never persists it.
+    """
+
+    by_role: Mapping[str, MixerChannelState] = field(default_factory=_empty_channels)
+
+    @classmethod
+    def neutral(cls, roles: Iterable[str]) -> MixerState:
+        """The neutral state for one version's Stem set."""
+        return cls(MappingProxyType({role: MixerChannelState() for role in roles}))
+
+    def channel(self, role: str) -> MixerChannelState:
+        """One role's controls, neutral when the role was never touched."""
+        return self.by_role.get(role, MixerChannelState())
+
+    def with_channel(self, role: str, channel: MixerChannelState) -> MixerState:
+        """A copy with one role's controls replaced."""
+        channels = dict(self.by_role)
+        channels[role] = channel
+        return MixerState(MappingProxyType(channels))
+
+    def reset(self, roles: Iterable[str]) -> MixerState:
+        """The neutral state for a new version's Stem set."""
+        return MixerState.neutral(roles)
+
+    def audible_roles(self, roles: Iterable[str]) -> tuple[str, ...]:
+        """The Stem roles the Mixer sounds, in the order given.
+
+        Solo narrows the set to the soloed roles; a muted role never sounds and
+        never activates Solo filtering. With no audible Solo, every unmuted role
+        sounds.
+        """
+        ordered = tuple(roles)
+        soloed = tuple(
+            role for role in ordered if self.channel(role).soloed and not self.channel(role).muted
+        )
+        if soloed:
+            return soloed
+        return tuple(role for role in ordered if not self.channel(role).muted)
+
+
+@dataclass(frozen=True, slots=True)
+class MixPreviewTarget:
+    """The one temporary Mixer render the page polls.
+
+    ``key`` and ``url`` name the last successfully rendered temporary file, so a
+    failed replacement keeps the previous source audible. ``status`` describes
+    the latest request; ``url`` is empty until the first success.
+    """
+
+    key: str = ""
+    url: str = ""
+    status: MixPreviewStatus = "idle"
+    clip_peak_dbfs: float | None = None
+    error_code: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -26,6 +26,8 @@ definition, the definition wins and this table changes.
 | Job | **sarcină** | UI only. Logs and the diagnostics report keep **job**. |
 | Local file | **fișier local** | A Source origin, not a Track. |
 | Master | **master** | The Render set's master row; the pair badges carry Pitch and Speed. |
+| Mixer | **Mixer** | The per-Stem controls over Preview. Never **mixaj**, **volum**, or **fader**. |
+| Mixer gain | **câștig Mixer** | Preview-only and per Stem, in dB; never **volum** or **fader**. **Nivel** names the Artifact set's presentation gain, not a Mixer gain. |
 | Native file | **fișier importat** | The UI calls it the Imported file; never **fișier brut** or **fișier sursă**. |
 | Original | **original** | The unshifted master in Outputs and A/B. Not the Native file. |
 | Outputs | **Rezultate** | The Outputs card. |
@@ -74,6 +76,7 @@ definition, the definition wins and this table changes.
 | Clear YouTube cache | **Golește cache-ul YouTube** |
 | Close | **Închide** |
 | Copy diagnostics | **Copiază diagnosticul** |
+| Clipping | **Saturație** |
 | Details | **Detalii** |
 | Dismiss | **Închide** |
 | Drop audio files here | **Trage fișiere audio aici** |
@@ -82,11 +85,13 @@ definition, the definition wins and this table changes.
 | File name | **Nume fișier** |
 | Fine-tuned | **Fine-tuned** | The model label; kept as the product names it. |
 | Format | **Format** |
+| Gain | **Câștig** |
 | Import a track | **Importă o piesă** |
 | Import audio | **Importă audio** |
 | Language | **Limbă** |
 | Licence | **Licență** |
 | Licence files | **Fișiere de licență** |
+| Mute | **Mut** |
 | Open licences folder | **Deschide folderul de licențe** |
 | Open log | **Deschide jurnalul** |
 | Open log folder | **Deschide folderul jurnalelor** |
@@ -97,11 +102,13 @@ definition, the definition wins and this table changes.
 | Recent files cleared | **Fișierele recente au fost șterse.** |
 | Remove | **Elimină** |
 | Render | **Randează** |
+| Reset | **Resetează** |
 | Retry | **Reîncearcă** |
 | Separation model | **Model de separare** |
 | Settings | **Setări** |
 | Show all | **Arată tot** |
 | Show less | **Arată mai puțin** |
+| Solo | **Solo** |
 | Storage | **Stocare** |
 | Sum | **sumă** |
 | Six stems | **Șase stemuri** |
@@ -109,6 +116,7 @@ definition, the definition wins and this table changes.
 | Support | **Asistență** |
 | System | **Sistem** |
 | Third-party notices | **Licențe terțe** |
+| Updating | **Se actualizează** |
 | Version | **Versiune** |
 | View | **Vezi** |
 | Worker process | **proces separat** |
@@ -174,3 +182,6 @@ The copy policy may test for these forms in the Romanian catalogue:
 - **job** in the interface for a Job.
 - **fișier brut** or **fișier sursă** for a Native file.
 - **motor**, **algoritm**, or **separator** for a Separation model.
+- **volum** for a Mixer gain.
+- **fader** for the Mixer or a Mixer gain.
+- **mix** or **mixaj** for the Mixer or a temporary mix.
