@@ -3,11 +3,11 @@
 The row owns only draft text and focus state. The page supplies the Section
 value and receives commits, so a typed field never reaches the application or
 starts work on its own. No Section means empty fields, an em-dash length, ghost
-handles on the Waveform, and a disabled Clear.
+handles on the Waveform, and a disabled Clear and Export Section.
 
-The two future actions this row will carry, Loop and Export Section, are absent
-here. While a field is mid-edit the row reports ``data-section-ready="false"`` so
-those actions cannot launch against a boundary the user is still typing.
+Export Section is enabled only when a Section is committed, the version has a
+selected dry output, no Job is running, and neither field is mid-edit. Loop is
+added by its own ticket against the same ``data-section-ready`` signal.
 """
 
 from __future__ import annotations
@@ -43,6 +43,9 @@ class SectionRow:
         self._inputs: dict[SectionEdge, ui.element] = {}
         self._length: ui.label | None = None
         self._clear: ui.button | None = None
+        self._export: ui.button | None = None
+        self._can_export = False
+        self._on_export: Callable[[], None] | None = None
 
     @property
     def editing(self) -> SectionEdge | None:
@@ -92,6 +95,10 @@ class SectionRow:
         if self._row is not None:
             ready = self._editing is None and self._section is not None
             self._row.props(f'data-section-ready="{"true" if ready else "false"}"')
+        if self._export is not None:
+            self._export.set_enabled(
+                self._can_export and self._editing is None and self._section is not None
+            )
 
     def build(
         self,
@@ -102,14 +109,23 @@ class SectionRow:
         on_commit: CommitCallback,
         on_step: StepCallback,
         on_clear: ClearCallback,
+        on_export: Callable[[], None] | None = None,
+        can_export: bool = False,
     ) -> None:
-        """Render one row; a new Track or version drops an abandoned draft."""
+        """Render one row; a new Track or version drops an abandoned draft.
+
+        ``can_export`` says this version has a selected dry output and no Job is
+        running; the row still requires a committed Section and no mid-edit field
+        before it enables Export Section.
+        """
         identity = (track_id, version_key)
         if identity != self._identity:
             self._identity = identity
             self._editing = None
             self._draft = None
         self._section = section
+        self._can_export = can_export
+        self._on_export = on_export
         ready = section is not None and self._editing is None
         classes = "sf-section-row"
         if self._editing is not None:
@@ -158,6 +174,18 @@ class SectionRow:
             )
             self._clear = clear
             clear.set_enabled(section is not None)
+            export = (
+                ui.button(
+                    i18n.t("page.section_export"),
+                    on_click=lambda _=None: self._export_click(),
+                    color=None,
+                )
+                .props("flat dense no-caps")
+                .classes("sf-control sf-section-export")
+                .mark("section-export")
+            )
+            self._export = export
+            self._set_ready()
 
     def _field(
         self,
@@ -222,6 +250,15 @@ class SectionRow:
                     "emit({key: e.key, shift: e.shiftKey, text: e.target.value}); } }}"
                 ),
             )
+
+    def _export_click(self) -> None:
+        if (
+            self._on_export is not None
+            and self._can_export
+            and self._editing is None
+            and self._section is not None
+        ):
+            self._on_export()
 
     def _focus(self, edge: SectionEdge) -> None:
         if self._editing is edge:

@@ -280,6 +280,9 @@ def test_the_section_controls_use_the_approved_romanian_terms(
         "Mâner pentru sfârșitul secțiunii"
     )
     assert translator.t("page.section_unset") == "Nesetat"
+    assert translator.t("export.section.title") == "Export secțiune"
+    assert translator.t("export.section.scope_this") == "Acest rezultat"
+    assert translator.t("export.section.scope_all") == "Toate rezultatele din această versiune"
 
 
 def test_the_speed_note_matches_the_product_wording() -> None:
