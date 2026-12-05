@@ -7,12 +7,13 @@ behaviour beyond small derived properties.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from types import MappingProxyType
-from typing import Literal, Protocol
+from typing import Final, Literal, Protocol
 
 from stemforge.artifacts import RemoveReport
 from stemforge.domain.display import LabelRef
@@ -160,18 +161,32 @@ class PreviewTarget:
 MixPreviewStatus = Literal["idle", "rendering", "ready", "failed"]
 """Where one Mixer preview render is in its latest-wins lifecycle."""
 
+MIN_MIXER_GAIN_DB: Final = -24.0
+MAX_MIXER_GAIN_DB: Final = 12.0
+MIXER_GAIN_STEP_DB: Final = 0.5
+
 
 @dataclass(frozen=True, slots=True)
 class MixerChannelState:
     """One Stem's Mixer controls: gain in dB, mute, and solo.
 
     The neutral channel is ``0 dB``, unmuted, and unsoloed, so a Track that has
-    never touched its Mixer plays the unshaped sum.
+    never touched its Mixer plays the unshaped sum. A gain outside the shared
+    range, or a non-finite one, is a programmer error rather than a UI state.
     """
 
     gain_db: float = 0.0
     muted: bool = False
     soloed: bool = False
+
+    def __post_init__(self) -> None:
+        if not math.isfinite(self.gain_db):
+            raise ValueError("gain_db must be finite")
+        if not MIN_MIXER_GAIN_DB <= self.gain_db <= MAX_MIXER_GAIN_DB:
+            raise ValueError(
+                f"gain_db must be within {MIN_MIXER_GAIN_DB}..{MAX_MIXER_GAIN_DB}, "
+                f"not {self.gain_db}"
+            )
 
 
 def _empty_channels() -> Mapping[str, MixerChannelState]:

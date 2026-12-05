@@ -20,6 +20,7 @@ __all__ = [
     "OUTPUT_ROLES",
     "PRIMARY_OUTPUT_ROLES",
     "STEM_ROLES",
+    "mixer_roles",
     "non_vocal_roles",
     "presentation_roles",
 ]
@@ -57,6 +58,16 @@ def presentation_roles(stems: Iterable[str]) -> tuple[str, ...]:
     return tuple(
         role for role in _PRESENTATION_ORDER if role == INSTRUMENTAL_ROLE or role in present
     )
+
+
+def mixer_roles(stems: Iterable[str]) -> tuple[str, ...]:
+    """The Mixer card's Stem order: presentation minus the Instrumental.
+
+    The Instrumental is a derived sum, never a Mixer input, and the card lists
+    real Stems only. ``ALL_STEM_ROLES`` already excludes it, so filtering by
+    that set is the whole rule.
+    """
+    return tuple(role for role in presentation_roles(stems) if role in ALL_STEM_ROLES)
 
 
 def non_vocal_roles(stems: Iterable[str]) -> tuple[str, ...]:
