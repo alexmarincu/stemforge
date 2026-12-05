@@ -34,7 +34,7 @@ from stemforge.domain.models import (
 )
 from stemforge.domain.section import Section
 from stemforge.domain.workspace import Workspace
-from stemforge.engines.media import ExportFormat, MediaInfo, MediaTool
+from stemforge.engines.media import CanonicalMetadata, ExportFormat, MediaInfo, MediaTool
 from stemforge.errors import StemForgeError
 from stemforge.jobs.job import Job, JobContext
 from stemforge.jobs.models import JobSnapshot
@@ -801,6 +801,183 @@ class _TaglessMedia:
 
     def encode_export(self, src: Path, dst: Path, **kwargs: object) -> None:
         dst.write_bytes(b"encoded without tags")
+
+
+class _SectionMedia:
+    """A fake adapter that records the Section it was asked to encode."""
+
+    def __init__(self, *, duration_s: float = 2.0) -> None:
+        self.duration_s = duration_s
+        self.calls: list[dict[str, object]] = []
+        self.output_tags: dict[str, str] = {}
+        self.output_duration_s = 0.0
+
+    def probe(self, path: Path) -> MediaInfo:
+        if path.stem == "export":
+            return MediaInfo(
+                codec="pcm_s24le",
+                sample_rate=44_100,
+                channels=2,
+                duration_s=self.output_duration_s,
+                format="wav",
+                tags=dict(self.output_tags),
+                bit_depth=24,
+            )
+        return MediaInfo(
+            codec="pcm_f32le",
+            sample_rate=44_100,
+            channels=2,
+            duration_s=self.duration_s,
+            format="wav",
+            tags={},
+        )
+
+    def encode_export(self, src: Path, dst: Path, **kwargs: object) -> None:
+        self.calls.append({"src": src, "dst": dst, **kwargs})
+        metadata = kwargs.get("metadata")
+        if isinstance(metadata, CanonicalMetadata):
+            self.output_tags = dict(metadata.tags())
+        start = kwargs.get("start_sample")
+        end = kwargs.get("end_sample")
+        duration = self.duration_s
+        if isinstance(start, int) and isinstance(end, int):
+            duration = (end - start) / 44_100
+        self.output_duration_s = duration
+        dst.write_bytes(b"encoded section")
+
+
+def _export_context() -> JobContext:
+    def update(progress) -> None:
+        del progress
+
+    return JobContext(
+        job_id="job-section",
+        kind=JobKind.EXPORT,
+        cancel=CancelToken(),
+        log=LOG,
+        update=update,
+    )
+
+
+def _export_section(
+    store: ArtifactStore,
+    media: object,
+    destination: Path,
+    *,
+    section: Section | None,
+) -> object:
+    return run_export_job(
+        _export_context(),
+        artifacts=store,
+        media=media,  # type: ignore[arg-type]
+        source_id=SOURCE_ID,
+        target="master",
+        fmt=ExportFormat.WAV24,
+        destination_dir=destination,
+        section=section,
+    )
+
+
+def test_a_section_export_is_named_measured_and_logged_from_the_section(tmp_path: Path) -> None:
+    store = ArtifactStore(AppPaths.for_home(tmp_path / "home").ensure())
+    _commit_source(store)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    media = _SectionMedia()
+    section = Section(22_050, 66_150)
+
+    result = _export_section(store, media, destination, section=section)
+
+    assert result.path.name == f"{TITLE} [0m00.500s-0m01.500s].wav"
+    assert result.duration_s == pytest.approx(1.0)
+    assert result.gain_db == 0.0
+    assert result.manifest["section"] == {
+        "start_sample": 22_050,
+        "end_sample": 66_150,
+        "duration_s": pytest.approx(1.0),
+    }
+    call = media.calls[0]
+    assert call["start_sample"] == 22_050
+    assert call["end_sample"] == 66_150
+    assert call["gain_db"] == 0.0
+
+
+def test_a_section_export_checks_free_space_for_the_section_length(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from stemforge.pipeline import export_job
+    from stemforge.pipeline.export_names import required_export_space
+
+    store = ArtifactStore(AppPaths.for_home(tmp_path / "home").ensure())
+    _commit_source(store)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    requested: list[int] = []
+
+    def record_space(path: Path, needed: int, *, floor: int = 0) -> None:
+        del path, floor
+        requested.append(needed)
+
+    monkeypatch.setattr(export_job, "require_free_space", record_space)
+
+    _export_section(
+        store,
+        _SectionMedia(),
+        destination,
+        section=Section(22_050, 66_150),
+    )
+
+    assert requested == [required_export_space(1.0)]
+
+
+def test_a_section_outside_the_target_is_rejected_before_writing(tmp_path: Path) -> None:
+    store = ArtifactStore(AppPaths.for_home(tmp_path / "home").ensure())
+    _commit_source(store)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+
+    with pytest.raises(StemForgeError) as raised:
+        _export_section(
+            store,
+            _SectionMedia(),
+            destination,
+            section=Section(22_050, 90_000),
+        )
+
+    assert raised.value.code == errors.MEDIA_VALIDATION_FAILED
+    assert raised.value.detail == "section"
+    assert list(destination.iterdir()) == []
+    assert not (store.staging_dir / "job-section").exists()
+
+
+def test_a_section_end_one_sample_past_the_reported_duration_is_clamped(
+    tmp_path: Path,
+) -> None:
+    store = ArtifactStore(AppPaths.for_home(tmp_path / "home").ensure())
+    _commit_source(store)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    media = _SectionMedia()
+
+    result = _export_section(store, media, destination, section=Section(0, 88_201))
+
+    assert media.calls[0]["end_sample"] == 88_200
+    assert result.manifest["section"]["end_sample"] == 88_200
+    assert result.path.name == f"{TITLE} [0m00.000s-0m02.000s].wav"
+
+
+def test_a_full_export_identity_and_name_ignore_the_section_code(tmp_path: Path) -> None:
+    store = ArtifactStore(AppPaths.for_home(tmp_path / "home").ensure())
+    _commit_source(store)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    media = _SectionMedia()
+
+    result = _export_section(store, media, destination, section=None)
+
+    assert result.path.name == f"{TITLE}.wav"
+    assert result.manifest["section"] is None
+    assert "start_sample" not in media.calls[0]
 
 
 def test_a_tag_verification_failure_is_coded_and_leaves_no_file(tmp_path: Path) -> None:

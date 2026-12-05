@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import shutil
+import struct
 import subprocess
 from collections import namedtuple
 from collections.abc import Sequence
@@ -32,6 +33,7 @@ from stemforge.domain.models import (
     SourceMetadata,
     Track,
 )
+from stemforge.domain.section import Section
 from stemforge.domain.workspace import Workspace
 from stemforge.engines.media import ExportFormat, FfmpegTool
 from stemforge.errors import StemForgeError
@@ -45,6 +47,7 @@ from stemforge.pipeline.export_job import (
     export_targets,
     run_export_job,
 )
+from stemforge.pipeline.export_names import required_export_space
 from stemforge.platform import binaries
 from stemforge.platform.paths import AppPaths
 from stemforge.settings import SettingsStore
@@ -307,6 +310,7 @@ def _export(
     job_id: str = "job-export",
     events: list[tuple[float, str | None, str | None]] | None = None,
     destination_name: str | None = None,
+    section: Section | None = None,
 ):
     return run_export_job(
         _job_context(events, job_id=job_id),
@@ -317,6 +321,7 @@ def _export(
         fmt=fmt,
         destination_dir=destination,
         destination_name=destination_name,
+        section=section,
     )
 
 
@@ -366,6 +371,17 @@ def _assert_duration(actual: float, expected: float = DURATION_S) -> None:
 
 def _peaks(media: FfmpegTool, path: Path) -> float:
     return media.measure_waveform(path, cancel=CancelToken(), log=LOG).peak_dbfs
+
+
+def _read_samples(ffmpeg_path: Path, path: Path) -> tuple[float, ...]:
+    result = subprocess.run(
+        [str(ffmpeg_path), "-v", "error", "-i", str(path), "-f", "f32le", "-"],
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode == 0
+    count = len(result.stdout) // 4
+    return struct.unpack(f"<{count}f", result.stdout[: count * 4])
 
 
 def _assert_no_partial(directory: Path) -> None:
@@ -472,6 +488,159 @@ def test_the_recorded_shared_gain_is_applied_once_and_recorded(
     assert result.manifest["gain_db"] == pytest.approx(-7.0)
     assert result.manifest["normalization"] == "none"
     assert result.manifest["target"] == "master"
+
+
+SECTION = Section(22_050, 66_150)
+
+
+@pytest.mark.parametrize(
+    ("fmt", "suffix", "duration_tolerance"),
+    [
+        (ExportFormat.WAV24, ".wav", 1 / 44_100),
+        (ExportFormat.FLAC24, ".flac", 1 / 44_100),
+        (ExportFormat.MP3_320, ".mp3", 1_152 / 44_100),
+    ],
+)
+def test_a_section_export_writes_the_boundaries_gain_and_name(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+    fmt: ExportFormat,
+    suffix: str,
+    duration_tolerance: float,
+) -> None:
+    store = _store(tmp_path)
+    canonical = _make_tone(
+        ffmpeg_path,
+        tmp_path / "ramp.wav",
+        expression="0.25*t|0.25*t",
+    )
+    _commit_source(store, canonical, gain_db=-6.0)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+
+    result = _export(store, media, "master", fmt, destination, section=SECTION)
+
+    assert result.path.name == f"{TITLE} [0m00.500s-0m01.500s]{suffix}"
+    assert result.duration_s == pytest.approx(1.0, abs=duration_tolerance)
+    assert result.manifest["section"] == {
+        "start_sample": SECTION.start_sample,
+        "end_sample": SECTION.end_sample,
+        "duration_s": pytest.approx(1.0),
+    }
+    info = media.probe(result.path)
+    assert abs(info.duration_s - 1.0) <= duration_tolerance
+    assert info.sample_rate == 44_100
+    assert info.channels == 2
+    if fmt is ExportFormat.MP3_320:
+        payload = result.path.read_bytes()
+        assert b"Info" in payload
+        assert b"LAME" in payload
+    else:
+        source = _read_samples(ffmpeg_path, canonical)
+        output = _read_samples(ffmpeg_path, result.path)
+        factor = 10 ** (-6.0 / 20)
+        assert len(output) == (SECTION.end_sample - SECTION.start_sample) * 2
+        assert output[0] == pytest.approx(source[SECTION.start_sample * 2] * factor, abs=1e-3)
+        assert output[-2] == pytest.approx(
+            source[(SECTION.end_sample - 1) * 2] * factor,
+            abs=1e-3,
+        )
+    _assert_no_partial(destination)
+
+
+def test_a_full_export_keeps_its_identity_when_a_section_code_path_exists(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    store = _store(tmp_path)
+    canonical = _make_tone(ffmpeg_path, tmp_path / "tone.wav")
+    _commit_source(store, canonical)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+
+    result = _export(store, media, "master", ExportFormat.WAV24, destination)
+
+    assert result.path.name == f"{TITLE}.wav"
+    assert result.manifest["section"] is None
+
+
+def test_a_section_past_the_target_is_rejected_before_writing(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    store = _store(tmp_path)
+    canonical = _make_tone(ffmpeg_path, tmp_path / "tone.wav")
+    _commit_source(store, canonical)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+
+    with pytest.raises(StemForgeError) as raised:
+        _export(
+            store,
+            media,
+            "master",
+            ExportFormat.WAV24,
+            destination,
+            section=Section(0, 88_202),
+        )
+
+    assert raised.value.code == errors.MEDIA_VALIDATION_FAILED
+    assert raised.value.detail == "section"
+    assert list(destination.iterdir()) == []
+    assert not (store.staging_dir / "job-export").exists()
+
+
+def test_one_sample_past_the_recorded_duration_is_clamped(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    store = _store(tmp_path)
+    canonical = _make_tone(ffmpeg_path, tmp_path / "tone.wav")
+    _commit_source(store, canonical)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+
+    result = _export(
+        store,
+        media,
+        "master",
+        ExportFormat.WAV24,
+        destination,
+        section=Section(0, 88_201),
+    )
+
+    assert result.manifest["section"]["end_sample"] == 88_200
+    assert result.path.name == f"{TITLE} [0m00.000s-0m02.000s].wav"
+
+
+def test_a_section_export_checks_space_for_the_section_not_the_target(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = _store(tmp_path)
+    canonical = _make_tone(ffmpeg_path, tmp_path / "tone.wav")
+    _commit_source(store, canonical)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    section_space = required_export_space(1.0)
+    assert section_space < required_export_space(DURATION_S)
+    Usage = namedtuple("Usage", "total used free")
+    free = section_space + 1024
+    monkeypatch.setattr(
+        "stemforge.artifacts.shutil.disk_usage",
+        lambda _path: Usage(10**12, 10**12 - free, free),
+    )
+
+    result = _export(store, media, "master", ExportFormat.WAV24, destination, section=SECTION)
+
+    assert result.path.is_file()
+    _assert_no_partial(destination)
 
 
 def test_zero_gain_export_does_not_normalize_a_quiet_source(

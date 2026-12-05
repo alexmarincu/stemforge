@@ -61,7 +61,7 @@ from stemforge.domain.roles import (
     INSTRUMENTAL_ROLE,
     STEM_ROLES,
 )
-from stemforge.domain.section import Section
+from stemforge.domain.section import SECTION_SAMPLE_RATE, Section
 from stemforge.engines.media import (
     EXPORT_TAG_FIELDS,
     WAV_TAG_FIELDS,
@@ -285,15 +285,18 @@ def run_export_job(
     fmt: ExportFormat | str,
     destination_dir: Path,
     destination_name: str | None = None,
+    section: Section | None = None,
 ) -> ExportResult:
     """Encode one selection and atomically write it to ``destination_dir``.
 
     ``target`` accepts the value from :func:`export_targets` or its stable key.
     ``destination_name`` is the save dialog's chosen filename; when
-    omitted the target's suggested base name is used. The destination directory
-    must already exist and be writable; the Job never creates a directory on the
-    user's behalf. Free space is checked against the WAV-24 worst case before
-    any destination file is touched.
+    omitted the target's suggested base name is used. A Section cuts the
+    selected artifact before the set's gain is applied and names the file after
+    its boundaries. The destination directory must already exist and be
+    writable; the Job never creates a directory on the user's behalf. Free space
+    is checked against the encoded length — the Section length for a Section
+    export — before any destination file is touched.
     """
     export_format = ExportFormat(fmt)
     target_key = target.key if isinstance(target, ExportTarget) else str(target)
@@ -332,11 +335,17 @@ def run_export_job(
             detail="duration",
             context={"path": str(resolved.path)},
         )
+    section = _validated_section(section, duration_s=duration_s, path=resolved.path)
+    encode_duration_s = (
+        duration_s
+        if section is None
+        else (section.end_sample - section.start_sample) / SECTION_SAMPLE_RATE
+    )
 
     base_name = (
         destination_base_name(destination_name, export_format.suffix)
         if destination_name
-        else resolved.base_name
+        else resolved.base_name_for(section)
     )
 
     emit(
@@ -345,7 +354,7 @@ def run_export_job(
         CodedText("checking the destination", code=DETAIL_EXPORT_CHECKING_DESTINATION),
     )
     _require_destination(destination)
-    required_bytes = required_export_space(duration_s)
+    required_bytes = required_export_space(encode_duration_s)
     require_free_space(destination, required_bytes, floor=0)
     cancel.check()
 
@@ -366,6 +375,14 @@ def run_export_job(
             ),
         )
         try:
+            section_span = (
+                {}
+                if section is None
+                else {
+                    "start_sample": section.start_sample,
+                    "end_sample": section.end_sample,
+                }
+            )
             media.encode_export(
                 resolved.path,
                 encoded,
@@ -375,6 +392,7 @@ def run_export_job(
                 cover=_cover_for(source, export_format),
                 cancel=cancel,
                 log=log,
+                **section_span,
             )
         except StemForgeError as exc:
             # Both Export encoder failures are retryable even though the shared
@@ -426,6 +444,7 @@ def run_export_job(
             sha256=digest,
             metadata=_metadata_record(source.manifest),
             cover=_cover_for(source, export_format),
+            section=section,
         )
         log.info("export manifest %s", json.dumps(manifest, sort_keys=True, ensure_ascii=False))
         return ExportResult(
@@ -446,6 +465,54 @@ def run_export_job(
             artifacts.discard_staging(ctx.job_id)
         except Exception:  # pragma: no cover - cleanup must not mask the result
             log.warning("could not discard export staging for %s", ctx.job_id, exc_info=True)
+
+
+def _validated_section(
+    section: Section | None,
+    *,
+    duration_s: float,
+    path: Path,
+) -> Section | None:
+    """Fit a Section to the target's reported length before any file is touched.
+
+    A recorded duration may round one sample past the decoded end; clamping that
+    single sample keeps a Section ending at the true file end usable. A larger
+    overrun is a stale Section and must fail instead of silently writing less
+    audio than the user chose.
+    """
+    if section is None:
+        return None
+    total_samples = round(duration_s * SECTION_SAMPLE_RATE)
+    start = section.start_sample
+    end = section.end_sample
+    if start < 0 or end <= start:
+        raise _section_error(section, duration_s=duration_s, path=path)
+    if end > total_samples:
+        if end == total_samples + 1:
+            end = total_samples
+        else:
+            raise _section_error(section, duration_s=duration_s, path=path)
+    if end <= start or end > total_samples:
+        raise _section_error(section, duration_s=duration_s, path=path)
+    return (
+        section
+        if (start, end) == (section.start_sample, section.end_sample)
+        else Section(start, end)
+    )
+
+
+def _section_error(section: Section, *, duration_s: float, path: Path) -> StemForgeError:
+    return StemForgeError(
+        errors.MEDIA_VALIDATION_FAILED,
+        "the Section does not fit the selected export target",
+        detail="section",
+        context={
+            "start_sample": section.start_sample,
+            "end_sample": section.end_sample,
+            "duration_s": duration_s,
+            "path": str(path),
+        },
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -769,6 +836,7 @@ def _manifest(
     sha256: str,
     metadata: CanonicalMetadata,
     cover: Path | None,
+    section: Section | None,
 ) -> dict[str, object]:
     return {
         "kind": "export",
@@ -788,6 +856,15 @@ def _manifest(
         "duration_s": info.duration_s,
         "gain_db": target.gain_db,
         "normalization": "none",
+        "section": (
+            None
+            if section is None
+            else {
+                "start_sample": section.start_sample,
+                "end_sample": section.end_sample,
+                "duration_s": (section.end_sample - section.start_sample) / SECTION_SAMPLE_RATE,
+            }
+        ),
         "tags": dict(metadata.tags()),
         "cover": cover.name if cover is not None else None,
         "file": destination.name,
