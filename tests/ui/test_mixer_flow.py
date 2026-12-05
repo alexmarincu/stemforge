@@ -455,6 +455,62 @@ async def test_turning_the_mixer_on_plays_the_temporary_file_in_the_one_player(
         assert _only(user, "mixer-toggle").text == "Mixer"
 
 
+async def test_enabling_the_mixer_keeps_the_dry_rows_position_and_play_state(
+    harness: Harness,
+) -> None:
+    harness.add_separation()
+    async for user, workspace_page in _open_page(harness):
+        await _select_track(user)
+        original = harness.service.preview_targets(TRACK_ID)[0]
+
+        user.find(marker="output-play-original").click()
+        user.find(marker="player").trigger("timeupdate", 18.0)
+        await asyncio.sleep(0)
+
+        user.find(marker="mixer-toggle").click()
+        target = await _wait_mix(harness)
+        await _poll(user, workspace_page)
+
+        assert target.status == "ready"
+        assert target.url != original.url
+        assert _only(user, "player").props["src"] == target.url
+        assert workspace_page._position_s == 18.0
+        assert workspace_page._is_playing is True
+        await user.should_see(marker="now-playing", content="Mixer · Original")
+
+
+async def test_a_row_play_turns_the_mixer_off_and_stays_dry(harness: Harness) -> None:
+    harness.add_separation()
+    async for user, workspace_page in _open_page(harness):
+        await _select_track(user)
+        await _set_gain(user, "vocals", -6)
+
+        user.find(marker="mixer-toggle").click()
+        target = await _wait_mix(harness)
+        await _poll(user, workspace_page)
+        assert target.status == "ready"
+        temp = _temp_path(harness, target.url)
+        assert temp.is_file()
+        assert "is-active" in _classes(user, "mixer-toggle")
+
+        original = harness.service.preview_targets(TRACK_ID)[0]
+        user.find(marker="output-play-original").click()
+        await asyncio.sleep(0)
+
+        assert TRACK_ID not in workspace_page._mixer_on
+        assert _only(user, "player").props["src"] == original.url
+        assert workspace_page._is_playing is True
+        assert harness.service.mix_preview_target(TRACK_ID).status == "idle"
+        assert not temp.exists()
+        assert "is-active" not in _classes(user, "mixer-toggle")
+        assert float(_only(user, "mixer-gain-vocals").value) == -6
+        await user.should_see(marker="now-playing", content="Original")
+
+        await _poll(user, workspace_page)
+        assert TRACK_ID not in workspace_page._mixer_on
+        assert _only(user, "player").props["src"] == original.url
+
+
 async def test_turning_the_mixer_off_deletes_the_file_and_returns_to_the_dry_row(
     harness: Harness,
 ) -> None:
@@ -484,6 +540,36 @@ async def test_turning_the_mixer_off_deletes_the_file_and_returns_to_the_dry_row
         assert harness.service.mix_preview_target(TRACK_ID).status == "idle"
         assert "is-active" not in _classes(user, "mixer-toggle")
         await user.should_see(marker="now-playing", content="Original")
+
+
+async def test_a_paused_version_switch_keeps_the_new_mix_paused_at_the_reset_position(
+    harness: Harness,
+) -> None:
+    harness.add_separation()
+    stems = harness.add_stems_render()
+    async for user, workspace_page in _open_page(harness):
+        await _select_track(user)
+
+        user.find(marker="mixer-toggle").click()
+        first = await _wait_mix(harness)
+        await _poll(user, workspace_page)
+        assert first.status == "ready"
+
+        user.find(marker="player").trigger("timeupdate", 12.0)
+        user.find(marker="transport-play").click()
+        await asyncio.sleep(0)
+        assert workspace_page._is_playing is False
+
+        user.find(marker=f"output-tab-{stems}").click()
+        await asyncio.sleep(0)
+        second = await _wait_new_mix(harness, first.key)
+        await _poll(user, workspace_page)
+
+        assert second.status == "ready"
+        assert second.url != first.url
+        assert _only(user, "player").props["src"] == second.url
+        assert workspace_page._position_s == 0.0
+        assert workspace_page._is_playing is False
 
 
 async def test_a_switch_between_stem_bearing_versions_keeps_the_source_and_gains(
@@ -837,6 +923,10 @@ async def test_a_missing_master_disables_the_mixer_and_shows_the_separation_repa
         assert _count(user, "mixer-toggle") == 1
         assert _enabled(user, "mixer-toggle") is False
         assert _count(user, "mixer-unavailable") == 1
+        assert "sf-output-repair" in _classes(user, "mixer-unavailable")
+        assert "sf-mixer-unavailable" not in _classes(user, "mixer-unavailable")
+        assert "sf-mixer-repair" not in _classes(user, "mixer-repair")
+        assert "is-unavailable" in _classes(user, "mixer-card")
         assert _only(user, "mixer-repair-copy").text == i18n.t("page.outputs_repair_separate")
         assert _only(user, "mixer-repair").text == i18n.t("page.outputs_repair_separate_action")
         assert _only(user, "mixer-repair").props["aria-label"] == i18n.t(
@@ -921,6 +1011,35 @@ async def test_a_master_that_disappears_while_playing_stops_the_mix(
         assert _only(user, "player").props["src"] != target.url
         assert _count(user, "mixer-unavailable") == 1
         assert _enabled(user, "mixer-toggle") is False
+
+
+async def test_a_player_error_on_a_mixer_source_stops_the_mixer(harness: Harness) -> None:
+    harness.add_separation()
+    async for user, workspace_page in _open_page(harness):
+        await _select_track(user)
+        await _set_gain(user, "vocals", -6)
+
+        user.find(marker="mixer-toggle").click()
+        target = await _wait_mix(harness)
+        await _poll(user, workspace_page)
+        assert target.status == "ready"
+        temp = _temp_path(harness, target.url)
+        assert temp.is_file()
+
+        user.find(marker="player").trigger("error")
+        await asyncio.sleep(0)
+
+        assert TRACK_ID not in workspace_page._mixer_on
+        assert harness.service.mix_preview_target(TRACK_ID).status == "idle"
+        assert not temp.exists()
+        assert _only(user, "player").props["src"] != target.url
+        assert "is-active" not in _classes(user, "mixer-toggle")
+        assert float(_only(user, "mixer-gain-vocals").value) == -6
+        await user.should_see(marker="now-playing", content="Original")
+
+        await _poll(user, workspace_page)
+        assert TRACK_ID not in workspace_page._mixer_on
+        assert _only(user, "player").props["src"] != target.url
 
 
 async def test_each_row_exposes_the_shared_gain_range_and_a_live_readout(harness: Harness) -> None:
@@ -1230,6 +1349,42 @@ async def test_a_failed_first_render_shows_the_error_and_does_not_play_nothing(
         assert _only(user, "player").props["src"] == ready.url
         assert _enabled(user, "transport-play") is True
         await user.should_see(marker="now-playing", content="Mixer · Original")
+
+
+async def test_a_failed_render_after_a_version_switch_does_not_restore_the_old_mix(
+    harness: Harness,
+) -> None:
+    harness.add_separation()
+    stems = harness.add_stems_render()
+    async for user, workspace_page in _open_page(harness):
+        await _select_track(user)
+
+        user.find(marker="mixer-toggle").click()
+        first = await _wait_mix(harness)
+        await _poll(user, workspace_page)
+        assert first.status == "ready"
+        old_temp = _temp_path(harness, first.url)
+        assert old_temp.is_file()
+
+        harness.media.fail_mix = StemForgeError(
+            errors.MEDIA_ENCODE_FAILED,
+            "fake mix failure",
+            retryable=True,
+        )
+        user.find(marker=f"output-tab-{stems}").click()
+        await asyncio.sleep(0)
+        failed = await _wait_mix(harness)
+        await _poll(user, workspace_page)
+
+        assert failed.status == "failed"
+        assert failed.error_code == errors.MEDIA_ENCODE_FAILED
+        assert failed.key == ""
+        assert failed.url == ""
+        assert not old_temp.exists()
+        assert _only(user, "player").props["src"] != first.url
+        assert _count(user, "mixer-error") == 1
+        assert "is-active" in _classes(user, "mixer-toggle")
+        await user.should_see(marker="now-playing", content="Preview unavailable")
 
 
 async def test_gains_survive_a_switch_between_two_stem_bearing_versions(

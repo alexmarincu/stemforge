@@ -12,6 +12,9 @@ from stemforge.pipeline.export_job import ExportTarget as ExportTarget
 
 from .service import ServiceEngines, WorkspaceService
 from .views import (
+    MAX_MIXER_GAIN_DB,
+    MIN_MIXER_GAIN_DB,
+    MIXER_GAIN_STEP_DB,
     ExportBatchItem,
     ExportBatchItemState,
     ExportBatchResult,
@@ -38,6 +41,9 @@ from .views import (
 )
 
 __all__ = [
+    "MAX_MIXER_GAIN_DB",
+    "MIN_MIXER_GAIN_DB",
+    "MIXER_GAIN_STEP_DB",
     "ExportBatchItem",
     "ExportBatchItemState",
     "ExportBatchResult",

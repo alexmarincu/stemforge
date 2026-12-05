@@ -10,20 +10,21 @@ transport keeps its one ``<audio>``.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING
 
 from nicegui import events, ui
 
 from stemforge import i18n
+from stemforge.application import (
+    MAX_MIXER_GAIN_DB,
+    MIN_MIXER_GAIN_DB,
+    MIXER_GAIN_STEP_DB,
+)
 from stemforge.domain.models import Track
 from stemforge.ui import formatting
 
 if TYPE_CHECKING:
     from stemforge.application import MixerState
-
-MIN_GAIN_DB: Final = -24.0
-MAX_GAIN_DB: Final = 12.0
-GAIN_STEP_DB: Final = 0.5
 
 GainCallback = Callable[[str, float], None]
 ToggleCallback = Callable[[str, bool], None]
@@ -31,8 +32,8 @@ ToggleCallback = Callable[[str, bool], None]
 
 def _snap_gain(value: float) -> float:
     """Clamp to the shared range and snap to a half-decibel step."""
-    stepped = round(value / GAIN_STEP_DB) * GAIN_STEP_DB
-    return max(MIN_GAIN_DB, min(MAX_GAIN_DB, stepped))
+    stepped = round(value / MIXER_GAIN_STEP_DB) * MIXER_GAIN_STEP_DB
+    return max(MIN_MIXER_GAIN_DB, min(MAX_MIXER_GAIN_DB, stepped))
 
 
 class MixerCard:
@@ -106,10 +107,8 @@ class MixerCard:
         on_repair: Callable[[], None] | None,
     ) -> None:
         """The Repair block; a missing master names its Artifact, not an error."""
-        with ui.element("div").classes("sf-mixer-unavailable").mark("mixer-unavailable"):
-            ui.label(repair_label or i18n.t("page.mixer_unavailable")).classes("sf-fineprint").mark(
-                "mixer-repair-copy"
-            )
+        with ui.element("div").classes("sf-output-repair").mark("mixer-unavailable"):
+            ui.label(repair_label or i18n.t("page.mixer_unavailable")).mark("mixer-repair-copy")
             if repair_action is not None and on_repair is not None:
                 (
                     ui.button(
@@ -118,7 +117,6 @@ class MixerCard:
                         color=None,
                     )
                     .props(f'flat dense no-caps size=sm aria-label="{repair_action}"')
-                    .classes("sf-control sf-mixer-repair")
                     .mark("mixer-repair")
                 )
 
@@ -180,9 +178,9 @@ class MixerCard:
                 )
             (
                 ui.slider(
-                    min=MIN_GAIN_DB,
-                    max=MAX_GAIN_DB,
-                    step=GAIN_STEP_DB,
+                    min=MIN_MIXER_GAIN_DB,
+                    max=MAX_MIXER_GAIN_DB,
+                    step=MIXER_GAIN_STEP_DB,
                     value=gain_db,
                     on_change=lambda event, item=role: self._gain_changed(item, event, on_gain),
                 )

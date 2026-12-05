@@ -239,6 +239,28 @@ def test_presentation_roles_filter_their_input_set_and_keep_the_instrumental() -
 
 
 @pytest.mark.unit
+def test_mixer_roles_keep_presentation_order_without_the_instrumental() -> None:
+    from stemforge.domain.roles import mixer_roles
+
+    assert mixer_roles(("vocals", "drums", "bass", "other")) == (
+        "vocals",
+        "drums",
+        "bass",
+        "other",
+    )
+    assert mixer_roles(("vocals", "drums", "bass", "other", "guitar", "piano")) == (
+        "vocals",
+        "drums",
+        "bass",
+        "guitar",
+        "piano",
+        "other",
+    )
+    assert mixer_roles(("vocals", "instrumental", "drums")) == ("vocals", "drums")
+    assert mixer_roles(()) == ()
+
+
+@pytest.mark.unit
 def test_non_vocal_roles_follow_the_model_stem_set() -> None:
     from stemforge.domain.roles import non_vocal_roles
 

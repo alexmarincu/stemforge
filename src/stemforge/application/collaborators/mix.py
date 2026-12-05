@@ -36,7 +36,7 @@ from stemforge.artifacts import (
 )
 from stemforge.domain.cancellation import CancelToken
 from stemforge.domain.models import RenderScope, Track
-from stemforge.domain.roles import ALL_STEM_ROLES, INSTRUMENTAL_ROLE, presentation_roles
+from stemforge.domain.roles import mixer_roles
 from stemforge.engines.media import MediaTool, MixFormat, MixResult, StemMixInput
 from stemforge.errors import JobCancelled, StemForgeError
 
@@ -59,13 +59,19 @@ class _MixSource:
 
 @dataclass(slots=True)
 class _MixSession:
-    """One Track's current target plus the worker that owns it."""
+    """One Track's current target plus the worker that owns it.
+
+    ``version_key`` is the version the current file and target belong to, so a
+    request for a different version can discard the old mix instead of leaving
+    it playable under the new version's name.
+    """
 
     target: MixPreviewTarget = field(default_factory=MixPreviewTarget)
     path: Path | None = None
     token: CancelToken | None = None
     timer: threading.Timer | None = None
     generation: int = 0
+    version_key: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,12 +120,16 @@ class MixPreviewService:
         previous file is discarded and the target returns to idle. A version
         that resolves keeps the previous file audible until its replacement
         succeeds, so a failed render can still report the last good target.
+        A request for a different version first drops the previous version's
+        file and target: a failure must not leave the old mix playing under the
+        new version's name.
         """
         source = self._resolve(track, version_key)
         if source is None or self._media is None:
             self._discard(track.track_id)
             return
         request = self._request(track, source, state)
+        previous: Path | None = None
         with self._lock:
             session = self._sessions.setdefault(track.track_id, _MixSession())
             self._cancel_worker(session)
@@ -127,6 +137,13 @@ class MixPreviewService:
             session.token = CancelToken()
             token = session.token
             generation = session.generation
+            if session.version_key is not None and session.version_key != source.version_key:
+                # The version changed, so the last good file no longer belongs
+                # to what now-playing names; a failed render must not restore it.
+                previous = session.path
+                session.path = None
+                session.target = MixPreviewTarget()
+            session.version_key = source.version_key
             session.target = MixPreviewTarget(
                 key=session.target.key,
                 url=session.target.url,
@@ -141,6 +158,7 @@ class MixPreviewService:
             timer.daemon = True
             session.timer = timer
             timer.start()
+        _remove(previous)
 
     def stop_mix_preview(self, track_id: str) -> None:
         """Cancel the render, delete the temporary file, and return to idle."""
@@ -153,6 +171,7 @@ class MixPreviewService:
             session.generation += 1
             path = session.path
             session.path = None
+            session.version_key = None
             session.target = MixPreviewTarget()
         _remove(path)
 
@@ -182,7 +201,7 @@ class MixPreviewService:
             separation = self._artifacts.find_separation(track.source_id, require_files=False)
             if separation is None:
                 return ()
-            return _mix_roles(separation.stem_roles)
+            return mixer_roles(separation.stem_roles)
         artifact = self._artifacts.find_render(version_key, require_files=False)
         if (
             artifact is None
@@ -190,7 +209,7 @@ class MixPreviewService:
             or render_scope(artifact) is not RenderScope.STEMS
         ):
             return ()
-        return _mix_roles(artifact.stem_roles)
+        return mixer_roles(artifact.stem_roles)
 
     # -- resolution ---------------------------------------------------------
 
@@ -200,7 +219,7 @@ class MixPreviewService:
             separation = self._artifacts.find_separation(track.source_id)
             if separation is None:
                 return None
-            roles = _mix_roles(separation.stem_roles)
+            roles = mixer_roles(separation.stem_roles)
             masters = _masters(roles, separation.path_for)
             if masters is None:
                 return None
@@ -214,7 +233,7 @@ class MixPreviewService:
         view = self._render_view(track, version_key)
         if view is None or view.scope is not RenderScope.STEMS:
             return None
-        roles = _mix_roles(view.artifact.stem_roles)
+        roles = mixer_roles(view.artifact.stem_roles)
         masters = _masters(roles, view.artifact.path_for)
         if masters is None:
             return None
@@ -324,14 +343,16 @@ class MixPreviewService:
             previous = session.path
             session.path = result.path
             session.timer = None
+            # Unlink before publishing "ready" so a poll can never observe the
+            # new target while the superseded file is still on disk.
+            if previous is not None and previous != result.path:
+                _remove(previous)
             session.target = MixPreviewTarget(
                 key=key,
                 url=url,
                 status="ready",
                 clip_peak_dbfs=result.peak_dbfs,
             )
-        if previous is not None and previous != result.path:
-            _remove(previous)
 
     def _fail(
         self,
@@ -395,17 +416,9 @@ class MixPreviewService:
             session.generation += 1
             path = session.path
             session.path = None
+            session.version_key = None
             session.target = MixPreviewTarget()
         _remove(path)
-
-
-def _mix_roles(stem_roles: Iterable[str]) -> tuple[str, ...]:
-    """Presentation order without the Instrumental, which is a derived sum."""
-    return tuple(
-        role
-        for role in presentation_roles(stem_roles)
-        if role in ALL_STEM_ROLES and role != INSTRUMENTAL_ROLE
-    )
 
 
 def _masters(

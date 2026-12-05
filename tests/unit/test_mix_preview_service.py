@@ -218,6 +218,24 @@ def test_mute_wins_when_a_channel_carries_both_mute_and_solo() -> None:
     assert another_solo.audible_roles(FOUR_STEMS) == ("bass",)
 
 
+def test_a_mixer_channel_gain_stays_within_the_shared_range() -> None:
+    from stemforge.application.views import (
+        MAX_MIXER_GAIN_DB,
+        MIN_MIXER_GAIN_DB,
+        MIXER_GAIN_STEP_DB,
+    )
+
+    assert (MIN_MIXER_GAIN_DB, MAX_MIXER_GAIN_DB, MIXER_GAIN_STEP_DB) == (-24.0, 12.0, 0.5)
+    assert MixerChannelState(gain_db=MIN_MIXER_GAIN_DB).gain_db == -24.0
+    assert MixerChannelState(gain_db=MAX_MIXER_GAIN_DB).gain_db == 12.0
+
+
+@pytest.mark.parametrize("gain_db", [float("nan"), float("inf"), -24.5, 12.5])
+def test_a_mixer_channel_rejects_a_gain_outside_the_shared_range(gain_db: float) -> None:
+    with pytest.raises(ValueError, match="gain_db"):
+        MixerChannelState(gain_db=gain_db)
+
+
 def test_each_role_gain_reaches_the_mix_inputs(tmp_path: Path) -> None:
     store, workspace, track = _deps(tmp_path)
     _commit_separation(store, gain_db=-1.5)
@@ -515,3 +533,33 @@ def test_a_free_space_failure_keeps_the_previous_target(
     assert target.url == previous.url
     assert target.clip_peak_dbfs == previous.clip_peak_dbfs
     assert service.mix_preview_available(track.track_id, previous.key) is True
+
+
+def test_a_failed_render_for_a_new_version_drops_the_previous_versions_mix(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, workspace, track = _deps(tmp_path)
+    _commit_separation(store)
+    _commit_render(store, scope="stems", key="render-stems")
+    media = _MixMedia()
+    service = _service(store, workspace, media)
+
+    service.request_mix_preview(track, "original", MixerState.neutral(FOUR_STEMS))
+    previous = _wait(service)
+    assert previous.status == "ready"
+    previous_path = store.tmp_dir / Path(previous.url).name
+    assert previous_path.is_file()
+
+    def fail(*_args: object, **_kwargs: object) -> MixResult:
+        raise StemForgeError(errors.MEDIA_ENCODE_FAILED, "fake mix failure")
+
+    monkeypatch.setattr(media, "mix_stems", fail)
+    service.request_mix_preview(track, "render-stems", MixerState.neutral(FOUR_STEMS))
+    target = _wait(service)
+
+    assert target.status == "failed"
+    assert target.error_code == errors.MEDIA_ENCODE_FAILED
+    assert target.key == ""
+    assert target.url == ""
+    assert not previous_path.exists()
+    assert service.mix_preview_available(TRACK_ID, previous.key) is False
