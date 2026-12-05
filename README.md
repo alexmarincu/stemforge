@@ -35,9 +35,10 @@ link — and StemForge separates the Track into four or six Stems, depending on 
 Separation model: vocals, drums, bass, and other, plus guitar and piano with Six stems.
 Vocals and Instrumental are the two primary outputs. From there you can shift Pitch by
 up to twelve semitones and set Speed from 50% to 150%: Pitch keeps the duration, Speed
-keeps the pitch and formants, and one Render captures both. Preview every version,
-balance the Stems with the Mixer's gain, mute, and solo, A/B the 100% Speed sets against
-the Original, and export WAV, FLAC, or MP3.
+keeps the pitch and formants, and one Render captures both. Preview every version on the
+transport's Waveform strip and click or drag it to seek, balance the Stems with the
+Mixer's gain, mute, and solo, A/B the 100% Speed sets against the Original, and export
+WAV, FLAC, or MP3.
 
 Everything runs on your machine. There is no account and no telemetry, and your audio
 is never uploaded. StemForge uses the network only to download a separation model
@@ -55,10 +56,10 @@ Settings.
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/pitch.png" width="900" alt="The Pitch &amp; Speed card set to plus 3 semitones and 90% Speed, with the +3 · 90% version selected and the rendered Vocals and Instrumental listed at 0:22.">
+  <img src="docs/screenshots/pitch.png" width="900" alt="The Pitch &amp; Speed card set to plus 3 semitones and 90% Speed, the +3 · 90% version selected in Outputs with the rendered Vocals and Instrumental listed at 0:22, and the transport's Waveform strip above.">
 </p>
 <p align="center">
-  <sub>A +3 semitone / 90% Speed Render, with the +3 · 90% version active and the older 100% and +2 Render sets still available for A/B.</sub>
+  <sub>A +3 semitone / 90% Speed Render, with the +3 · 90% version active; the Waveform strip shows that version's structure. A/B needs a Render set at 100% Speed, so neither side is lit here.</sub>
 </p>
 
 <p align="center">

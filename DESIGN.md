@@ -34,11 +34,11 @@ disc with four ink bars; it appears in the rail and in About.
 and the Outputs card in one window; the Mixer card sits between the transport and the Pitch & Speed
 card, which sits at 100%. The Waveform strip fills the width under the play control.*
 
-![The Pitch & Speed card set to plus three semitones and 90% Speed, with the +3 · 90% version selected and the rendered Vocals and Instrumental listed.](docs/screenshots/pitch.png)
+![The Pitch & Speed card set to plus three semitones and 90% Speed, the +3 · 90% version selected with the rendered Vocals and Instrumental listed, and the transport's Waveform strip above.](docs/screenshots/pitch.png)
 
-*A +3 semitone / 90% Speed Render, with the +3 · 90% version tab active and the older 100% and +2
-Render sets still available for A/B. The amber accent appears on the active tab, the primary action,
-and the progress fill, nowhere else.*
+*A +3 semitone / 90% Speed Render, with the +3 · 90% version tab active; the Waveform strip and
+Outputs follow that version. A/B is unlit because no Render set is at 100% Speed. The amber accent
+appears on the active tab, the primary action, and the progress fill, nowhere else.*
 
 ## 2. Colour Palette and Roles
 
