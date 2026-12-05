@@ -1696,13 +1696,17 @@ class WorkspacePage:
     def _section_duration_samples(self, duration_s: float) -> int:
         return max(1, round(duration_s * SECTION_SAMPLE_RATE))
 
-    def _visible_section(
+    def _fitted_section(
         self,
         track: Track,
         version_key: str,
         duration_s: float,
     ) -> SectionView | None:
-        """The stored Section, clamped to this version, or ``None`` when it cannot fit."""
+        """Fit the stored Section to this version, clearing one that cannot keep the minimum.
+
+        The read is the only place the stored pair is normalised, so the row and
+        handles always see boundaries the version can actually play and export.
+        """
         view = self.service.section(track.track_id, version_key)
         if view is None:
             return None
@@ -1718,13 +1722,13 @@ class WorkspacePage:
             return self.service.set_section(track.track_id, version_key, clamped)
         return view
 
-    def _section_domain(
+    def _fitted_section_value(
         self,
         track: Track,
         version_key: str,
         duration_s: float,
     ) -> Section | None:
-        view = self._visible_section(track, version_key, duration_s)
+        view = self._fitted_section(track, version_key, duration_s)
         if view is None:
             return None
         return Section(view.start_sample, view.end_sample)
@@ -1775,10 +1779,12 @@ class WorkspacePage:
             )
             handle.style(f"left: {sample / duration_samples * 100:.6f}%")
             handle.props(
-                f"aria-valuemin={round(minimum / SECTION_SAMPLE_RATE * 1000)} "
-                f"aria-valuemax={round(maximum / SECTION_SAMPLE_RATE * 1000)} "
-                f"aria-valuenow={round(sample / SECTION_SAMPLE_RATE * 1000)} "
-                f'aria-valuetext="{text}"'
+                self._section_slider_aria(
+                    minimum=minimum,
+                    maximum=maximum,
+                    sample=sample,
+                    text=text,
+                )
             )
             if ghost:
                 handle.classes(add="is-ghost")
@@ -1807,6 +1813,16 @@ class WorkspacePage:
             False,
         )
 
+    @staticmethod
+    def _section_slider_aria(*, minimum: int, maximum: int, sample: int, text: str) -> str:
+        """The four slider attributes both Section handles and their refresh share."""
+        return (
+            f"aria-valuemin={round(minimum / SECTION_SAMPLE_RATE * 1000)} "
+            f"aria-valuemax={round(maximum / SECTION_SAMPLE_RATE * 1000)} "
+            f"aria-valuenow={round(sample / SECTION_SAMPLE_RATE * 1000)} "
+            f'aria-valuetext="{text}"'
+        )
+
     def _commit_section_text(
         self,
         track: Track,
@@ -1817,12 +1833,12 @@ class WorkspacePage:
     ) -> None:
         """Commit one typed boundary; unreadable text restores the last valid Section."""
         duration_samples = self._section_duration_samples(duration_s)
-        current = self._section_domain(track, version_key, duration_s)
+        current = self._fitted_section_value(track, version_key, duration_s)
         placed = section_from_text(current, edge, text, duration_samples)
         if placed is None:
             # Empty or unreadable text is not a request to delete; Clear owns that.
             self._show_section(
-                self._visible_section(track, version_key, duration_s),
+                self._fitted_section(track, version_key, duration_s),
                 duration_s,
             )
             return
@@ -1840,13 +1856,13 @@ class WorkspacePage:
     ) -> None:
         """Move one boundary from its typed draft or committed value."""
         duration_samples = self._section_duration_samples(duration_s)
-        current = self._section_domain(track, version_key, duration_s)
+        current = self._fitted_section_value(track, version_key, duration_s)
         base = current
         if text.strip():
             typed = section_from_text(current, edge, text, duration_samples)
             if typed is None:
                 self._show_section(
-                    self._visible_section(track, version_key, duration_s),
+                    self._fitted_section(track, version_key, duration_s),
                     duration_s,
                 )
                 return
@@ -1875,7 +1891,7 @@ class WorkspacePage:
         if sample is None:
             return
         duration_samples = self._section_duration_samples(duration_s)
-        current = self._section_domain(track, version_key, duration_s)
+        current = self._fitted_section_value(track, version_key, duration_s)
         placed = place_section_point(
             current,
             edge,
@@ -1977,7 +1993,7 @@ class WorkspacePage:
     ) -> None:
         if self._busy() or export_key is None or self._section_row.editing is not None:
             return
-        section = self._section_domain(track, version_key, duration_s)
+        section = self._fitted_section_value(track, version_key, duration_s)
         if section is None:
             return
         self._export_sheet.open_section(
@@ -2013,7 +2029,7 @@ class WorkspacePage:
         waveform_key = self._waveform_key(track, current, mixer_on)
         waveform = self.service.waveform(track, waveform_key) if waveform_key else None
         duration_samples = self._section_duration_samples(duration)
-        section = self._visible_section(track, view.active.key, duration)
+        section = self._fitted_section(track, view.active.key, duration)
         section_export_key = self._section_export_key(
             track,
             view.active.key,
@@ -2312,14 +2328,17 @@ class WorkspacePage:
             if edge is SectionEdge.IN
             else "page.section_out_handle_aria_label"
         )
+        aria = self._section_slider_aria(
+            minimum=minimum,
+            maximum=maximum,
+            sample=sample,
+            text=text,
+        )
         handle = (
             ui.element("button")
             .props(
                 f'type=button role=slider aria-orientation=horizontal aria-label="{label}" '
-                f"aria-valuemin={round(minimum / SECTION_SAMPLE_RATE * 1000)} "
-                f"aria-valuemax={round(maximum / SECTION_SAMPLE_RATE * 1000)} "
-                f"aria-valuenow={round(sample / SECTION_SAMPLE_RATE * 1000)} "
-                f'aria-valuetext="{text}" data-edge={edge.value}'
+                f"{aria} data-edge={edge.value}"
             )
             .classes(classes + f" is-{edge.value}")
             .style(f"left: {ratio * 100:.6f}%")
