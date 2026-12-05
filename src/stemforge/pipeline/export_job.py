@@ -93,6 +93,7 @@ __all__ = [
     "export_targets",
     "resolve_export_target",
     "run_export_job",
+    "validated_section",
 ]
 
 ORIGINAL_ROLE: Final = "original"
@@ -335,7 +336,7 @@ def run_export_job(
             detail="duration",
             context={"path": str(resolved.path)},
         )
-    section = _validated_section(section, duration_s=duration_s, path=resolved.path)
+    section = validated_section(section, duration_s=duration_s, path=resolved.path)
     encode_duration_s = (
         duration_s
         if section is None
@@ -467,7 +468,7 @@ def run_export_job(
             log.warning("could not discard export staging for %s", ctx.job_id, exc_info=True)
 
 
-def _validated_section(
+def validated_section(
     section: Section | None,
     *,
     duration_s: float,
@@ -505,6 +506,7 @@ def _section_error(section: Section, *, duration_s: float, path: Path) -> StemFo
     return StemForgeError(
         errors.MEDIA_VALIDATION_FAILED,
         "the Section does not fit the selected export target",
+        retryable=True,
         detail="section",
         context={
             "start_sample": section.start_sample,

@@ -388,12 +388,12 @@ class ExportSheet:
                 if section is not None
                 else i18n.t("page.outputs_export_all")
             ).classes("sf-export-title")
+            if section is not None:
+                self._scope_choice(track, busy=busy)
             if not targets:
                 ui.label(i18n.t("export.no_targets")).classes("sf-lede")
                 self._footer(busy=busy, can_submit=False)
                 return
-            if section is not None:
-                self._scope_choice(track, busy=busy)
             ui.label(i18n.t("export.format")).classes("sf-versions-label")
             if section is None:
                 self._format_rows(
@@ -422,7 +422,7 @@ class ExportSheet:
         """Offer This output or All outputs in this version when the version can batch."""
         if not self._section_mode:
             return
-        if not self._batch_targets(track):
+        if not self._batch_targets(track) and not self._batch_mode:
             return
         with (
             ui.element("div")
