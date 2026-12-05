@@ -333,11 +333,18 @@ normalised amplitudes as data and the page paints each bitmap once when the tran
 again when the strip settles to a new size, never on a frame loop. The placeholder is a dashed `line2`
 baseline.
 A transparent range input fills the strip so click, drag, arrow keys,
-Home/End, and focus stay native. `sf-transport-right` holds the A/B group, the Mixer toggle, and the
-compact Export button. `sf-ab` is a `well` field with a `line` border, 8 px radius, and 2 px padding;
-its label is 9.5 px uppercase dim. `sf-ab .q-btn.is-active` adds `accent-soft`, `accent`, and an
-inset `accent-line` ring. `sf-mixer-toggle` is a compact `sf-control` beside A/B; when the Mixer
-source is on it carries `is-active` with the same `accent-soft` fill and inset `accent-line` ring.
+Home/End, and focus stay native. The strip also carries the Section: a
+`sf-waveform-section` shade between two `sf-waveform-handle` boundary controls
+that sit above the native range so pointer, focus, and keyboard reach them. A
+Section row (`sf-section-row`) sits below the strip inside `sf-transport-main`:
+the `sf-section-title`, the In and Out `sf-section-input` fields, the
+`sf-section-length` readout, and a compact Clear. `sf-transport-right` holds the
+A/B group, the Mixer toggle, and the compact Export button. `sf-ab` is a `well`
+field with a `line` border, 8 px radius, and 2 px padding; its label is 9.5 px
+uppercase dim. `sf-ab .q-btn.is-active` adds `accent-soft`, `accent`, and an
+inset `accent-line` ring. `sf-mixer-toggle` is a compact `sf-control` beside A/B;
+when the Mixer source is on it carries `is-active` with the same `accent-soft`
+fill and inset `accent-line` ring.
 
 **States.** Play toggles between play and pause. The strip is disabled when there is no preview or
 the host is degraded. A missing envelope sets `is-placeholder`, draws a dashed `line2` baseline, and
@@ -352,18 +359,37 @@ The Mixer toggle is active only while the Mixer source is on, and absent when th
 carries no Stems. One hidden `<audio>` element, `.sf-player`, serves the whole page with
 `preload=none`; changing versions resets its source and position.
 
+The Section row appears on the Original and on every Render set. With no Section the fields are
+empty, the length is an em dash, Clear is disabled, and the handles are dim ghosts at 0 and the
+duration (`is-ghost`); the strip carries `is-unset` and draws no shade. Dragging a handle or
+committing a field creates the Section and defaults the opposite edge to 0 for an out-first
+Section and to the duration for an in-first Section. The strip shades between the handles with
+`accent-soft` and `accent-line`; a set handle is `accent`. Handles are `role=slider` with
+`aria-valuemin`, `aria-valuemax`, `aria-valuenow`, and an `aria-valuetext` in `m:ss.mmm`; fields
+carry the Section In/Out labels. A drag snaps to 10 ms, a typed value accepts 1 ms, arrows move
+10 ms, Shift-arrow moves 100 ms, and the minimum length is 100 ms. While a field is mid-edit the
+row carries `is-editing` and `data-section-ready=false`, so a future Loop or Section export cannot
+launch against an uncommitted boundary; Clear stays enabled. Switching an Output version, Track,
+or A/B clears the Section, while switching the playing output within the version keeps it.
+
 **Classes.** `sf-transport`, `sf-play-lg`, `sf-transport-main`, `sf-transport-line`, `sf-now-title`,
 `sf-transport-time`, `sf-waveform`, `sf-waveform-canvas`, `sf-waveform-played`,
-`sf-waveform-playhead`, `sf-waveform-hit`, `sf-waveform-svg`, `is-mix`, `is-placeholder`,
+`sf-waveform-playhead`, `sf-waveform-hit`, `sf-waveform-svg`, `sf-waveform-section`,
+`sf-waveform-handle`, `is-ghost`, `is-dragging`, `is-mix`, `is-placeholder`, `is-unset`,
+`sf-section-row`, `sf-section-title`, `sf-section-field`, `sf-section-label`, `sf-section-input`,
+`sf-section-length`, `sf-section-value`, `sf-section-clear`, `is-editing`,
 `sf-transport-right`, `sf-ab`, `sf-ab-label`, `is-active`, `sf-player`.
 
 **Do.** Keep one player and one transport for the page. Route every play action through the same
 preview state, including the Mixer source. Keep the seek control native underneath the drawing so
-keyboard and screen-reader behaviour survive.
+keyboard and screen-reader behaviour survive. Keep the two Section handles above that range so both
+the seek and the boundaries stay reachable.
 
 **Don't.** Do not add native audio controls, a second `<audio>`, a second seek slider, or per-row
-Waveforms. Do not draw a spectrum, spectrogram, or visualizer, add zoom or editing, or carry a
-playback position across a version change. Do not keep the Mixer on across A/B.
+Waveforms. Do not make the Section handles a second seek control, and do not move the shaded
+Section as a block. Do not call the Section a trim, selection, region, clip, range, or marker. Do
+not draw a spectrum, spectrogram, or visualizer, add zoom or editing, or carry a playback position
+across a version change. Do not keep the Mixer on across A/B.
 
 ### Mixer
 
@@ -629,7 +655,8 @@ Long values truncate rather than push a control out of reach: Track titles, meta
 now-playing title, and Job text each ellipsis. The Job bar caps its primary text at 42% and its
 detail at 34%, so Cancel and the percentage stay visible. At the 1024 px floor, the rail leaves
 roughly 764 px for the main pane; the two-up pair has already collapsed, and action rows wrap
-through `sf-actions`.
+through `sf-actions`. The Section row wraps through its own `flex-wrap`, so In, Out, length, and
+Clear stay reachable instead of clipping at the floor.
 
 ## 9. Agent Prompt Guide
 

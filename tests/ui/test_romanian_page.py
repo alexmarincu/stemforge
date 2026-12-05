@@ -279,6 +279,15 @@ async def test_the_romanian_page_covers_the_main_screen_about_and_export(
         await user.should_see(marker=f"track-row-{track.track_id}")
         user.find(marker=f"track-row-{track.track_id}").click()
         await user.should_see("Transpunere și viteză")
+        await user.should_see(marker="section-row")
+        await user.should_see("Secțiune")
+        assert _only(user, "section-label-in").text == "Început"
+        assert _only(user, "section-label-out").text == "Sfârșit"
+        assert _only(user, "section-length-label").text == "Durată"
+        assert _only(user, "section-clear").text == "Șterge"
+        assert _only(user, "waveform-handle-in").props["aria-label"] == (
+            "Mâner pentru începutul secțiunii"
+        )
         assert _only(user, "pitch-speed-label").text == "Viteză"
         assert _only(user, "pitch-speed-value").text == "100%"
         await user.should_see("Setează transpunerea sau viteza pentru a randa un set nou.")

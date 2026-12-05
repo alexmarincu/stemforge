@@ -261,6 +261,27 @@ def test_the_mixer_controls_name_the_stem_and_the_action_in_romanian(
     assert translator.t("page.mixer_gain_value", db="\u22126.0") == "\u22126.0 dB"
 
 
+def test_the_section_controls_use_the_approved_romanian_terms(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    translator = _roman_translator()
+    monkeypatch.setattr(formatting, "i18n", translator)
+
+    assert translator.t("page.section_title") == "Secțiune"
+    assert translator.t("page.section_in") == "Început"
+    assert translator.t("page.section_out") == "Sfârșit"
+    assert translator.t("page.section_length") == "Durată"
+    assert translator.t("page.section_clear") == "Șterge"
+    assert translator.t("page.section_clear_aria_label") == "Șterge secțiunea"
+    assert translator.t("page.section_loop") == "Buclă"
+    assert translator.t("page.section_export") == "Export secțiune"
+    assert translator.t("page.section_in_handle_aria_label") == ("Mâner pentru începutul secțiunii")
+    assert translator.t("page.section_out_handle_aria_label") == (
+        "Mâner pentru sfârșitul secțiunii"
+    )
+    assert translator.t("page.section_unset") == "Nesetată"
+
+
 def test_the_speed_note_matches_the_product_wording() -> None:
     translator = _roman_translator()
 
