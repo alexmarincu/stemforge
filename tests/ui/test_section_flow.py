@@ -11,6 +11,8 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import shutil
+import subprocess
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -30,6 +32,7 @@ from stemforge.platform import preflight
 from stemforge.platform.paths import AppPaths
 from stemforge.settings import SettingsStore
 from stemforge.ui import page
+from stemforge.ui.components import section as section_component
 
 pytestmark = pytest.mark.ui
 
@@ -287,6 +290,25 @@ def _snapshot(job_id: str) -> SimpleNamespace:
         error_context={},
         log_path=None,
     )
+
+
+def test_the_section_field_keydown_handler_parses_as_javascript() -> None:
+    """NiceGUI evals the handler in the browser; a stray brace blanks the detail."""
+    deno = shutil.which("deno")
+    if deno is None:
+        pytest.skip("the JavaScript syntax check needs Deno")
+    result = subprocess.run(
+        [
+            deno,
+            "eval",
+            f"const handler = ({section_component.FIELD_KEYDOWN_JS});"
+            'if (typeof handler !== "function") throw new Error("not a function");',
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
 
 
 async def test_the_original_shows_an_empty_section_row_with_ghost_handles(

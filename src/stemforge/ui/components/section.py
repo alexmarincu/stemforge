@@ -30,6 +30,13 @@ StepCallback = Callable[[SectionEdge, str, bool, str], None]
 ClearCallback = Callable[[], None]
 
 _KEYS = "['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End']"
+# NiceGUI evals this string in the browser; it is data, not Python, so the
+# double braces keep the arrow function's own braces instead of formatting them.
+FIELD_KEYDOWN_JS = (
+    f"(e) => {{ if ({_KEYS}.includes(e.key)) "
+    "{ e.preventDefault(); "
+    "emit({key: e.key, shift: e.shiftKey, text: e.target.value}); } }"
+)
 
 
 class SectionRow:
@@ -245,11 +252,7 @@ class SectionRow:
             field.on(
                 "keydown",
                 lambda event, item=edge: self._step(item, event.args, on_step),
-                js_handler=(
-                    f"(e) => {{ if ({_KEYS}.includes(e.key)) "
-                    "{ e.preventDefault(); "
-                    "emit({key: e.key, shift: e.shiftKey, text: e.target.value}); } }}"
-                ),
+                js_handler=FIELD_KEYDOWN_JS,
             )
 
     def _export_click(self) -> None:
