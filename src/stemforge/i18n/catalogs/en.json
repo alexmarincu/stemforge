@@ -404,6 +404,8 @@
   "page.section_out": "Out",
   "page.section_out_aria_label": "Section out",
   "page.section_out_handle_aria_label": "Section out handle",
+  "page.section_play": "Play Section",
+  "page.section_play_tooltip": "Plays from In to Out once.",
   "page.section_time_hint": "m:ss.mmm or seconds",
   "page.section_title": "Section",
   "page.section_unset": "Not set",

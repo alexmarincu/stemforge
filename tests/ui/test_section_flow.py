@@ -311,6 +311,25 @@ def test_the_section_field_keydown_handler_parses_as_javascript() -> None:
     assert result.returncode == 0, result.stderr
 
 
+def test_the_section_play_handler_parses_as_javascript() -> None:
+    """The play guard runs on the media clock; a syntax error would kill playback."""
+    deno = shutil.which("deno")
+    if deno is None:
+        pytest.skip("the JavaScript syntax check needs Deno")
+    result = subprocess.run(
+        [
+            deno,
+            "eval",
+            f"const handler = ({page.SECTION_PLAY_JS});"
+            'if (typeof handler !== "function") throw new Error("not a function");',
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+
+
 async def test_the_original_shows_an_empty_section_row_with_ghost_handles(
     harness: Harness,
 ) -> None:
@@ -319,6 +338,7 @@ async def test_the_original_shows_an_empty_section_row_with_ghost_handles(
 
         assert _section_values(user) == ("", "", "—")
         assert _only(user, "section-row").props["data-section-ready"] == "false"
+        assert _enabled(user, "section-play") is False
         assert _enabled(user, "section-clear") is False
         assert "is-unset" in _classes(user, "waveform")
         assert _only(user, "waveform-section").props.get("aria-hidden") == "true"
@@ -333,6 +353,34 @@ async def test_the_original_shows_an_empty_section_row_with_ghost_handles(
         assert "is-ghost" in out_handle.classes
         assert _only(user, "section-in").props["aria-label"] == "Section in"
         assert _only(user, "section-out").props["aria-label"] == "Section out"
+
+
+async def test_play_section_starts_at_in_and_arms_the_out_stop(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        await _select_track(user)
+        await _commit(user, "section-in", "0:10.000")
+        await _commit(user, "section-out", "0:20.000")
+
+        assert _enabled(user, "section-play") is True
+        user.find(marker="section-play").click()
+        await asyncio.sleep(0)
+
+        assert workspace_page._is_playing is True
+        assert workspace_page._loaded_track_id == TRACK_ID
+        assert workspace_page._position_s == pytest.approx(10.0)
+        assert workspace_page._section_play_out_s == pytest.approx(20.0)
+        assert _only(user, "section-play-marker").props["data-out"] == "20.000000"
+
+        with user:
+            workspace_page._on_section_play_stopped()
+        await asyncio.sleep(0)
+
+        assert workspace_page._is_playing is False
+        assert workspace_page._position_s == pytest.approx(20.0)
+        assert workspace_page._section_play_out_s is None
+        assert "data-out" not in _only(user, "section-play-marker").props
 
 
 async def test_typing_an_in_point_creates_the_section_with_the_out_at_the_duration(

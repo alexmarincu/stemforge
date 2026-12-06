@@ -412,6 +412,8 @@
   "page.section_out": "Sfârșit",
   "page.section_out_aria_label": "Sfârșitul secțiunii",
   "page.section_out_handle_aria_label": "Mâner pentru sfârșitul secțiunii",
+  "page.section_play": "Redă secțiunea",
+  "page.section_play_tooltip": "Redă de la început până la sfârșit, o singură dată.",
   "page.section_time_hint": "m:ss.mmm sau secunde",
   "page.section_title": "Secțiune",
   "page.section_unset": "Nesetat",

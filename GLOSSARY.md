@@ -154,7 +154,7 @@ _Avoid_: Passthrough export, native export, raw export.
 
 ## Section
 
-A start and end point within one Output version's timeline. A Section is shared by every output in that version: Loop repeats it and Section export writes it. It selects time only; it never changes audio, is not stored with the Track, and clears when the Output version changes.
+A start and end point within one Output version's timeline. A Section is shared by every output in that version: Play Section plays it once, Loop repeats it, and Section export writes it. It selects time only; it never changes audio, is not stored with the Track, and clears when the Output version changes.
 
 _Avoid_: trim, selection, region, clip, range, marker.
 

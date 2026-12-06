@@ -167,6 +167,38 @@ SEEK_PROGRESS_JS: Final = """
   emit(value);
 }
 """
+# Play Section stops on the media clock, not the one-second timeupdate round
+# trip, so the out point is not overshot by most of a second. It only pauses
+# forward playback; it never seeks back, so it does not revive Loop's seam.
+SECTION_PLAY_JS: Final = """
+(event) => {
+  const player = event.target;
+  const marker = document.querySelector('.sf-section-play-marker');
+  const stopAt = () => {
+    const value = parseFloat(marker?.dataset.out || '0');
+    return Number.isFinite(value) && value > 0 ? value : null;
+  };
+  if (stopAt() === null) return;
+  if (window.sfSectionPlayFrame) cancelAnimationFrame(window.sfSectionPlayFrame);
+  const tick = () => {
+    const out = stopAt();
+    if (out === null || player.paused || player.ended) {
+      window.sfSectionPlayFrame = null;
+      return;
+    }
+    if (player.currentTime >= out) {
+      player.pause();
+      if (player.currentTime > out) player.currentTime = out;
+      window.sfSectionPlayFrame = null;
+      const signal = document.querySelector('.sf-section-stop-signal');
+      if (signal) signal.click();
+      return;
+    }
+    window.sfSectionPlayFrame = requestAnimationFrame(tick);
+  };
+  window.sfSectionPlayFrame = requestAnimationFrame(tick);
+}
+"""
 # A Section handle drags on the client and commits once on release: the transport
 # is rebuilt by the server, so a per-pointermove round trip would drop the drag.
 # The drag snaps to 10 ms and keeps the opposite edge at least 100 ms away; the
@@ -1004,6 +1036,9 @@ class WorkspacePage:
         self._section_strip: ui.element | None = None
         self._section_handles: dict[SectionEdge, ui.element] = {}
         self._section_export_keys: dict[str, tuple[str, str]] = {}
+        self._section_play_out_s: float | None = None
+        self._section_play_marker: ui.element | None = None
+        self._section_stop_signal: ui.element | None = None
         self._pitch = PitchCard(
             self.service,
             on_select=self._select_version,
@@ -1074,6 +1109,25 @@ class WorkspacePage:
                         "ended",
                         self._on_ended,
                         js_handler="() => emit(true)",
+                    )
+                    self._player.on(
+                        "play",
+                        lambda _=None: None,
+                        js_handler=SECTION_PLAY_JS,
+                    )
+                    self._section_play_marker = (
+                        ui.element("div")
+                        .classes("sf-section-play-marker")
+                        .style("display:none")
+                        .mark("section-play-marker")
+                    )
+                    self._section_stop_signal = (
+                        ui.element("button")
+                        .classes("sf-section-stop-signal")
+                        .props("type=button aria-hidden=true tabindex=-1")
+                        .style("display:none")
+                        .on("click", self._on_section_play_stopped)
+                        .mark("section-stop-signal")
                     )
                 # A host outside every refreshable region so Settings or About
                 # stays open when a Job finishes and refreshes the rail footer.
@@ -1746,6 +1800,8 @@ class WorkspacePage:
             view = None
         else:
             view = self.service.set_section(track.track_id, version_key, section)
+        if self._section_play_out_s is not None:
+            self._set_section_play_out(view.end_s if view is not None else None)
         self._show_section(view, duration_s)
 
     def _show_section(self, view: SectionView | None, duration_s: float) -> None:
@@ -1924,9 +1980,67 @@ class WorkspacePage:
         return direction * (SECTION_SHIFT_ARROW_SAMPLES if shift else SECTION_ARROW_SAMPLES)
 
     def _clear_section(self, track: Track, duration_s: float) -> None:
+        self._clear_section_play()
         self.service.clear_section(track.track_id)
         self._section_row.cancel_edit()
         self._show_section(None, duration_s)
+
+    def _play_section(
+        self,
+        track: Track,
+        version_key: str,
+        duration_s: float,
+    ) -> None:
+        """Play from In to Out once, through the transport's current source."""
+        section = self._fitted_section(track, version_key, duration_s)
+        if section is None or not self._playback_allowed():
+            return
+        source = self._transport_source(track)
+        if source is None:
+            return
+        # The marker is armed before play so the play event's client guard
+        # sees the out point on its first animation frame.
+        self._set_section_play_out(section.end_s)
+        self._start_source(source, position=section.start_s)
+
+    def _transport_source(self, track: Track) -> TransportSource | None:
+        """The source the transport Play button would use for this Track."""
+        if track.track_id in self._mixer_on:
+            view = self._effective_view(track)
+            if not self.service.mix_preview_version_available(track, view.active.key):
+                self._mixer_off(track)
+                return None
+            return self._mixer_source(track.track_id)
+        view = self._effective_view(track)
+        row = self._current_row(track, view.active.outputs)
+        if row is None or row.preview is None:
+            return None
+        self._remember_section_export(track.track_id, row)
+        self._unavailable_previews.discard((track.track_id, row.preview.key))
+        return TransportSource.for_row(track.track_id, row.preview)
+
+    def _set_section_play_out(self, out_s: float | None) -> None:
+        """Arm or clear the client's one-shot stop without rebuilding the player."""
+        self._section_play_out_s = out_s
+        if self._section_play_marker is None:
+            return
+        if out_s is None:
+            self._section_play_marker.props(remove="data-out")
+        else:
+            self._section_play_marker.props(f'data-out="{out_s:.6f}"')
+
+    def _clear_section_play(self) -> None:
+        self._set_section_play_out(None)
+
+    def _on_section_play_stopped(self) -> None:
+        """Adopt the client's Out stop, which the animation-frame guard just made."""
+        out = self._section_play_out_s
+        if out is None:
+            return
+        self._clear_section_play()
+        self._is_playing = False
+        self._position_s = out
+        self._refresh_playback()
 
     def _section_export_target_key(self, track: Track, version_key: str) -> str | None:
         """Resolve the selected dry output when the action is clicked, not when built."""
@@ -2052,6 +2166,11 @@ class WorkspacePage:
         unavailable = self._preview_unavailable(
             track.track_id, current.preview if current is not None else None
         )
+        playable = (
+            mixer_source is not None
+            if mixer_on
+            else current is not None and current.preview is not None and not unavailable
+        )
         if mixer_on:
             # A first render has no source yet; naming it as the mix would make
             # an empty player look ready to play.
@@ -2086,14 +2205,7 @@ class WorkspacePage:
                 .classes("sf-play-lg")
                 .mark("transport-play")
             )
-            self._apply_play_enabled(
-                play,
-                available=(
-                    mixer_source is not None
-                    if mixer_on
-                    else current is not None and current.preview is not None and not unavailable
-                ),
-            )
+            self._apply_play_enabled(play, available=playable)
             with ui.element("div").classes("sf-transport-main"):
                 with ui.element("div").classes("sf-transport-line"):
                     ui.label(now_text).classes("sf-now-title").mark("now-playing")
@@ -2220,6 +2332,8 @@ class WorkspacePage:
                     on_step=lambda edge, key, shift, text: self._step_section(
                         track, view.active.key, duration, edge, key, shift, text
                     ),
+                    on_play=lambda: self._play_section(track, view.active.key, duration),
+                    can_play=playable and self._playback_allowed(),
                     on_clear=lambda: self._clear_section(track, duration),
                     on_export=lambda: self._open_section_export(
                         track,
@@ -2693,6 +2807,7 @@ class WorkspacePage:
         )
         if track is None:
             return
+        self._clear_section_play()
         mixer_on = track_id in self._mixer_on
         was_playing = self._is_playing
         view = self._effective_view(track, key)
@@ -3056,6 +3171,7 @@ class WorkspacePage:
         self._refresh_playback()
 
     def _pause(self) -> None:
+        self._clear_section_play()
         if self._player is not None:
             self._player.pause()
         self._is_playing = False
@@ -3076,8 +3192,10 @@ class WorkspacePage:
             self._seek_input.props(f"value={min(self._position_s, self._seek_max)}")
 
     def _on_ended(self) -> None:
+        out = self._section_play_out_s
+        self._clear_section_play()
         self._is_playing = False
-        self._position_s = 0.0
+        self._position_s = out if out is not None else 0.0
         self._refresh_playback()
 
     def _reconcile_playback(self) -> None:
@@ -3133,6 +3251,7 @@ class WorkspacePage:
         source = self._loaded_source
         if source is not None:
             self._unavailable_previews.add((track_id, source.key))
+        self._clear_section_play()
         self._is_playing = False
         self._position_s = 0.0
         self._loaded_track_id = None
@@ -4270,6 +4389,8 @@ class WorkspacePage:
 
     def _select_track(self, track_id: str) -> None:
         switching = self._selected_id != track_id
+        if switching:
+            self._clear_section_play()
         if switching and self._selected_id is not None:
             # Leaving a Track deletes its temporary mix; its source intent and
             # gains stay so selecting it again can restore them.

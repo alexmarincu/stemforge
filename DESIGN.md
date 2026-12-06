@@ -338,8 +338,9 @@ Home/End, and focus stay native. The strip also carries the Section: a
 that sit above the native range so pointer, focus, and keyboard reach them. A
 Section row (`sf-section-row`) sits below the strip inside `sf-transport-main`:
 the `sf-section-title`, the In and Out `sf-section-input` fields, the
-`sf-section-length` readout, and compact Clear and Export Section actions. `sf-transport-right` holds the
-A/B group, the Mixer toggle, and the compact Export button. `sf-ab` is a `well`
+`sf-section-length` readout, and compact Play Section, Clear, and Export
+Section actions. `sf-transport-right` holds the A/B group, the Mixer toggle,
+and the compact Export button. `sf-ab` is a `well`
 field with a `line` border, 8 px radius, and 2 px padding; its label is 9.5 px
 uppercase dim. `sf-ab .q-btn.is-active` adds `accent-soft`, `accent`, and an
 inset `accent-line` ring. `sf-mixer-toggle` is a compact `sf-control` beside A/B;
@@ -371,19 +372,22 @@ carry the Section In/Out labels. A drag snaps to 10 ms, a typed value accepts 1 
 default, hover (`line-hover` border), and focused (`accent-line` border with an accent
 outline). While a field is mid-edit the row carries `is-editing` and
 `data-section-ready=false`, so work started from the row cannot read an uncommitted
-boundary; Clear stays enabled. Export Section is a compact `sf-control` after Clear. It is
-enabled only with a committed Section, a selected dry output, and no running Job; it opens
-the Export sheet in Section mode and never starts a Job by itself. Switching an Output
-version, Track, or A/B clears the Section, while switching the playing output within the
-version keeps it.
+boundary; Clear stays enabled. Play Section is a compact `sf-control` before Clear. It is
+enabled only with a committed Section and a playable transport source; it starts at In and
+stops once at Out on the media clock, never repeating. A changed Out updates the armed stop,
+and Clear, a Track or version switch, A/B, or pause disarms it. Export Section is a compact
+`sf-control` after Clear. It is enabled only with a committed Section, a selected dry output,
+and no running Job; it opens the Export sheet in Section mode and never starts a Job by
+itself. Switching an Output version, Track, or A/B clears the Section, while switching the
+playing output within the version keeps it.
 
 **Classes.** `sf-transport`, `sf-play-lg`, `sf-transport-main`, `sf-transport-line`, `sf-now-title`,
 `sf-transport-time`, `sf-waveform`, `sf-waveform-canvas`, `sf-waveform-played`,
 `sf-waveform-playhead`, `sf-waveform-hit`, `sf-waveform-svg`, `sf-waveform-section`,
 `sf-waveform-handle`, `is-ghost`, `is-dragging`, `is-mix`, `is-placeholder`, `is-unset`,
 `sf-section-row`, `sf-section-title`, `sf-section-field`, `sf-section-label`, `sf-section-input`,
-`sf-section-length`, `sf-section-value`, `sf-section-clear`, `sf-section-export`, `is-editing`,
-`sf-transport-right`, `sf-ab`, `sf-ab-label`, `is-active`, `sf-player`.
+`sf-section-length`, `sf-section-value`, `sf-section-play`, `sf-section-clear`, `sf-section-export`,
+`is-editing`, `sf-transport-right`, `sf-ab`, `sf-ab-label`, `is-active`, `sf-player`.
 
 **Do.** Keep one player and one transport for the page. Route every play action through the same
 preview state, including the Mixer source. Keep the seek control native underneath the drawing so
@@ -668,8 +672,8 @@ Long values truncate rather than push a control out of reach: Track titles, meta
 now-playing title, and Job text each ellipsis. The Job bar caps its primary text at 42% and its
 detail at 34%, so Cancel and the percentage stay visible. At the 1024 px floor, the rail leaves
 roughly 764 px for the main pane; the two-up pair has already collapsed, and action rows wrap
-through `sf-actions`. The Section row wraps through its own `flex-wrap`, so In, Out, length, and
-Clear stay reachable instead of clipping at the floor.
+through `sf-actions`. The Section row wraps through its own `flex-wrap`, so In, Out, length,
+Play Section, Clear, and Export Section stay reachable instead of clipping at the floor.
 
 ## 9. Agent Prompt Guide
 

@@ -235,8 +235,10 @@ gross dropout; no second playback engine or client-side boundary watcher should 
 added to paper over it. The objective result is enough to answer the ticket's question
 even though no headphone listening test was performed.
 
-Ship the Section row, in/out handles, time fields, and Section export. Leave Loop
-deferred for WebKitGTK; do not implement #177's Loop on this path. If the product wants
+Ship the Section row, in/out handles, time fields, Play Section, and Section export.
+Play Section is a one-shot stop at Out on the media clock and never seeks back, so it
+does not hide this seam (ADR 0026). Leave Loop deferred for WebKitGTK; do not implement
+#177's Loop on this path. If the product wants
 Loop only on Windows, the WebView2 gate below must pass first and the one-behaviour
 decision needs an explicit re-scope. If a future WebKitGTK version changes the native
 loop path, re-run this record rather than assuming the gap is fixed.

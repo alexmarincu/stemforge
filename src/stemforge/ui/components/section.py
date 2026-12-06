@@ -1,14 +1,15 @@
-"""The transport's Section row: in, out, length, and Clear.
+"""The transport's Section row: in, out, length, Play Section, Clear, and Export.
 
 The row owns only draft text and focus state. The page supplies the Section
 value and receives commits, so a typed field never reaches the application or
 starts work on its own. No Section means empty fields, an em-dash length, ghost
-handles on the Waveform, and a disabled Clear and Export Section.
+handles on the Waveform, and disabled Play Section, Clear, and Export Section.
 
-Export Section is enabled only when a Section is committed, the version has a
-selected dry output, no Job is running, and neither field is mid-edit. A field
-mid-edit sets ``data-section-ready=false`` so work started from the row cannot
-read an uncommitted boundary.
+Play Section and Export Section are enabled only when a Section is committed and
+neither field is mid-edit. Play Section also needs a playable transport source;
+Export Section needs a selected dry output and no Job running. A field mid-edit
+sets ``data-section-ready=false`` so work started from the row cannot read an
+uncommitted boundary.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ if TYPE_CHECKING:
 CommitCallback = Callable[[SectionEdge, str], None]
 StepCallback = Callable[[SectionEdge, str, bool, str], None]
 ClearCallback = Callable[[], None]
+PlayCallback = Callable[[], None]
 
 _KEYS = "['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End']"
 # NiceGUI evals this string in the browser; it is data, not Python, so the
@@ -50,8 +52,11 @@ class SectionRow:
         self._row: ui.element | None = None
         self._inputs: dict[SectionEdge, ui.element] = {}
         self._length: ui.label | None = None
+        self._play: ui.button | None = None
         self._clear: ui.button | None = None
         self._export: ui.button | None = None
+        self._can_play = False
+        self._on_play: PlayCallback | None = None
         self._can_export = False
         self._on_export: Callable[[], None] | None = None
 
@@ -103,6 +108,10 @@ class SectionRow:
         if self._row is not None:
             ready = self._editing is None and self._section is not None
             self._row.props(f'data-section-ready="{"true" if ready else "false"}"')
+        if self._play is not None:
+            self._play.set_enabled(
+                self._can_play and self._editing is None and self._section is not None
+            )
         if self._export is not None:
             self._export.set_enabled(
                 self._can_export and self._editing is None and self._section is not None
@@ -117,14 +126,17 @@ class SectionRow:
         on_commit: CommitCallback,
         on_step: StepCallback,
         on_clear: ClearCallback,
+        on_play: PlayCallback | None = None,
+        can_play: bool = False,
         on_export: Callable[[], None] | None = None,
         can_export: bool = False,
     ) -> None:
         """Render one row; a new Track or version drops an abandoned draft.
 
-        ``can_export`` says this version has a selected dry output and no Job is
-        running; the row still requires a committed Section and no mid-edit field
-        before it enables Export Section.
+        ``can_play`` says the transport has a playable source now; ``can_export``
+        says this version has a selected dry output and no Job is running. The
+        row still requires a committed Section and no mid-edit field before it
+        enables Play Section or Export Section.
         """
         identity = (track_id, version_key)
         if identity != self._identity:
@@ -132,6 +144,8 @@ class SectionRow:
             self._editing = None
             self._draft = None
         self._section = section
+        self._can_play = can_play
+        self._on_play = on_play
         self._can_export = can_export
         self._on_export = on_export
         ready = section is not None and self._editing is None
@@ -170,6 +184,18 @@ class SectionRow:
                     formatting.format_section_time(None if section is None else section.length_s)
                 ).classes("sf-section-value")
                 self._length.mark("section-length")
+            play = (
+                ui.button(
+                    i18n.t("page.section_play"),
+                    on_click=lambda _=None: self._play_click(),
+                    color=None,
+                )
+                .props("flat dense no-caps")
+                .classes("sf-control sf-section-play")
+                .tooltip(i18n.t("page.section_play_tooltip"))
+                .mark("section-play")
+            )
+            self._play = play
             clear = (
                 ui.button(
                     i18n.t("page.section_clear"),
@@ -254,6 +280,15 @@ class SectionRow:
                 lambda event, item=edge: self._step(item, event.args, on_step),
                 js_handler=FIELD_KEYDOWN_JS,
             )
+
+    def _play_click(self) -> None:
+        if (
+            self._on_play is not None
+            and self._can_play
+            and self._editing is None
+            and self._section is not None
+        ):
+            self._on_play()
 
     def _export_click(self) -> None:
         if (
