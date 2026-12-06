@@ -338,7 +338,6 @@ async def test_the_original_shows_an_empty_section_row_with_ghost_handles(
 
         assert _section_values(user) == ("", "", "—")
         assert _only(user, "section-row").props["data-section-ready"] == "false"
-        assert _enabled(user, "section-play") is False
         assert _enabled(user, "section-clear") is False
         assert "is-unset" in _classes(user, "waveform")
         assert _only(user, "waveform-section").props.get("aria-hidden") == "true"
@@ -355,7 +354,7 @@ async def test_the_original_shows_an_empty_section_row_with_ghost_handles(
         assert _only(user, "section-out").props["aria-label"] == "Section out"
 
 
-async def test_play_section_starts_at_in_and_arms_the_out_stop(
+async def test_transport_play_starts_at_in_and_arms_the_out_stop(
     harness: Harness,
 ) -> None:
     async for user, workspace_page in _open_page(harness):
@@ -363,8 +362,7 @@ async def test_play_section_starts_at_in_and_arms_the_out_stop(
         await _commit(user, "section-in", "0:10.000")
         await _commit(user, "section-out", "0:20.000")
 
-        assert _enabled(user, "section-play") is True
-        user.find(marker="section-play").click()
+        user.find(marker="transport-play").click()
         await asyncio.sleep(0)
 
         assert workspace_page._is_playing is True
@@ -381,6 +379,15 @@ async def test_play_section_starts_at_in_and_arms_the_out_stop(
         assert workspace_page._position_s == pytest.approx(20.0)
         assert workspace_page._section_play_out_s is None
         assert "data-out" not in _only(user, "section-play-marker").props
+
+        # The stop leaves the clock at Out; Play must restart the Section at In.
+        user.find(marker="transport-play").click()
+        await asyncio.sleep(0)
+
+        assert workspace_page._is_playing is True
+        assert workspace_page._position_s == pytest.approx(10.0)
+        assert workspace_page._section_play_out_s == pytest.approx(20.0)
+        assert _only(user, "section-play-marker").props["data-out"] == "20.000000"
 
 
 async def test_typing_an_in_point_creates_the_section_with_the_out_at_the_duration(

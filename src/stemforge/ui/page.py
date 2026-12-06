@@ -1985,39 +1985,26 @@ class WorkspacePage:
         self._section_row.cancel_edit()
         self._show_section(None, duration_s)
 
-    def _play_section(
-        self,
-        track: Track,
-        version_key: str,
-        duration_s: float,
-    ) -> None:
-        """Play from In to Out once, through the transport's current source."""
-        section = self._fitted_section(track, version_key, duration_s)
-        if section is None or not self._playback_allowed():
-            return
-        source = self._transport_source(track)
-        if source is None:
-            return
-        # The marker is armed before play so the play event's client guard
-        # sees the out point on its first animation frame.
-        self._set_section_play_out(section.end_s)
-        self._start_source(source, position=section.start_s)
-
-    def _transport_source(self, track: Track) -> TransportSource | None:
-        """The source the transport Play button would use for this Track."""
-        if track.track_id in self._mixer_on:
-            view = self._effective_view(track)
-            if not self.service.mix_preview_version_available(track, view.active.key):
-                self._mixer_off(track)
-                return None
-            return self._mixer_source(track.track_id)
+    def _section_bounds(self, track: Track) -> tuple[float, float] | None:
+        """The active version's fitted Section in canonical seconds."""
         view = self._effective_view(track)
-        row = self._current_row(track, view.active.outputs)
-        if row is None or row.preview is None:
+        duration = duration_or(view.active.duration_s, track.duration_s) or 0.0
+        section = self._fitted_section(track, view.active.key, duration)
+        if section is None:
             return None
-        self._remember_section_export(track.track_id, row)
-        self._unavailable_previews.discard((track.track_id, row.preview.key))
-        return TransportSource.for_row(track.track_id, row.preview)
+        return section.start_s, section.end_s
+
+    def _playback_start(self, track: Track, *, same: bool) -> tuple[bool, float]:
+        """Resume inside a Section, otherwise start at In and arm the Out stop."""
+        bounds = self._section_bounds(track)
+        if bounds is None:
+            self._clear_section_play()
+            return same, 0.0
+        start, end = bounds
+        resume = same and start <= self._position_s < end
+        position = self._position_s if resume else start
+        self._set_section_play_out(end)
+        return resume, position
 
     def _set_section_play_out(self, out_s: float | None) -> None:
         """Arm or clear the client's one-shot stop without rebuilding the player."""
@@ -2332,8 +2319,6 @@ class WorkspacePage:
                     on_step=lambda edge, key, shift, text: self._step_section(
                         track, view.active.key, duration, edge, key, shift, text
                     ),
-                    on_play=lambda: self._play_section(track, view.active.key, duration),
-                    can_play=playable and self._playback_allowed(),
                     on_clear=lambda: self._clear_section(track, duration),
                     on_export=lambda: self._open_section_export(
                         track,
@@ -2905,7 +2890,16 @@ class WorkspacePage:
         if same and self._is_playing:
             self._pause()
             return
-        self._start_source(source, resume=same)
+        track = next(
+            (item for item in self.service.snapshot().tracks if item.track_id == source.track_id),
+            None,
+        )
+        if track is None:
+            self._clear_section_play()
+            resume, position = same, 0.0
+        else:
+            resume, position = self._playback_start(track, same=same)
+        self._start_source(source, resume=resume, position=position)
 
     def _toggle_mixer(self, track: Track, view: TrackOutputView) -> None:
         """Turn the Mixer source on (request, then poll) or off (return to dry)."""
@@ -3134,14 +3128,26 @@ class WorkspacePage:
         if same and self._is_playing:
             self._pause()
             return
-        self._start_preview(track, row, resume=same)
+        resume, position = self._playback_start(track, same=same)
+        self._start_preview(track, row, resume=resume, position=position)
 
-    def _start_preview(self, track: Track, row: OutputRowView, *, resume: bool) -> None:
+    def _start_preview(
+        self,
+        track: Track,
+        row: OutputRowView,
+        *,
+        resume: bool,
+        position: float = 0.0,
+    ) -> None:
         preview = row.preview
         if preview is None:
             return
         self._unavailable_previews.discard((track.track_id, preview.key))
-        self._start_source(TransportSource.for_row(track.track_id, preview), resume=resume)
+        self._start_source(
+            TransportSource.for_row(track.track_id, preview),
+            resume=resume,
+            position=position,
+        )
 
     def _start_source(
         self,
