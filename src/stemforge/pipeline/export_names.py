@@ -9,12 +9,14 @@ unit layer can test every branch without FFmpeg or a real destination.
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Final
 
 from stemforge.artifacts import estimate_export_bytes
 from stemforge.domain.models import NEUTRAL_SPEED_PERCENT
+from stemforge.domain.section import SECTION_SAMPLE_RATE
 
 __all__ = [
     "MAX_BASE_CHARS",
@@ -25,6 +27,7 @@ __all__ = [
     "export_filename",
     "required_export_space",
     "sanitize_base_name",
+    "section_suffix",
     "suggest_base_name",
     "unique_export_path",
 ]
@@ -32,6 +35,8 @@ __all__ = [
 MAX_BASE_CHARS: Final = 120
 MAX_FILENAME_BYTES: Final = 255
 COLLISION_LIMIT: Final = 9_999
+
+_SECTION_SUFFIX = re.compile(r" \[\d+m\d{2}\.\d{3}s-\d+m\d{2}\.\d{3}s\]$")
 
 _INVALID_CHARS: Final = frozenset('<>:"/\\|?*')
 _RESERVED_ROOTS: Final = (
@@ -89,14 +94,16 @@ def suggest_base_name(
     role: str | None = None,
     semitones: int = 0,
     speed_percent: int = NEUTRAL_SPEED_PERCENT,
+    section_suffix: str | None = None,
 ) -> str:
     """Build the suggested export name, without an extension.
 
     ``title`` for the original; ``title - Vocals`` for an unshifted output;
     ``title +3st`` for a shifted original; ``title - Vocals +3st`` for a shifted
-    stem; a non-neutral Speed appends ``90pct`` after the role and pitch. The
-    title is sanitized first and shortened so the complete base stays within
-    :data:`MAX_BASE_CHARS`; the role, pitch, and Speed suffix is never cut.
+    stem; a non-neutral Speed appends ``90pct`` after the role and pitch; a
+    Section appends its ``[in-out]`` suffix last. The title is sanitized first
+    and shortened so the complete base stays within :data:`MAX_BASE_CHARS`; the
+    role, pitch, Speed, and Section suffix is never cut.
     """
     suffix = ""
     if role is not None and role != "original":
@@ -106,6 +113,8 @@ def suggest_base_name(
         suffix += f" {semitones:+d}st"
     if speed_percent != NEUTRAL_SPEED_PERCENT:
         suffix += f" {speed_percent}pct"
+    if section_suffix:
+        suffix += f" {section_suffix}"
 
     budget = MAX_BASE_CHARS - len(suffix)
     base = sanitize_base_name(title)
@@ -114,6 +123,24 @@ def suggest_base_name(
     elif len(base) > budget:
         base = base[:budget].rstrip(" .") or _FALLBACK_NAME
     return f"{base}{suffix}"
+
+
+def section_suffix(start_sample: int, end_sample: int) -> str:
+    """Name a Section as ``[0m45.250s-1m10.000s]`` for a filename.
+
+    The boundaries are integer milliseconds on the canonical timeline; ``m``/``s``
+    keep the name legal on Windows, where ``:`` is not.
+    """
+    if start_sample < 0 or end_sample <= start_sample:
+        raise ValueError("a section must have a non-negative start before its end")
+    return f"[{_section_clock(start_sample)}-{_section_clock(end_sample)}]"
+
+
+def _section_clock(sample: int) -> str:
+    total_ms = round(sample * 1_000 / SECTION_SAMPLE_RATE)
+    seconds, milliseconds = divmod(total_ms, 1_000)
+    minutes, secs = divmod(seconds, 60)
+    return f"{minutes}m{secs:02d}.{milliseconds:03d}s"
 
 
 def destination_base_name(name: str, suffix: str) -> str:
@@ -137,7 +164,9 @@ def export_filename(base: str, suffix: str, *, collision: int = 1) -> str:
 
     ``collision=1`` is the plain name; ``2`` adds `` (2)``, and so on. The base
     is sanitized and truncated so the UTF-8 filename never exceeds 255 bytes,
-    even when the last character is multibyte.
+    even when the last character is multibyte. A Section suffix is protected
+    from that truncation, so a multibyte title can never cut the boundaries the
+    name exists to carry.
     """
     normalized_suffix = _normalize_suffix(suffix)
     if collision < 1:
@@ -149,15 +178,30 @@ def export_filename(base: str, suffix: str, *, collision: int = 1) -> str:
         raise ValueError("suffix and collision suffix leave no room for a name")
 
     stem = sanitize_base_name(base)
-    stem = _truncate_utf8(stem, budget).rstrip(" .")
-    if not stem:
-        stem = _FALLBACK_NAME
-    if _is_reserved(stem):
-        stem = f"_{stem}"
-    stem = _truncate_utf8(stem, budget).rstrip(" .")
-    if not stem:
+    head, section = _split_section_tail(stem)
+    section_bytes = len(section.encode())
+    head_budget = budget - section_bytes
+    if head_budget < len(_FALLBACK_NAME.encode()):
+        section = ""
+        head = stem
+        head_budget = budget
+    head = _truncate_utf8(head, head_budget).rstrip(" .")
+    if not head:
+        head = _FALLBACK_NAME
+    if _is_reserved(head):
+        head = f"_{head}"
+    head = _truncate_utf8(head, head_budget).rstrip(" .")
+    if not head:
         raise ValueError("the sanitized base leaves no room for a name")
-    return f"{stem}{tail}{normalized_suffix}"
+    return f"{head}{section}{tail}{normalized_suffix}"
+
+
+def _split_section_tail(base: str) -> tuple[str, str]:
+    """Separate a trailing Section suffix so truncation can protect it."""
+    match = _SECTION_SUFFIX.search(base)
+    if match is None:
+        return base, ""
+    return base[: match.start()], match.group(0)
 
 
 def unique_export_path(

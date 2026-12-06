@@ -17,6 +17,7 @@ from pathlib import Path
 
 from stemforge import errors
 from stemforge.domain.cancellation import CancelToken
+from stemforge.domain.section import Section
 from stemforge.domain.waveform import WAVEFORM_BUCKET_COUNT
 from stemforge.engines.media import (
     CanonicalMetadata,
@@ -107,6 +108,7 @@ class FakeMedia:
         self.encode_gate_after: int | None = None
         self.encode_started = threading.Event()
         self.encode_calls = 0
+        self.export_calls: list[tuple[Path, ExportFormat, float, Section | None]] = []
         self.fail_source_names: set[str] = set()
         self.probed: list[tuple[Path, MediaInfo]] = []
         self.decode_started = threading.Event()
@@ -208,10 +210,12 @@ class FakeMedia:
         cover: Path | None,
         cancel: CancelToken,
         log: logging.Logger,
+        section: Section | None = None,
     ) -> None:
-        del fmt, gain_db, cover
+        del cover
         cancel.check()
         self.encode_calls += 1
+        self.export_calls.append((src, fmt, gain_db, section))
         self.encode_started.set()
         if self.encode_gate is not None and (
             self.encode_gate_after is None or self.encode_calls >= self.encode_gate_after

@@ -54,11 +54,11 @@ from stemforge.domain.progress import (
     context_progress,
 )
 from stemforge.domain.roles import INSTRUMENTAL_ROLE, STEM_ROLES, non_vocal_roles
+from stemforge.domain.section import CANONICAL_SAMPLE_RATE
 from stemforge.domain.waveform import waveform_role, waveform_sidecar_name
 from stemforge.engines.media import (
     CANONICAL_CHANNELS,
     CANONICAL_CODEC,
-    CANONICAL_SAMPLE_RATE,
     DURATION_TOLERANCE_S,
     MediaTool,
 )

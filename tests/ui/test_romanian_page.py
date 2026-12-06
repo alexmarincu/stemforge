@@ -279,6 +279,28 @@ async def test_the_romanian_page_covers_the_main_screen_about_and_export(
         await user.should_see(marker=f"track-row-{track.track_id}")
         user.find(marker=f"track-row-{track.track_id}").click()
         await user.should_see("Transpunere și viteză")
+        await user.should_see(marker="section-row")
+        await user.should_see("Secțiune")
+        assert _only(user, "section-label-in").text == "Început"
+        assert _only(user, "section-label-out").text == "Sfârșit"
+        assert _only(user, "section-length-label").text == "Durată"
+        assert _only(user, "section-clear").text == "Șterge"
+        assert _only(user, "section-export").text == "Export secțiune"
+        assert _only(user, "waveform-handle-in").props["aria-label"] == (
+            "Mâner pentru începutul secțiunii"
+        )
+        user.find(marker="section-in").trigger("change", "0:10.000")
+        await asyncio.sleep(0)
+        user.find(marker="section-out").trigger("change", "0:20.000")
+        await asyncio.sleep(0)
+        user.find(marker="section-export").click()
+        await user.should_see(marker="export-sheet")
+        await user.should_see("Export secțiune")
+        assert _only(user, "export-source-label").text == "Original"
+        assert _only(user, "export-section-in").text == "0:10.000"
+        assert _only(user, "export-section-out").text == "0:20.000"
+        user.find(marker="export-cancel").click()
+        await user.should_not_see(marker="export-sheet")
         assert _only(user, "pitch-speed-label").text == "Viteză"
         assert _only(user, "pitch-speed-value").text == "100%"
         await user.should_see("Setează transpunerea sau viteza pentru a randa un set nou.")
