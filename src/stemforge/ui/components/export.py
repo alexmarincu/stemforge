@@ -37,7 +37,9 @@ from stemforge.application import (
     ExportBatchResult,
     ExportFormat,
     ExportTarget,
+    MixdownSnapshot,
 )
+from stemforge.domain.display import LabelRef, role_label_key
 from stemforge.domain.models import Track, duration_or
 from stemforge.domain.section import SECTION_SAMPLE_RATE, Section, section_length_samples
 from stemforge.errors import StemForgeError
@@ -80,6 +82,7 @@ def _format_label(fmt: ExportFormat) -> str:
 JobStarted = Callable[[str, "ExportSpec"], None]
 BatchStarted = Callable[[str, "ExportBatchSpec"], None]
 SaveOriginalStarted = Callable[[str, "SaveOriginalSpec"], None]
+MixdownStarted = Callable[[str, "MixdownSpec"], None]
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,6 +97,18 @@ class ExportSpec:
     corrected: bool = False
     section: Section | None = None
     version_key: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class MixdownSpec:
+    """Everything Retry needs: the frozen snapshot and the chosen destination."""
+
+    track_id: str
+    snapshot: MixdownSnapshot
+    fmt: ExportFormat
+    destination_dir: Path
+    destination_name: str
+    corrected: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,6 +155,25 @@ type ExportNotice = ExportSuccess | ExportFailure
 
 
 @dataclass(frozen=True, slots=True)
+class MixdownSuccess:
+    """One finished Mixdown that wrote its destination."""
+
+    spec: MixdownSpec
+    path: Path
+
+
+@dataclass(frozen=True, slots=True)
+class MixdownFailure:
+    """One finished Mixdown that failed; Retry reuses the same spec."""
+
+    spec: MixdownSpec
+    failure: JobFailure
+
+
+type MixdownNotice = MixdownSuccess | MixdownFailure
+
+
+@dataclass(frozen=True, slots=True)
 class SaveOriginalSpec:
     """Everything Retry or another location needs, without reopening the sheet."""
 
@@ -181,6 +215,7 @@ class ExportSheet:
         on_job_started: JobStarted,
         on_batch_started: BatchStarted,
         on_save_original_started: SaveOriginalStarted,
+        on_mixdown_started: MixdownStarted,
         diagnostics: DiagnosticsProvider | None = None,
         clipboard: ClipboardWriter | None = None,
         open_path: PathOpener | None = None,
@@ -191,6 +226,7 @@ class ExportSheet:
         self._on_job_started = on_job_started
         self._on_batch_started = on_batch_started
         self._on_save_original_started = on_save_original_started
+        self._on_mixdown_started = on_mixdown_started
         self._diagnostics = diagnostics
         self._clipboard = clipboard
         self._open_path = open_path
@@ -207,6 +243,9 @@ class ExportSheet:
         self._batch_folder: Path | None = None
         self._section_mode = False
         self._section: Section | None = None
+        self._mixdown: MixdownSnapshot | None = None
+        self._mixdown_version_label = LabelRef()
+        self._mixdown_clip_peak_dbfs: float | None = None
 
     # -- composition --------------------------------------------------------
 
@@ -242,6 +281,7 @@ class ExportSheet:
         self._batch_mode = False
         self._section_mode = False
         self._section = None
+        self._mixdown = None
         self._batch_version_key = None
         self._track = track
         self._target_key = target_key
@@ -265,6 +305,7 @@ class ExportSheet:
         self._batch_mode = True
         self._section_mode = False
         self._section = None
+        self._mixdown = None
         self._track = track
         self._target_key = None
         self._batch_version_key = version_key
@@ -296,10 +337,44 @@ class ExportSheet:
         self._section_mode = True
         self._batch_mode = False
         self._section = section
+        self._mixdown = None
         self._track = track
         self._target_key = target_key
         self._batch_version_key = version_key
         self._batch_folder = directory or self._service.preferred_export_dir()
+        self._initial_directory = directory
+        self._submit_error = None
+        self._saving = False
+        self._render(busy=busy)
+        assert self._dialog is not None
+        self._dialog.open()
+
+    def open_mixdown(
+        self,
+        track: Track,
+        *,
+        snapshot: MixdownSnapshot,
+        version_label: LabelRef,
+        clip_peak_dbfs: float | None,
+        busy: bool = False,
+        directory: Path | None = None,
+    ) -> None:
+        """Open the sheet for one frozen Mixdown snapshot.
+
+        The snapshot is the submitted value: later Mixer edits or a version
+        switch cannot move the balance this sheet will export. Retry and Choose
+        another location reopen with the same snapshot and never re-freeze.
+        """
+        self.build()
+        self._mixdown = snapshot
+        self._mixdown_version_label = version_label
+        self._mixdown_clip_peak_dbfs = clip_peak_dbfs
+        self._batch_mode = False
+        self._section_mode = False
+        self._section = snapshot.section
+        self._track = track
+        self._target_key = None
+        self._batch_version_key = None
         self._initial_directory = directory
         self._submit_error = None
         self._saving = False
@@ -331,6 +406,9 @@ class ExportSheet:
         if body is None or track is None:
             return
         body.clear()
+        if self._mixdown is not None:
+            self._render_mixdown(track, self._mixdown, busy=busy)
+            return
         if self._section_mode and not self._batch_mode:
             self._render_section(track, busy=busy)
             return
@@ -417,6 +495,106 @@ class ExportSheet:
                 confirm=formatting.export_batch_confirm(len(targets)),
                 on_confirm=self._confirm_batch,
             )
+
+    def _render_mixdown(
+        self,
+        track: Track,
+        snapshot: MixdownSnapshot,
+        *,
+        busy: bool,
+    ) -> None:
+        body = self._body
+        if body is None:
+            return
+        audible = bool(snapshot.audible_roles)
+        duration_s = (
+            self._section_length_s(snapshot.section)
+            if snapshot.section is not None
+            else snapshot.duration_s
+        )
+        with body:
+            ui.label(i18n.t("export.mixdown.title")).classes("sf-export-title")
+            self._mixdown_version(snapshot)
+            ui.label(i18n.t("export.mixdown.balance")).classes("sf-versions-label")
+            self._mixdown_balance(snapshot)
+            ui.label(i18n.t("export.format")).classes("sf-versions-label")
+            self._format_rows(track, duration_s=duration_s)
+            self._mixdown_summary(track, snapshot)
+            if not audible:
+                ui.label(i18n.t("export.mixdown.nothing_audible")).classes("sf-lede").mark(
+                    "export-mixdown-nothing-audible"
+                )
+            self._mixdown_clipping()
+            self._submit_error_block()
+            self._footer(busy=busy, can_submit=audible, on_confirm=self._confirm_mixdown)
+
+    def _mixdown_version(self, snapshot: MixdownSnapshot) -> None:
+        with ui.element("div").classes("sf-export-summary"):
+            with ui.element("div").classes("sf-fact"):
+                ui.label(i18n.t("export.mixdown.version")).classes("sf-fact-key")
+                ui.label(formatting.label_text(self._mixdown_version_label)).classes(
+                    "sf-fact-value"
+                ).mark("export-mixdown-version")
+            if snapshot.version_key != "original":
+                with ui.element("div").classes("sf-fact"):
+                    ui.label(i18n.t("export.mixdown.version_key")).classes("sf-fact-key")
+                    ui.label(snapshot.version_key).classes("sf-fact-value").mark(
+                        "export-mixdown-version-key"
+                    )
+
+    def _mixdown_balance(self, snapshot: MixdownSnapshot) -> None:
+        with ui.element("div").classes("sf-mixdown-balance"):
+            for channel in snapshot.channels:
+                classes = "sf-mixdown-row"
+                if channel.role not in snapshot.audible_roles:
+                    classes += " is-muted"
+                with (
+                    ui.element("div")
+                    .classes(classes)
+                    .mark(
+                        "export-mixdown-channel",
+                        f"export-mixdown-channel-{channel.role}",
+                    )
+                ):
+                    stem = formatting.label_text(LabelRef(key=role_label_key(channel.role)))
+                    ui.label(stem).classes("sf-mixdown-stem").mark(
+                        "export-mixdown-stem", f"export-mixdown-stem-{channel.role}"
+                    )
+                    ui.label(formatting.format_gain_db(channel.gain_db)).classes(
+                        "sf-mixdown-db"
+                    ).mark("export-mixdown-gain", f"export-mixdown-gain-{channel.role}")
+                    if channel.soloed:
+                        state = i18n.t("export.mixdown.soloed")
+                    elif channel.muted:
+                        state = i18n.t("export.mixdown.muted")
+                    else:
+                        state = ""
+                    ui.label(state).classes("sf-mixdown-state").mark(
+                        "export-mixdown-state", f"export-mixdown-state-{channel.role}"
+                    )
+
+    def _mixdown_summary(self, track: Track, snapshot: MixdownSnapshot) -> None:
+        fmt = self._formats.get(track.track_id, DEFAULT_FORMAT)
+        with ui.element("div").classes("sf-export-summary"):
+            if snapshot.section is not None:
+                self._section_facts(snapshot.section)
+            with ui.element("div").classes("sf-fact"):
+                ui.label(i18n.t("export.default_name")).classes("sf-fact-key")
+                ui.label(f"{snapshot.base_name}{fmt.suffix}").classes("sf-fact-value").mark(
+                    "export-default-name"
+                )
+            with ui.element("div").classes("sf-fact"):
+                ui.label(i18n.t("export.destination")).classes("sf-fact-key")
+                ui.label(self._destination_label()).classes("sf-fact-value").mark(
+                    "export-destination-hint"
+                )
+
+    def _mixdown_clipping(self) -> None:
+        peak = self._mixdown_clip_peak_dbfs
+        if peak is None or peak <= 0.0:
+            return
+        with ui.element("div").classes("sf-stall").mark("export-mixdown-clipping"):
+            ui.label(i18n.t("export.mixdown.clipping")).classes("sf-stall-text")
 
     def _scope_choice(self, track: Track, *, busy: bool) -> None:
         """Offer This output or All outputs in this version when the version can batch."""
@@ -750,6 +928,60 @@ class ExportSheet:
         self.close()
         self._run_in_sheet(lambda: self._on_job_started(job_id, spec))
 
+    async def _confirm_mixdown(self) -> None:
+        track = self._track
+        snapshot = self._mixdown
+        if track is None or snapshot is None or self._saving:
+            return
+        if not snapshot.audible_roles:
+            return
+        fmt = self._formats.get(track.track_id, DEFAULT_FORMAT)
+        self._saving = True
+        self._render(busy=True)
+        selection = await self._save_dialog.save_audio_file(
+            default_name=f"{snapshot.base_name}{fmt.suffix}",
+            suffix=fmt.suffix,
+            directory=self._default_directory(),
+        )
+        self._saving = False
+        if selection is None:
+            self._render(busy=False)
+            return
+        body = self._body
+        if selection.corrected and body is not None:
+            with body:
+                toast(
+                    i18n.t(
+                        "export.extension_changed",
+                        suffix=fmt.suffix,
+                        label=_format_label(fmt),
+                    ),
+                    type="info",
+                )
+        spec = MixdownSpec(
+            track_id=track.track_id,
+            snapshot=snapshot,
+            fmt=fmt,
+            destination_dir=selection.path.parent,
+            destination_name=selection.path.name,
+            corrected=selection.corrected,
+        )
+        try:
+            job_id = self._service.submit_mixdown(
+                track,
+                snapshot,
+                fmt,
+                spec.destination_dir,
+                destination_name=spec.destination_name,
+            )
+        except StemForgeError as error:
+            self._submit_error = JobFailure.from_error(error)
+            self._render(busy=False)
+            return
+        self._submit_error = None
+        self.close()
+        self._run_in_sheet(lambda: self._on_mixdown_started(job_id, spec))
+
     async def _confirm_save_original(self) -> None:
         track = self._track
         if track is None or self._saving:
@@ -891,7 +1123,7 @@ class ExportStatusBar:
 
     def build(
         self,
-        notice: ExportNotice,
+        notice: ExportNotice | MixdownNotice,
         *,
         busy: bool,
         on_retry: Callable[[], None],
@@ -901,7 +1133,7 @@ class ExportStatusBar:
         clipboard: ClipboardWriter | None = None,
         open_path: PathOpener | None = None,
     ) -> None:
-        if isinstance(notice, ExportSuccess):
+        if isinstance(notice, ExportSuccess | MixdownSuccess):
             self._success(notice, on_dismiss=on_dismiss)
             return
         self._failure(
@@ -915,7 +1147,12 @@ class ExportStatusBar:
             open_path=open_path,
         )
 
-    def _success(self, notice: ExportSuccess, *, on_dismiss: Callable[[], None]) -> None:
+    def _success(
+        self,
+        notice: ExportSuccess | MixdownSuccess,
+        *,
+        on_dismiss: Callable[[], None],
+    ) -> None:
         with ui.element("div").classes("sf-exportbar is-success").mark("export-success"):
             ui.icon("check", size="sm").classes("sf-exportbar-icon")
             with ui.element("div").classes("sf-exportbar-main"):
@@ -940,7 +1177,7 @@ class ExportStatusBar:
 
     def _failure(
         self,
-        notice: ExportFailure,
+        notice: ExportFailure | MixdownFailure,
         *,
         busy: bool,
         on_retry: Callable[[], None],
