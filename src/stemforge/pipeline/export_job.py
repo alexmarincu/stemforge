@@ -94,6 +94,7 @@ __all__ = [
     "STEM_ROLES",
     "ExportResult",
     "ExportTarget",
+    "encode_export_target",
     "english_target_label",
     "export_targets",
     "resolve_export_target",
@@ -308,8 +309,6 @@ def run_export_job(
     target_key = target.key if isinstance(target, ExportTarget) else str(target)
     target_title = target.title if isinstance(target, ExportTarget) else None
     cancel = ctx.cancel
-    log = ctx.log
-    emit = context_progress(ctx, _STAGE_CODE_BY_TEXT)
     cancel.check()
 
     resolved = resolve_export_target(
@@ -331,17 +330,65 @@ def run_export_job(
     if source is None:
         raise ValueError(f"source is not committed: {source_id}")
 
+    return encode_export_target(
+        ctx,
+        artifacts=artifacts,
+        media=media,
+        source=source,
+        target=resolved,
+        fmt=export_format,
+        destination_dir=destination_dir,
+        destination_name=destination_name,
+        section=section,
+    )
+
+
+def encode_export_target(
+    ctx: JobContext,
+    *,
+    artifacts: ArtifactStore,
+    media: MediaTool,
+    source: SourceArtifact,
+    target: ExportTarget,
+    fmt: ExportFormat,
+    destination_dir: Path,
+    destination_name: str | None = None,
+    section: Section | None = None,
+    progress: tuple[float, float] = (0.0, 1.0),
+    extra_manifest: Mapping[str, object] | None = None,
+    staging: Path | None = None,
+) -> ExportResult:
+    """Probe, encode, verify, hash, and commit one already-resolved target.
+
+    The target is a value: a normal Export resolves it from the committed
+    manifests, while a Mixdown hands over a synthetic target whose path is its
+    staged lossless mix. This seam owns the destination check, the encoder and
+    its tag/cover verification, the atomic write, and the manifest. ``progress``
+    maps the internal fractions (checking, encoding, tagging, writing) linearly
+    into the caller's Job slice. ``extra_manifest`` is merged at the manifest's
+    top level so a derived copy can record its own derivation.
+    """
+    export_format = ExportFormat(fmt)
+    cancel = ctx.cancel
+    log = ctx.log
     destination = Path(destination_dir).expanduser().absolute()
-    source_info = media.probe(resolved.path)
+    emit = context_progress(ctx, _STAGE_CODE_BY_TEXT)
+
+    def at(internal: float) -> float:
+        start, end = progress
+        return start + (end - start) * internal
+
+    cancel.check()
+    source_info = media.probe(target.path)
     duration_s = source_info.duration_s
     if duration_s <= 0:
         raise StemForgeError(
             errors.MEDIA_PROBE_FAILED,
             "the selected export target has no measurable duration",
             detail="duration",
-            context={"path": str(resolved.path)},
+            context={"path": str(target.path)},
         )
-    section = validated_section(section, duration_s=duration_s, path=resolved.path)
+    section = validated_section(section, duration_s=duration_s, path=target.path)
     encode_duration_s = (
         duration_s if section is None else section_length_samples(section) / SECTION_SAMPLE_RATE
     )
@@ -349,11 +396,11 @@ def run_export_job(
     base_name = (
         destination_base_name(destination_name, export_format.suffix)
         if destination_name
-        else resolved.base_name_for(section)
+        else target.base_name_for(section)
     )
 
     emit(
-        0.02,
+        at(0.02),
         STAGE_ENCODING,
         CodedText("checking the destination", code=DETAIL_EXPORT_CHECKING_DESTINATION),
     )
@@ -362,29 +409,29 @@ def run_export_job(
     require_free_space(destination, required_bytes, floor=0)
     cancel.check()
 
-    staging = artifacts.stage(ctx.job_id)
+    staging_dir = staging if staging is not None else artifacts.stage(ctx.job_id)
     try:
-        encoded = staging / f"export{export_format.suffix}"
+        encoded = staging_dir / f"export{export_format.suffix}"
         emit(
-            0.05,
+            at(0.05),
             STAGE_ENCODING,
             CodedText(
                 english_target_label(
-                    resolved.role,
-                    resolved.semitones,
-                    resolved.speed_percent,
+                    target.role,
+                    target.semitones,
+                    target.speed_percent,
                 ),
-                code=resolved.label.key,
-                context=resolved.label.context,
+                code=target.label.key,
+                context=target.label.context,
             ),
         )
         try:
             media.encode_export(
-                resolved.path,
+                target.path,
                 encoded,
                 fmt=export_format,
                 metadata=_metadata_record(source.manifest),
-                gain_db=resolved.gain_db,
+                gain_db=target.gain_db,
                 cover=_cover_for(source, export_format),
                 cancel=cancel,
                 log=log,
@@ -404,7 +451,7 @@ def run_export_job(
             raise
 
         emit(
-            0.60,
+            at(0.60),
             STAGE_TAGGING,
             CodedText("verifying tags and cover", code=DETAIL_EXPORT_VERIFYING_TAGS),
         )
@@ -418,7 +465,7 @@ def run_export_job(
         size_bytes = encoded.stat().st_size
 
         emit(
-            0.80,
+            at(0.80),
             STAGE_WRITING,
             CodedText("writing the file", code=DETAIL_EXPORT_WRITING_FILE),
         )
@@ -431,8 +478,8 @@ def run_export_job(
             required=required_bytes,
         )
         manifest = _manifest(
-            source_id=source_id,
-            target=resolved,
+            source_id=source.source_id,
+            target=target,
             fmt=export_format,
             info=output_info,
             destination=final_path,
@@ -441,14 +488,15 @@ def run_export_job(
             metadata=_metadata_record(source.manifest),
             cover=_cover_for(source, export_format),
             section=section,
+            extra_manifest=extra_manifest,
         )
         log.info("export manifest %s", json.dumps(manifest, sort_keys=True, ensure_ascii=False))
         return ExportResult(
             path=final_path,
             fmt=export_format,
-            source_id=source_id,
-            target_key=resolved.key,
-            gain_db=resolved.gain_db,
+            source_id=source.source_id,
+            target_key=target.key,
+            gain_db=target.gain_db,
             duration_s=output_info.duration_s,
             size_bytes=size_bytes,
             sha256=digest,
@@ -837,6 +885,7 @@ def _manifest(
     metadata: CanonicalMetadata,
     cover: Path | None,
     section: Section | None,
+    extra_manifest: Mapping[str, object] | None = None,
 ) -> dict[str, object]:
     manifest: dict[str, object] = {
         "kind": "export",
@@ -869,6 +918,8 @@ def _manifest(
             "end_sample": section.end_sample,
             "duration_s": section_length_samples(section) / SECTION_SAMPLE_RATE,
         }
+    if extra_manifest is not None:
+        manifest.update(extra_manifest)
     return manifest
 
 

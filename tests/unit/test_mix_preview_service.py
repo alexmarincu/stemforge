@@ -66,11 +66,12 @@ class _MixMedia:
         dst: Path,
         *,
         presentation_gain_db: float,
+        deferred_gain_db: float = 0.0,
         fmt: MixFormat = MixFormat.FLAC,
         cancel: CancelToken,
         log: logging.Logger,
     ) -> MixResult:
-        del log
+        del log, deferred_gain_db
         cancel.check()
         self.calls.append((tuple(stems), dst, presentation_gain_db, fmt))
         self.started.set()

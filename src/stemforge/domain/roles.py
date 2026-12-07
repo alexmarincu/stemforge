@@ -20,6 +20,7 @@ __all__ = [
     "OUTPUT_ROLES",
     "PRIMARY_OUTPUT_ROLES",
     "STEM_ROLES",
+    "audible_roles",
     "mixer_roles",
     "non_vocal_roles",
     "presentation_roles",
@@ -68,6 +69,22 @@ def mixer_roles(stems: Iterable[str]) -> tuple[str, ...]:
     that set is the whole rule.
     """
     return tuple(role for role in presentation_roles(stems) if role in ALL_STEM_ROLES)
+
+
+def audible_roles(channels: Iterable[tuple[str, bool, bool]]) -> tuple[str, ...]:
+    """The roles that sound, in their supplied order, under Mute/Solo.
+
+    Each tuple is ``(role, muted, soloed)``. A muted role never sounds and never
+    activates Solo filtering, so a soloed-but-muted role cannot silence the rest
+    by accident. Otherwise Solo narrows the set to the soloed roles; with no
+    audible Solo, every unmuted role sounds. The Mixer, the media engine, and the
+    Mixdown all apply this one rule.
+    """
+    ordered = tuple(channels)
+    soloed = tuple(role for role, muted, is_soloed in ordered if is_soloed and not muted)
+    if soloed:
+        return soloed
+    return tuple(role for role, muted, _ in ordered if not muted)
 
 
 def non_vocal_roles(stems: Iterable[str]) -> tuple[str, ...]:

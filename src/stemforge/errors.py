@@ -52,6 +52,8 @@ MEDIA_VALIDATION_FAILED: Final = "media.validation_failed"
 # export.*
 EXPORT_WRITE_FAILED: Final = "export.write_failed"
 EXPORT_ORIGINAL_UNAVAILABLE: Final = "export.original_unavailable"
+EXPORT_MIXDOWN_SILENT: Final = "export.mixdown_silent"
+EXPORT_MIXDOWN_SOURCE_CHANGED: Final = "export.mixdown_source_changed"
 
 # logging.*
 LOGGING_OPEN_FAILED: Final = "logging.open_failed"
@@ -113,6 +115,8 @@ ALL_CODES: Final[frozenset[str]] = frozenset(
         MEDIA_VALIDATION_FAILED,
         EXPORT_WRITE_FAILED,
         EXPORT_ORIGINAL_UNAVAILABLE,
+        EXPORT_MIXDOWN_SILENT,
+        EXPORT_MIXDOWN_SOURCE_CHANGED,
         LOGGING_OPEN_FAILED,
         STORAGE_DISK_FULL,
         STORAGE_CACHE_FULL,

@@ -1506,6 +1506,30 @@ def test_a_boosted_flac_request_falls_back_to_float_wav(
     _assert_no_partials(out_dir)
 
 
+def test_a_deferred_gain_stages_a_quiet_sum_as_float_wav_without_applying_it(
+    tool: FfmpegTool, fixtures: Fixtures, out_dir: Path
+) -> None:
+    result = tool.mix_stems(
+        [_mix_input("drums", fixtures.stem_a)],
+        out_dir / "deferred.flac",
+        presentation_gain_db=0.0,
+        deferred_gain_db=9.0,
+        cancel=CancelToken(),
+        log=_logger(),
+    )
+
+    samples = _read_samples(_ffmpeg_of(tool), result.path)
+    expected_peak = 20 * math.log10(0.4)
+
+    assert result.format is MixFormat.WAV
+    assert result.path == out_dir / "deferred.wav"
+    assert tool.probe(result.path).codec == "pcm_f32le"
+    assert abs(result.peak_dbfs - expected_peak) <= 0.05
+    assert result.peak_dbfs <= 0.0
+    assert max(abs(sample) for sample in samples) <= 0.45
+    _assert_no_partials(out_dir)
+
+
 def test_a_quiet_mix_reports_a_peak_at_or_below_full_scale(
     tool: FfmpegTool, fixtures: Fixtures, out_dir: Path
 ) -> None:

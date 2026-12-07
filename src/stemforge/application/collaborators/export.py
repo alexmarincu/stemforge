@@ -9,16 +9,19 @@ from pathlib import Path
 from types import MappingProxyType
 
 from stemforge import errors
+from stemforge.application.renders import render_views
 from stemforge.application.state import JobLedger, WorkspaceState
 from stemforge.application.views import (
     ExportBatchItem,
     ExportBatchResult,
     ExportedFile,
     ImportedFile,
+    MixerState,
     SavedOriginal,
 )
 from stemforge.artifacts import ArtifactStore
 from stemforge.domain.models import (
+    NEUTRAL_SPEED_PERCENT,
     ExportBatchItemState,
     JobKind,
     JobState,
@@ -34,9 +37,20 @@ from stemforge.pipeline.export_batch_job import (
     batch_targets,
     run_export_batch_job,
 )
-from stemforge.pipeline.export_job import ExportTarget, resolve_export_target, run_export_job
+from stemforge.pipeline.export_job import (
+    ExportResult,
+    ExportTarget,
+    resolve_export_target,
+    run_export_job,
+)
 from stemforge.pipeline.export_job import export_targets as enumerate_export_targets
 from stemforge.pipeline.export_names import suggest_base_name, unique_export_path
+from stemforge.pipeline.mix_source import resolve_mix_source
+from stemforge.pipeline.mixdown_job import (
+    MixdownChannel,
+    MixdownSnapshot,
+    run_mixdown_job,
+)
 from stemforge.pipeline.save_original_job import require_native_file, run_save_original_job
 from stemforge.settings import SettingsStore
 
@@ -327,6 +341,137 @@ class ExportService:
             source_id=found.source_id,
         )
 
+    def freeze_mixdown(
+        self,
+        track: Track | str,
+        version_key: str,
+        state: MixerState,
+        section: Section | None,
+    ) -> MixdownSnapshot | None:
+        """Freeze one Output version's Mixdown inputs and the current balance.
+
+        ``None`` means the version carries no usable Stems, so the action is
+        unavailable. The snapshot records the resolver's fingerprint and duration
+        and each resolved role's Mixer controls in source role order; a Render
+        version's pitch and Speed come from the existing render view.
+        """
+        found = self._find_track(track)
+        if found is None:
+            raise KeyError(track.track_id if isinstance(track, Track) else track)
+        resolved = resolve_mix_source(
+            self._artifacts,
+            source_id=found.source_id,
+            version_key=version_key,
+            track_duration_s=found.duration_s or 0.0,
+        )
+        if resolved is None:
+            return None
+        channels = tuple(
+            MixdownChannel(
+                role=role,
+                gain_db=state.channel(role).gain_db,
+                muted=state.channel(role).muted,
+                soloed=state.channel(role).soloed,
+            )
+            for role in resolved.roles
+        )
+        semitones = 0
+        speed_percent = NEUTRAL_SPEED_PERCENT
+        if version_key != "original":
+            view = next(
+                (
+                    item
+                    for item in render_views(self._artifacts, found.source_id)
+                    if item.artifact.render_key == version_key
+                ),
+                None,
+            )
+            if view is not None:
+                semitones = view.semitones
+                speed_percent = view.speed_percent
+        return MixdownSnapshot(
+            track_id=found.track_id,
+            source_id=found.source_id,
+            version_key=version_key,
+            title=found.title,
+            semitones=semitones,
+            speed_percent=speed_percent,
+            fingerprint=resolved.fingerprint,
+            duration_s=resolved.duration_s,
+            channels=channels,
+            section=section,
+        )
+
+    def submit_mixdown(
+        self,
+        track: Track | str,
+        snapshot: MixdownSnapshot,
+        fmt: ExportFormat | str,
+        destination_dir: Path | str,
+        *,
+        destination_name: str | None = None,
+    ) -> str:
+        """Queue one Mixdown Job for a frozen snapshot and return its id.
+
+        The identity carries the frozen fingerprint and every channel's controls,
+        so two balances never dedupe while an identical repeat may. An empty
+        audible set is refused before a Job exists, matching the engine's
+        all-muted silence never becoming an Export outcome.
+        """
+        found = self._find_track(track)
+        if found is None:
+            raise KeyError(track.track_id if isinstance(track, Track) else track)
+        if snapshot.track_id != found.track_id or snapshot.source_id != found.source_id:
+            raise KeyError(snapshot.track_id)
+        media = self._media
+        if media is None:
+            raise StemForgeError(
+                errors.INTERNAL_UNEXPECTED,
+                "no media engine is configured for export",
+            )
+        if not snapshot.audible_roles:
+            raise StemForgeError(
+                errors.EXPORT_MIXDOWN_SILENT,
+                "no Stem is audible in the Mixdown",
+                detail="audible",
+                context={"track_id": found.track_id, "source_id": found.source_id},
+            )
+
+        export_format = ExportFormat(fmt)
+        destination = Path(destination_dir).expanduser().absolute()
+        identity: tuple[str, ...] = (
+            JobKind.EXPORT.value,
+            found.track_id,
+            snapshot.target_key,
+            snapshot.fingerprint,
+            *(
+                f"{channel.role}:{channel.gain_db:.6f}:{int(channel.muted)}:{int(channel.soloed)}"
+                for channel in snapshot.channels
+            ),
+            export_format.value,
+            str(destination),
+        )
+        if snapshot.section is not None:
+            identity += (f"section:{snapshot.section.start_sample}-{snapshot.section.end_sample}",)
+        identity += (destination_name or "-",)
+        job = Job(
+            kind=JobKind.EXPORT,
+            identity=identity,
+            title=found.title,
+            run=self._mixdown_run(
+                snapshot,
+                export_format,
+                destination,
+                media,
+                destination_name,
+            ),
+        )
+        return self._ledger.submit(
+            job,
+            track_id=found.track_id,
+            source_id=found.source_id,
+        )
+
     def export_result(self, job_id: str) -> ExportedFile | None:
         try:
             snapshot = self._ledger.snapshot(job_id)
@@ -473,15 +618,29 @@ class ExportService:
                 destination_name=destination_name,
                 section=section,
             )
-            return {
-                "path": str(result.path),
-                "format": result.fmt.value,
-                "size": str(result.size_bytes),
-                "duration_s": f"{result.duration_s:.6f}",
-                "gain_db": f"{result.gain_db:.6f}",
-                "sha256": result.sha256,
-                "manifest": json.dumps(result.manifest, sort_keys=True, ensure_ascii=False),
-            }
+            return _result_keys(result)
+
+        return run
+
+    def _mixdown_run(
+        self,
+        snapshot: MixdownSnapshot,
+        fmt: ExportFormat,
+        destination: Path,
+        media: MediaTool,
+        destination_name: str | None = None,
+    ) -> JobRun:
+        def run(ctx: JobContext) -> Mapping[str, str]:
+            result = run_mixdown_job(
+                ctx,
+                artifacts=self._artifacts,
+                media=media,
+                snapshot=snapshot,
+                fmt=fmt,
+                destination_dir=destination,
+                destination_name=destination_name,
+            )
+            return _result_keys(result)
 
         return run
 
@@ -571,6 +730,19 @@ class ExportService:
     def _find_track(self, track: Track | str) -> Track | None:
         track_id = track.track_id if isinstance(track, Track) else str(track)
         return self._workspace.find(track_id)
+
+
+def _result_keys(result: ExportResult) -> Mapping[str, str]:
+    """The runner's string result keys shared by a full Export and a Mixdown."""
+    return {
+        "path": str(result.path),
+        "format": result.fmt.value,
+        "size": str(result.size_bytes),
+        "duration_s": f"{result.duration_s:.6f}",
+        "gain_db": f"{result.gain_db:.6f}",
+        "sha256": result.sha256,
+        "manifest": json.dumps(result.manifest, sort_keys=True, ensure_ascii=False),
+    }
 
 
 def _batch_identity(

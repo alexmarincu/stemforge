@@ -26,7 +26,7 @@ from typing import Protocol, cast
 
 from stemforge import errors
 from stemforge.domain.cancellation import CancelToken
-from stemforge.domain.roles import ALL_STEM_ROLES
+from stemforge.domain.roles import ALL_STEM_ROLES, audible_roles
 from stemforge.domain.section import (
     CANONICAL_SAMPLE_RATE,
     Section,
@@ -335,6 +335,7 @@ class MediaTool(Protocol):
         dst: Path,
         *,
         presentation_gain_db: float,
+        deferred_gain_db: float = 0.0,
         fmt: MixFormat = MixFormat.FLAC,
         cancel: CancelToken,
         log: logging.Logger,
@@ -769,6 +770,7 @@ class FfmpegTool:
         dst: Path,
         *,
         presentation_gain_db: float,
+        deferred_gain_db: float = 0.0,
         fmt: MixFormat = MixFormat.FLAC,
         cancel: CancelToken,
         log: logging.Logger,
@@ -782,12 +784,19 @@ class FfmpegTool:
         returned peak is measured on the post-gain float sum before encoding, so
         it may exceed 0 dBFS. FLAC stores integer PCM and cannot represent that
         peak, so a hot mix is written as float WAV rather than clamped.
+
+        ``deferred_gain_db`` is a gain a later stage will apply, so it is never
+        added to the audio or the returned peak. It changes only the FLAC-versus-
+        float-WAV decision, keeping a quiet sum from clamping when the deferred
+        gain pushes it past full scale.
         """
         cancel.check()
         if not stems:
             raise ValueError("mix_stems needs at least one Stem")
         if not math.isfinite(presentation_gain_db):
             raise ValueError("presentation_gain_db must be finite")
+        if not math.isfinite(deferred_gain_db):
+            raise ValueError("deferred_gain_db must be finite")
         roles = [stem.role for stem in stems]
         if len(set(roles)) != len(roles):
             raise ValueError("each Stem role may appear at most once")
@@ -809,7 +818,7 @@ class FfmpegTool:
             cancel=cancel,
             log=log,
         )
-        actual = _mix_format_for_peak(fmt, peak_dbfs)
+        actual = _mix_format_for_peak(fmt, peak_dbfs + deferred_gain_db)
         target = _mix_target(dst, actual)
 
         argv, graph = self._mix_arguments(
@@ -1234,13 +1243,9 @@ def _as_float(value: object) -> float | None:
 
 
 def _audible_stems(stems: Sequence[StemMixInput]) -> tuple[StemMixInput, ...]:
-    """The Stems the Solo filter leaves in, in their supplied order.
-
-    Solo filtering activates only for a Soloed Stem that is not muted: a Mute
-    wins a Stem that carries both and cannot silence the rest by accident.
-    """
-    solo_active = any(stem.soloed and not stem.muted for stem in stems)
-    return tuple(stem for stem in stems if not stem.muted and (not solo_active or stem.soloed))
+    """The Stems the shared Mute/Solo rule leaves in, in their supplied order."""
+    sounding = set(audible_roles((stem.role, stem.muted, stem.soloed) for stem in stems))
+    return tuple(stem for stem in stems if stem.role in sounding)
 
 
 def _mix_format_for_peak(fmt: MixFormat, peak_dbfs: float) -> MixFormat:

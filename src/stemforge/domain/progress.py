@@ -15,6 +15,7 @@ from typing import Final, Protocol
 __all__ = [
     "DETAIL_CODES",
     "DETAIL_EXPORT_CHECKING_DESTINATION",
+    "DETAIL_EXPORT_MIXING_STEMS",
     "DETAIL_EXPORT_VERIFYING_TAGS",
     "DETAIL_EXPORT_WRITING_FILE",
     "DETAIL_IMPORT_NATIVE_FILE",
@@ -54,6 +55,7 @@ __all__ = [
     "STAGE_CODES",
     "STAGE_EXPORT_BATCH_ITEM",
     "STAGE_EXPORT_ENCODING",
+    "STAGE_EXPORT_MIXING",
     "STAGE_EXPORT_TAGGING",
     "STAGE_EXPORT_WRITING",
     "STAGE_IMPORT_DECODING",
@@ -120,6 +122,7 @@ STAGE_PITCH_SAVING: Final = "job.stage.pitch.saving"
 STAGE_PITCH_DONE: Final = "job.stage.pitch.done"
 
 STAGE_EXPORT_ENCODING: Final = "job.stage.export.encoding"
+STAGE_EXPORT_MIXING: Final = "job.stage.export.mixing"
 STAGE_EXPORT_TAGGING: Final = "job.stage.export.tagging"
 STAGE_EXPORT_WRITING: Final = "job.stage.export.writing"
 
@@ -160,6 +163,7 @@ STAGE_CODES: Final[frozenset[str]] = frozenset(
         STAGE_PITCH_SAVING,
         STAGE_PITCH_DONE,
         STAGE_EXPORT_ENCODING,
+        STAGE_EXPORT_MIXING,
         STAGE_EXPORT_TAGGING,
         STAGE_EXPORT_WRITING,
         STAGE_SAVE_ORIGINAL_COPYING,
@@ -207,6 +211,7 @@ DETAIL_PITCH_MEASURING_PEAK: Final = "job.detail.pitch.measuring_peak"
 DETAIL_PITCH_WRITING_MANIFEST: Final = "job.detail.pitch.writing_manifest"
 
 DETAIL_EXPORT_CHECKING_DESTINATION: Final = "job.detail.export.checking_destination"
+DETAIL_EXPORT_MIXING_STEMS: Final = "job.detail.export.mixing_stems"
 DETAIL_EXPORT_VERIFYING_TAGS: Final = "job.detail.export.verifying_tags"
 DETAIL_EXPORT_WRITING_FILE: Final = "job.detail.export.writing_file"
 
@@ -249,6 +254,7 @@ DETAIL_CODES: Final[frozenset[str]] = frozenset(
         DETAIL_PITCH_MEASURING_PEAK,
         DETAIL_PITCH_WRITING_MANIFEST,
         DETAIL_EXPORT_CHECKING_DESTINATION,
+        DETAIL_EXPORT_MIXING_STEMS,
         DETAIL_EXPORT_VERIFYING_TAGS,
         DETAIL_EXPORT_WRITING_FILE,
         DETAIL_SAVE_ORIGINAL_CHECKING_DESTINATION,

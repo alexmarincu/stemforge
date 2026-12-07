@@ -78,12 +78,14 @@ def _mix(
     stems: list[StemMixInput],
     *,
     presentation_gain_db: float = 0.0,
+    deferred_gain_db: float = 0.0,
     dst: Path = Path("/tmp/mix.flac"),
 ) -> MixResult:
     return tools.mix_stems(
         stems,
         dst,
         presentation_gain_db=presentation_gain_db,
+        deferred_gain_db=deferred_gain_db,
         cancel=CancelToken(),
         log=logging.getLogger("stemforge.tests.media"),
     )
@@ -110,3 +112,11 @@ def test_mix_stems_rejects_a_non_finite_presentation_gain(gain: float) -> None:
 
     with pytest.raises(ValueError, match="presentation_gain_db"):
         _mix(tool, [_input("drums")], presentation_gain_db=gain)
+
+
+@pytest.mark.parametrize("gain", [math.nan, math.inf, -math.inf])
+def test_mix_stems_rejects_a_non_finite_deferred_gain(gain: float) -> None:
+    tool = FfmpegTool(ffmpeg_path=_MISSING_FFMPEG, ffprobe_path=_MISSING_FFPROBE)
+
+    with pytest.raises(ValueError, match="deferred_gain_db"):
+        _mix(tool, [_input("drums")], deferred_gain_db=gain)

@@ -36,6 +36,7 @@ from stemforge.jobs.models import JobSnapshot
 from stemforge.jobs.runner import JobRunner
 from stemforge.models import ModelCatalog, ModelSpec, ModelStatus, ModelStore, load_specs
 from stemforge.pipeline.export_job import ExportTarget as ExportTarget
+from stemforge.pipeline.mixdown_job import MixdownSnapshot
 from stemforge.pipeline.model_job import Transport
 from stemforge.platform import resources
 from stemforge.platform.paths import AppPaths
@@ -536,6 +537,34 @@ class WorkspaceService:
     def export_result(self, job_id: str) -> ExportedFile | None:
         """Return the finished file's facts, or ``None`` before success."""
         return self._export.export_result(job_id)
+
+    def freeze_mixdown(
+        self,
+        track: Track | str,
+        version_key: str,
+        state: MixerState,
+        section: Section | None,
+    ) -> MixdownSnapshot | None:
+        """Freeze one Output version's Mixdown inputs and the current balance."""
+        return self._export.freeze_mixdown(track, version_key, state, section)
+
+    def submit_mixdown(
+        self,
+        track: Track | str,
+        snapshot: MixdownSnapshot,
+        fmt: ExportFormat | str,
+        destination_dir: Path | str,
+        *,
+        destination_name: str | None = None,
+    ) -> str:
+        """Queue one Mixdown Job for a frozen snapshot and return its id."""
+        return self._export.submit_mixdown(
+            track,
+            snapshot,
+            fmt,
+            destination_dir,
+            destination_name=destination_name,
+        )
 
     def preview_export(
         self,
