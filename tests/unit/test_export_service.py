@@ -1529,6 +1529,25 @@ def _mixer(roles=("vocals", "drums", "bass", "other")) -> MixerState:
     return MixerState.neutral(roles)
 
 
+def test_mixdown_availability_requires_a_media_engine_and_stems(tmp_path: Path) -> None:
+    service, store, _, workspace = _service(tmp_path)
+    _commit_source(store)
+    _commit_separation(store)
+    track = _add_track(store, workspace)
+
+    assert service.mixdown_available(track, "original") is True
+    assert service.mixdown_available(track, "render-without-stems") is False
+
+
+def test_mixdown_availability_is_false_without_a_media_engine(tmp_path: Path) -> None:
+    service, store, _, workspace = _service(tmp_path, with_media=False)
+    _commit_source(store)
+    _commit_separation(store)
+    track = _add_track(store, workspace)
+
+    assert service.mixdown_available(track, "original") is False
+
+
 def test_freezing_a_mixdown_captures_the_version_and_balance(tmp_path: Path) -> None:
     service, store, _, workspace = _service(tmp_path)
     _commit_source(store)

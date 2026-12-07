@@ -884,7 +884,7 @@ def test_the_startup_sweep_deletes_a_leftover_mix(harness: Harness) -> None:
     assert not leftover.exists()
 
 
-async def test_degraded_preview_hides_the_mixer_and_starts_no_render(
+async def test_degraded_preview_keeps_the_mixer_editable_and_starts_no_render(
     tmp_path: Path,
 ) -> None:
     report = preflight.PreflightReport(
@@ -911,8 +911,13 @@ async def test_degraded_preview_hides_the_mixer_and_starts_no_render(
         await user.should_see(marker="playback-banner")
         await user.should_see(content=i18n.t("error.preflight.preview_unavailable.headline"))
         await user.should_see(content=i18n.t("error.preflight.preview_unavailable.action"))
-        assert _count(user, "mixer-card") == 0
+        assert _count(user, "mixer-card") == 1
         assert _count(user, "mixer-toggle") == 0
+        assert _count(user, "mixer-unavailable") == 0
+        assert _count(user, "mixer-export") == 1
+        assert _enabled(user, "mixer-export") is True
+        for role in FOUR_STEMS:
+            assert "disabled" not in _only(user, f"mixer-gain-{role}").props
         assert harness.media.mix_calls == 0
         assert harness.service.mix_preview_target(TRACK_ID).status == "idle"
 
@@ -934,6 +939,8 @@ async def test_a_missing_master_disables_the_mixer_and_shows_the_separation_repa
         assert _count(user, "mixer-card") == 1
         assert _count(user, "mixer-toggle") == 1
         assert _enabled(user, "mixer-toggle") is False
+        assert _count(user, "mixer-export") == 1
+        assert _enabled(user, "mixer-export") is False
         assert _count(user, "mixer-unavailable") == 1
         assert "sf-output-repair" in _classes(user, "mixer-unavailable")
         assert "sf-mixer-unavailable" not in _classes(user, "mixer-unavailable")
@@ -1467,6 +1474,10 @@ async def test_every_mixer_and_transport_control_has_an_accessible_name(
             assert _only(user, f"mixer-db-{role}").props["aria-label"] == f"Mixer gain for {stem}"
 
         assert _only(user, "mixer-reset").props["aria-label"] == "Reset"
+        mixdown = _only(user, "mixer-export")
+        assert mixdown.props["aria-label"] == i18n.t("page.mixer_export_mixdown")
+        assert mixdown.text == i18n.t("page.mixer_export_mixdown")
+        assert "disabled" not in mixdown.props
         toggle = _only(user, "mixer-toggle")
         assert toggle.props["aria-label"] == "Mixer"
         assert toggle.props["aria-pressed"] == "false"

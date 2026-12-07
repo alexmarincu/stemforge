@@ -24,10 +24,14 @@ from nicegui.testing.user_simulation import user_simulation
 from stemforge import errors, i18n
 from stemforge.application import ServiceEngines, WorkspaceService
 from stemforge.artifacts import ArtifactStore
+from stemforge.domain.models import JobKind, OriginKind, Source, SourceMetadata, Track
+from stemforge.domain.workspace import Workspace
 from stemforge.engines.media import ExportFormat
 from stemforge.errors import StemForgeError
 from stemforge.integration.dialogs import NativeSaveDialog, normalize_selected_paths
+from stemforge.jobs.job import Job
 from stemforge.jobs.runner import JobRunner
+from stemforge.platform import preflight
 from stemforge.platform.paths import AppPaths
 from stemforge.settings import SettingsStore
 from stemforge.ui import page
@@ -96,14 +100,16 @@ def _file_entry(name: str, role: str, data: bytes) -> Mapping[str, object]:
 @dataclass
 class Harness:
     root: Path
-    media: FakeMedia
+    media: FakeMedia | None
     open_dialog: FakeOpenDialog
     save_backend: FakeSaveBackend
     folder_dialog: FakeFolderDialog
+    preflight_report: preflight.PreflightReport | None = None
     paths: AppPaths = field(init=False)
     settings: SettingsStore = field(init=False)
     artifacts: ArtifactStore = field(init=False)
     runner: JobRunner = field(init=False)
+    workspace: Workspace = field(init=False)
     service: WorkspaceService = field(init=False)
     context: page.UiContext = field(init=False)
 
@@ -112,19 +118,53 @@ class Harness:
         self.settings = SettingsStore(self.paths)
         self.artifacts = ArtifactStore(self.paths)
         self.runner = JobRunner(paths=self.paths)
+        self.workspace = Workspace()
         self.service = WorkspaceService(
             self.settings,
             paths=self.paths,
             artifacts=self.artifacts,
             runner=self.runner,
             engines=ServiceEngines(media=self.media),
+            workspace=self.workspace,
         )
         self.context = page.UiContext(
             service=self.service,
             dialogs=self.open_dialog,
             save_dialog=NativeSaveDialog(backend=self.save_backend),
             folder_dialog=self.folder_dialog,
+            preflight=self.preflight_report,
         )
+
+    def add_track(self, name: str = "Song.wav") -> Track:
+        """Add a Track without an Import Job, for a service without media."""
+        stem = Path(name).stem
+        source_id = f"source-{stem.lower()}"
+        staging = self.artifacts.stage(f"ui-mixdown-source-{source_id}")
+        canonical = f"canonical-{source_id}".encode()
+        (staging / "canonical.wav").write_bytes(canonical)
+        self.artifacts.commit_source(
+            staging,
+            source_id,
+            {
+                "schema_version": 1,
+                "kind": "source",
+                "source_id": source_id,
+                "metadata": {"title": stem, "duration_s": DURATION_S},
+                "files": [_file_entry("canonical.wav", "canonical", canonical)],
+            },
+        )
+        track = Track(
+            track_id=f"track-{stem.lower()}",
+            source=Source(
+                source_id=source_id,
+                origin=f"/music/{name}",
+                origin_kind=OriginKind.FILE,
+                metadata=SourceMetadata(title=stem, duration_s=DURATION_S),
+            ),
+            title=stem,
+        )
+        self.workspace.add_track(track)
+        return track
 
     def source_file(self, name: str = "My Song.WAV") -> Path:
         path = self.root / name
@@ -780,9 +820,14 @@ async def test_mute_solo_and_gain_reach_the_job_unchanged(harness: Harness) -> N
         user.find(marker="mixer-export").click()
         await user.should_see(marker="export-sheet")
         assert _only(user, "export-mixdown-gain-vocals").text == "+3.0 dB"
-        assert _only(user, "export-mixdown-state-vocals").text == ""
+        assert _only(user, "export-mixdown-state-vocals").text == i18n.t(
+            "export.mixdown.muted_by_solo"
+        )
         assert _only(user, "export-mixdown-state-drums").text == i18n.t("export.mixdown.muted")
         assert _only(user, "export-mixdown-state-bass").text == i18n.t("export.mixdown.soloed")
+        assert _only(user, "export-mixdown-state-other").text == i18n.t(
+            "export.mixdown.muted_by_solo"
+        )
 
         destination = harness.root / "exports"
         destination.mkdir()
@@ -969,3 +1014,254 @@ async def test_the_mixer_action_opens_the_sheet_with_the_version_and_balance(
             assert _only(user, f"export-mixdown-stem-{role}").text == i18n.t(f"role.{role}")
             assert _only(user, f"export-mixdown-gain-{role}").text == "0.0 dB"
             assert _only(user, f"export-mixdown-state-{role}").text == ""
+
+
+async def test_a_missing_media_engine_disables_the_action_without_raising(
+    tmp_path: Path,
+) -> None:
+    harness = Harness(
+        root=tmp_path,
+        media=None,
+        open_dialog=FakeOpenDialog(),
+        save_backend=FakeSaveBackend(),
+        folder_dialog=FakeFolderDialog(),
+    )
+    track = harness.add_track()
+    harness.add_separation(track.source_id)
+    harness.runner.start()
+    try:
+        async for user, _workspace_page in _open_page(harness):
+            await user.should_see(marker=f"track-row-{track.track_id}")
+            user.find(marker=f"track-row-{track.track_id}").click()
+            await user.should_see(marker="mixer-card")
+
+            assert harness.service.mixdown_available(track, "original") is False
+            assert _count(user, "mixer-export") == 1
+            assert _enabled(user, "mixer-export") is False
+    finally:
+        harness.runner.stop(timeout=10)
+
+
+async def test_a_separation_in_flight_disables_the_action_until_it_finishes(
+    harness: Harness,
+) -> None:
+    gate = threading.Event()
+    started = threading.Event()
+
+    def wait(_ctx) -> None:
+        started.set()
+        gate.wait(10)
+
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        await _with_separation(harness, user, workspace_page, track_id)
+
+        job_id = harness.runner.submit(
+            Job(kind=JobKind.SEPARATE, identity=("mixdown-active",), run=wait)
+        )
+        assert await asyncio.to_thread(started.wait, 5)
+        with user:
+            workspace_page._separation_jobs[job_id] = track_id
+            workspace_page._detail.refresh()
+        await asyncio.sleep(0)
+
+        assert _enabled(user, "mixer-export") is False
+        user.find(marker="mixer-export").click()
+        await asyncio.sleep(0)
+        assert _count(user, "export-sheet") == 0
+
+        gate.set()
+        assert await asyncio.to_thread(harness.runner.wait_idle, 15) is True
+        with user:
+            workspace_page._detail.refresh()
+        await asyncio.sleep(0)
+        assert _enabled(user, "mixer-export") is True
+
+
+async def test_an_unrelated_job_does_not_disable_the_action(harness: Harness) -> None:
+    gate = threading.Event()
+    started = threading.Event()
+
+    def wait(_ctx) -> None:
+        started.set()
+        gate.wait(10)
+
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        await _with_separation(harness, user, workspace_page, track_id)
+
+        harness.runner.submit(Job(kind=JobKind.EXPORT, identity=("unrelated",), run=wait))
+        assert await asyncio.to_thread(started.wait, 5)
+        with user:
+            workspace_page.poll()
+        await asyncio.sleep(0)
+
+        assert _enabled(user, "mixer-export") is True
+        user.find(marker="mixer-export").click()
+        await user.should_see(marker="export-sheet")
+
+        gate.set()
+        assert await asyncio.to_thread(harness.runner.wait_idle, 15) is True
+
+
+async def test_a_failed_preview_render_leaves_the_action_enabled_and_exports(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        await _with_separation(harness, user, workspace_page, track_id)
+
+        harness.media.fail_mix = StemForgeError(
+            errors.MEDIA_ENCODE_FAILED,
+            "fake mix failure",
+        )
+        user.find(marker="mixer-toggle").click()
+        failed = await _wait_mix(harness)
+        assert failed.status == "failed"
+        with user:
+            workspace_page.poll()
+        await user.should_see(marker="mixer-error")
+        assert _count(user, "mixer-retry") == 1
+        assert _enabled(user, "mixer-export") is True
+
+        harness.media.fail_mix = None
+        destination = harness.root / "exports"
+        destination.mkdir()
+        harness.save_backend.results = [str(destination / "AfterFailure.wav")]
+        user.find(marker="mixer-export").click()
+        await user.should_see(marker="export-sheet")
+        user.find(marker="export-confirm").click()
+        await user.should_not_see(marker="export-sheet", retries=20)
+        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+
+        assert (destination / "AfterFailure.wav").is_file()
+        _assert_no_partial(destination)
+
+
+@pytest.mark.parametrize("peak", [0.0, None])
+async def test_a_non_positive_peak_has_no_clipping_warning_and_still_exports(
+    harness: Harness,
+    peak: float | None,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        await _with_separation(harness, user, workspace_page, track_id)
+        if peak is not None:
+            harness.media.mix_peak_dbfs = peak
+            user.find(marker="mixer-toggle").click()
+            target = await _wait_mix(harness)
+            assert target.clip_peak_dbfs == peak
+            with user:
+                workspace_page.poll()
+
+        destination = harness.root / "exports"
+        destination.mkdir()
+        harness.save_backend.results = [str(destination / "Unclipped.wav")]
+        user.find(marker="mixer-export").click()
+        await user.should_see(marker="export-sheet")
+        assert _count(user, "export-mixdown-clipping") == 0
+        assert _enabled(user, "export-confirm") is True
+        user.find(marker="export-confirm").click()
+        await user.should_not_see(marker="export-sheet", retries=20)
+        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+
+        assert (destination / "Unclipped.wav").is_file()
+
+
+async def test_a_stem_muted_by_another_stem_solo_is_legible_in_the_balance(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        await _with_separation(harness, user, workspace_page, track_id)
+        await _click_toggle(user, "mixer-solo-vocals")
+
+        user.find(marker="mixer-export").click()
+        await user.should_see(marker="export-sheet")
+
+        assert _only(user, "export-mixdown-state-vocals").text == i18n.t("export.mixdown.soloed")
+        for role in ("drums", "bass", "other"):
+            assert _only(user, f"export-mixdown-state-{role}").text == i18n.t(
+                "export.mixdown.muted_by_solo"
+            )
+            assert "is-muted" in _only(user, f"export-mixdown-channel-{role}").classes
+
+
+async def test_the_mixdown_action_and_sheet_controls_are_accessible(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        await _with_separation(harness, user, workspace_page, track_id)
+
+        action = _only(user, "mixer-export")
+        assert action.props["aria-label"] == i18n.t("page.mixer_export_mixdown")
+        assert "disabled" not in action.props
+
+        user.find(marker="mixer-export").click()
+        await user.should_see(marker="export-sheet")
+        for fmt in (ExportFormat.WAV24, ExportFormat.FLAC24, ExportFormat.MP3_320):
+            row = _only(user, f"export-format-{fmt.value}")
+            assert row.props["role"] == "radio"
+            assert row.props["tabindex"] == "0"
+            assert row.props["aria-label"] == i18n.t(
+                "export.format_option",
+                format=i18n.t(f"export.format.{fmt.value}"),
+            )
+            assert row.props["aria-checked"] in {"true", "false"}
+
+        assert _only(user, "export-cancel").props["aria-label"] == i18n.t("common.cancel")
+        assert _only(user, "export-confirm").props["aria-label"] == i18n.t("common.export")
+
+
+async def test_a_degraded_preview_mode_still_exports_a_mixdown(
+    tmp_path: Path,
+) -> None:
+    report = preflight.PreflightReport(
+        checks=(
+            preflight.CheckResult(
+                name=preflight.CHECK_PREVIEW,
+                status=preflight.STATUS_DEGRADED,
+                message="GStreamer is missing mpg123audiodec.",
+                fatal=False,
+            ),
+        ),
+        fail_on_degraded=False,
+    )
+    harness = Harness(
+        root=tmp_path,
+        media=FakeMedia(duration_s=DURATION_S),
+        open_dialog=FakeOpenDialog(),
+        save_backend=FakeSaveBackend(),
+        folder_dialog=FakeFolderDialog(),
+        preflight_report=report,
+    )
+    harness.runner.start()
+    try:
+        async for user, workspace_page in _open_page(harness):
+            track_id = await _import(harness, user, workspace_page)
+            await _with_separation(harness, user, workspace_page, track_id)
+
+            await user.should_see(marker="playback-banner")
+            assert _count(user, "mixer-card") == 1
+            assert _count(user, "mixer-toggle") == 0
+            assert _count(user, "mixer-unavailable") == 0
+            assert _enabled(user, "mixer-export") is True
+            assert harness.media.mix_calls == 0
+            assert harness.service.mix_preview_target(track_id).status == "idle"
+
+            destination = harness.root / "exports"
+            destination.mkdir()
+            harness.save_backend.results = [str(destination / "Degraded.wav")]
+            user.find(marker="mixer-export").click()
+            await user.should_see(marker="export-sheet")
+            user.find(marker="export-confirm").click()
+            await user.should_not_see(marker="export-sheet", retries=20)
+            await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+
+            assert (destination / "Degraded.wav").is_file()
+            _assert_no_partial(destination)
+            # The one mix call belongs to the Mixdown Job, never a Preview.
+            assert harness.media.mix_calls == 1
+    finally:
+        harness.runner.stop(timeout=10)
