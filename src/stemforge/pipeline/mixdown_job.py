@@ -47,7 +47,7 @@ from stemforge.pipeline.export_job import (
     validated_section,
 )
 from stemforge.pipeline.export_names import section_suffix, suggest_base_name
-from stemforge.pipeline.mix_source import resolve_mix_source
+from stemforge.pipeline.mix_source import ORIGINAL_VERSION, resolve_mix_source
 
 __all__ = [
     "MixdownChannel",
@@ -244,7 +244,7 @@ def run_mixdown_job(
             gain_db=resolved.presentation_gain_db,
             semitones=snapshot.semitones,
             scope="mixdown",
-            render_key=None if snapshot.version_key == "original" else snapshot.version_key,
+            render_key=None if snapshot.version_key == ORIGINAL_VERSION else snapshot.version_key,
             title=snapshot.title,
             speed_percent=snapshot.speed_percent,
             duration_s=resolved.duration_s,

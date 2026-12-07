@@ -8,7 +8,13 @@ from typing import Final
 from urllib.parse import quote
 
 from stemforge.application.identity import separation_key
-from stemforge.application.renders import RenderView, render_scope, render_semitones, render_views
+from stemforge.application.renders import (
+    RenderView,
+    render_scope,
+    render_semitones,
+    render_view,
+    render_views,
+)
 from stemforge.application.state import WorkspaceState
 from stemforge.application.views import PreviewTarget, WaveformView
 from stemforge.artifacts import ArtifactStore, RenderArtifact
@@ -129,14 +135,7 @@ class PreviewService:
         role its manifest recorded, from Vocals through Other. The key is stable
         and unique across versions so the single player can tell the rows apart.
         """
-        view = next(
-            (
-                item
-                for item in render_views(self._artifacts, track.source_id)
-                if item.artifact.render_key == render_key
-            ),
-            None,
-        )
+        view = render_view(self._artifacts, track.source_id, render_key)
         if view is None:
             return None
         return self.render_member_targets(view).get(role)

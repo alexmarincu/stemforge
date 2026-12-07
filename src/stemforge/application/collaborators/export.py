@@ -9,7 +9,7 @@ from pathlib import Path
 from types import MappingProxyType
 
 from stemforge import errors
-from stemforge.application.renders import render_views
+from stemforge.application.renders import render_view
 from stemforge.application.state import JobLedger, WorkspaceState
 from stemforge.application.views import (
     ExportBatchItem,
@@ -45,7 +45,11 @@ from stemforge.pipeline.export_job import (
 )
 from stemforge.pipeline.export_job import export_targets as enumerate_export_targets
 from stemforge.pipeline.export_names import suggest_base_name, unique_export_path
-from stemforge.pipeline.mix_source import resolve_mix_source
+from stemforge.pipeline.mix_source import (
+    ORIGINAL_VERSION,
+    mixer_channel_part,
+    resolve_mix_source,
+)
 from stemforge.pipeline.mixdown_job import (
     MixdownChannel,
     MixdownSnapshot,
@@ -342,11 +346,10 @@ class ExportService:
         )
 
     def mixdown_available(self, track: Track | str, version_key: str) -> bool:
-        """Whether a Mixdown can be offered for one Output version.
+        """Whether a configured media engine and a resolved mix source exist.
 
-        A configured media engine and every required Stem master are both
-        prerequisites; a missing one disables the action exactly as a missing
-        master does, rather than raising when the user reaches it.
+        Resolution returns ``None`` for a missing master, so this answers
+        without raising when the user reaches the action.
         """
         found = self._find_track(track)
         if found is None or self._media is None:
@@ -368,12 +371,10 @@ class ExportService:
         state: MixerState,
         section: Section | None,
     ) -> MixdownSnapshot | None:
-        """Freeze one Output version's Mixdown inputs and the current balance.
+        """Assemble the resolver's fingerprint and each resolved role's Mixer controls.
 
-        ``None`` means the version carries no usable Stems, so the action is
-        unavailable. The snapshot records the resolver's fingerprint and duration
-        and each resolved role's Mixer controls in source role order; a Render
-        version's pitch and Speed come from the existing render view.
+        A Render version's Pitch and Speed come from its render view; ``None``
+        means the version carries no usable Stems.
         """
         found = self._find_track(track)
         if found is None:
@@ -397,15 +398,8 @@ class ExportService:
         )
         semitones = 0
         speed_percent = NEUTRAL_SPEED_PERCENT
-        if version_key != "original":
-            view = next(
-                (
-                    item
-                    for item in render_views(self._artifacts, found.source_id)
-                    if item.artifact.render_key == version_key
-                ),
-                None,
-            )
+        if version_key != ORIGINAL_VERSION:
+            view = render_view(self._artifacts, found.source_id, version_key)
             if view is not None:
                 semitones = view.semitones
                 speed_percent = view.speed_percent
@@ -431,12 +425,10 @@ class ExportService:
         *,
         destination_name: str | None = None,
     ) -> str:
-        """Queue one Mixdown Job for a frozen snapshot and return its id.
+        """Refuse silence, build the dedupe identity, and submit the Job.
 
-        The identity carries the frozen fingerprint and every channel's controls,
-        so two balances never dedupe while an identical repeat may. An empty
-        audible set is refused before a Job exists, matching the engine's
-        all-muted silence never becoming an Export outcome.
+        The identity carries the frozen fingerprint, every channel's controls,
+        the format, destination, Section, and chosen name.
         """
         found = self._find_track(track)
         if found is None:
@@ -465,7 +457,7 @@ class ExportService:
             snapshot.target_key,
             snapshot.fingerprint,
             *(
-                f"{channel.role}:{channel.gain_db:.6f}:{int(channel.muted)}:{int(channel.soloed)}"
+                mixer_channel_part(channel.role, channel.gain_db, channel.muted, channel.soloed)
                 for channel in snapshot.channels
             ),
             export_format.value,

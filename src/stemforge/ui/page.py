@@ -808,7 +808,8 @@ SHELL_CSS: Final = (
   color: var(--dim); text-align: right; }
 .sf-mixdown-state { min-width: 84px; flex: none; font-size: 10.5px; color: var(--muted);
   text-align: right; }
-.sf-mixdown-row.is-muted { opacity: 0.6; }
+.sf-mixdown-row.is-muted .sf-mixdown-stem,
+.sf-mixdown-row.is-muted .sf-mixdown-db { color: var(--muted); }
 .sf-imported-action { align-self: flex-start; margin-top: 4px; }
 .sf-export-footer { display: flex; justify-content: flex-end; gap: 8px;
   border-top: 1px solid var(--line); padding-top: 10px; }

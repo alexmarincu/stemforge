@@ -577,20 +577,10 @@ class ExportSheet:
                     )
 
     def _mixdown_summary(self, track: Track, snapshot: MixdownSnapshot) -> None:
-        fmt = self._formats.get(track.track_id, DEFAULT_FORMAT)
         with ui.element("div").classes("sf-export-summary"):
             if snapshot.section is not None:
                 self._section_facts(snapshot.section)
-            with ui.element("div").classes("sf-fact"):
-                ui.label(i18n.t("export.default_name")).classes("sf-fact-key")
-                ui.label(f"{snapshot.base_name}{fmt.suffix}").classes("sf-fact-value").mark(
-                    "export-default-name"
-                )
-            with ui.element("div").classes("sf-fact"):
-                ui.label(i18n.t("export.destination")).classes("sf-fact-key")
-                ui.label(self._destination_label()).classes("sf-fact-value").mark(
-                    "export-destination-hint"
-                )
+            self._name_and_destination_facts(track, snapshot.base_name)
 
     def _mixdown_clipping(self) -> None:
         peak = self._mixdown_clip_peak_dbfs
@@ -719,7 +709,6 @@ class ExportSheet:
                 )
 
     def _section_summary(self, track: Track, target: ExportTarget, section: Section) -> None:
-        fmt = self._formats.get(track.track_id, DEFAULT_FORMAT)
         with ui.element("div").classes("sf-export-summary"):
             with ui.element("div").classes("sf-fact"):
                 ui.label(i18n.t("export.source")).classes("sf-fact-key")
@@ -727,11 +716,9 @@ class ExportSheet:
                     "export-source-label"
                 )
             self._section_facts(section)
-            with ui.element("div").classes("sf-fact"):
-                ui.label(i18n.t("export.default_name")).classes("sf-fact-key")
-                ui.label(f"{target.base_name_for(section)}{fmt.suffix}").classes(
-                    "sf-fact-value"
-                ).mark("export-default-name")
+            self._name_and_destination_facts(
+                track, target.base_name_for(section), destination=False
+            )
 
     def _section_facts(self, section: Section) -> None:
         start_s = section.start_sample / SECTION_SAMPLE_RATE
@@ -761,23 +748,31 @@ class ExportSheet:
         return str(self._batch_folder)
 
     def _summary(self, track: Track, target: ExportTarget) -> None:
-        fmt = self._formats.get(track.track_id, DEFAULT_FORMAT)
         with ui.element("div").classes("sf-export-summary"):
             with ui.element("div").classes("sf-fact"):
                 ui.label(i18n.t("export.source")).classes("sf-fact-key")
                 ui.label(formatting.label_text(target.label)).classes("sf-fact-value").mark(
                     "export-source-label"
                 )
-            with ui.element("div").classes("sf-fact"):
-                ui.label(i18n.t("export.default_name")).classes("sf-fact-key")
-                ui.label(f"{target.base_name}{fmt.suffix}").classes("sf-fact-value").mark(
-                    "export-default-name"
-                )
-            with ui.element("div").classes("sf-fact"):
-                ui.label(i18n.t("export.destination")).classes("sf-fact-key")
-                ui.label(self._destination_label()).classes("sf-fact-value").mark(
-                    "export-destination-hint"
-                )
+            self._name_and_destination_facts(track, target.base_name)
+
+    def _name_and_destination_facts(
+        self, track: Track, base_name: str, *, destination: bool = True
+    ) -> None:
+        """The default-name row every mode shows, and the destination row where one exists."""
+        fmt = self._formats.get(track.track_id, DEFAULT_FORMAT)
+        with ui.element("div").classes("sf-fact"):
+            ui.label(i18n.t("export.default_name")).classes("sf-fact-key")
+            ui.label(f"{base_name}{fmt.suffix}").classes("sf-fact-value").mark(
+                "export-default-name"
+            )
+        if not destination:
+            return
+        with ui.element("div").classes("sf-fact"):
+            ui.label(i18n.t("export.destination")).classes("sf-fact-key")
+            ui.label(self._destination_label()).classes("sf-fact-value").mark(
+                "export-destination-hint"
+            )
 
     def _imported_file_block(
         self,

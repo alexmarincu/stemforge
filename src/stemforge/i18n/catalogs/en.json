@@ -197,7 +197,7 @@
   "export.imported_file_meta": "{format} · {size}",
   "export.imported_file_unchanged": "The file you imported, unchanged.",
   "export.mixdown.balance": "Mixer balance",
-  "export.mixdown.clipping": "The sum is above full scale, so the file will clamp.",
+  "export.mixdown.clipping": "The last measured sum is above full scale, so the file will clip.",
   "export.mixdown.label": "Mixdown",
   "export.mixdown.muted": "Muted",
   "export.mixdown.muted_by_solo": "Muted by Solo",

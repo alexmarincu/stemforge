@@ -15,10 +15,10 @@ about the shipped code:
 It also records one targeted edge case, a hot sum under a negative set gain, that failed
 before the staging-format fix.
 
-The harness is not committed. It is a Python script at
-`/tmp/opencode/mixdown-verify/verify.py` that imports the shipped modules, builds real
-manifests, and calls `run_mixdown_job` with the system FFmpeg. This record is the
-evidence, not a benchmark suite.
+The harness is not committed. It is a local Python script outside the repository
+that imports the shipped modules, builds real manifests, and calls
+`run_mixdown_job` with the system or bundled FFmpeg. This record is the evidence,
+not a benchmark suite.
 
 ## Host
 
@@ -27,9 +27,10 @@ evidence, not a benchmark suite.
 | System | Archcraft rolling, Linux 7.3.6-arch1-2, x86_64 |
 | CPU | Intel Core i7-4800MQ, 8 threads, 23 GiB RAM |
 | Python | 3.14.6 in the `uv` project venv |
-| FFmpeg and ffprobe | system `n9.1` from `PATH` (not the bundled `n9.0.2`) |
-| Data | `/home/alex/.cache/mixdown-verify` on `/dev/sda1`; scripts under `/tmp/opencode` |
-| App code | `ticket/185-mixdown-docs`, the `mixdown/133-integration` tip `2a86101` (#180–#184) plus the staging-format fix |
+| FFmpeg and ffprobe | system `n9.1` from `PATH` |
+| FFmpeg and ffprobe (bundled) | pinned `n9.0.2-982-g836df4e858` |
+| Data | `/dev/sda1` |
+| App code | the `stemforge` package in this checkout |
 
 ## Procedure
 
@@ -65,6 +66,13 @@ the decoded peak. Clamped samples are those at or beyond full scale after decode
 Wall time is `time.perf_counter()` on this host.
 
 ## Results
+
+### Peaks and the Section span
+
+`sum_peak_dbfs`, the post-gain `peak_dbfs`, and `clipping` describe the whole-version mix
+measured at stage one, not the Section span. A Section is cut before the set gain in stage
+two, so a hot whole-version sum can still export a safe Section; the manifest's `section`
+block identifies the span actually written. The dedicated integration test pins that case.
 
 ### 1. Neutral full sum against the Original
 
@@ -158,6 +166,31 @@ tag verification and hashing, and the rest copying 476 MB to `<name>.partial`, `
 and renaming. The output is 476,280,224 bytes: 1800 s × 44,100 Hz × 2 channels × 3 bytes
 plus the header.
 
+### 7. Bundled FFmpeg build
+
+The pinned `n9.0.2-982-g836df4e858` build was measured on the same host and fixtures,
+with the same harness and `FfmpegTool` pointed at the bundled `ffmpeg` and `ffprobe`. It
+reproduces the system build's figures:
+
+| Check | System `n9.1` | Bundled `n9.0.2` |
+| --- | --- | --- |
+| Neutral full sum, WAV 24, maximum absolute error | 1.49 × 10⁻⁷ | 1.49 × 10⁻⁷ |
+| Neutral full sum, FLAC 24, maximum absolute error | 1.49 × 10⁻⁷ | 1.49 × 10⁻⁷ |
+| Non-vocal four-Stem sum, maximum absolute error | 1.34 × 10⁻⁷ | 1.34 × 10⁻⁷ |
+| Non-vocal six-Stem sum, maximum absolute error | 1.49 × 10⁻⁷ | 1.49 × 10⁻⁷ |
+| Hot sum, WAV 24 decoded peak | 0.000000 dBFS | 0.000000 dBFS |
+| Hot sum, FLAC 24 decoded peak | 0.000000 dBFS | 0.000000 dBFS |
+| Hot sum, MP3 320 decoded peak | +5.107604 dBFS | +5.107604 dBFS |
+| Hot sum, WAV 24 maximum error against the ideal sum | 0.7999997 | 0.7999997 |
+| Hot sum, WAV 24 RMS error | 0.456423 | 0.456423 |
+| Preview/export peak difference | 0.000 dB | 0.000 dB |
+| Preview/export RMS difference | −143.65 dBFS | −143.65 dBFS |
+
+Every bundled run reports the same `clipping`, `gain_db`, and `normalization` values as
+its system counterpart: the hot sum records `clipping: true` with 0 dB gain and
+`normalization: none`, and the neutral and level runs record `clipping: false`. MP3 320
+again preserves the overshoot rather than clamping it.
+
 ### Hot sum under a negative set gain
 
 This case is outside the main matrix, and it was the one measured failure before the
@@ -183,7 +216,8 @@ Mixdown integration tests pin both the negative and zero deferred-gain decisions
 
 ## Decision
 
-The shipped Mixdown passes the requested checks on this host. The neutral full sum nulls
+The shipped Mixdown passes the requested checks on this host under both the system and the
+pinned bundled FFmpeg build. The neutral full sum nulls
 against the Original and the non-vocal sums null against the Instrumental at the 24-bit
 floor; the Preview and the file have the same peak and differ only by second-generation
 24-bit quantisation; WAV 24 and FLAC 24 clamp at full scale and say so, while MP3 320
@@ -196,8 +230,8 @@ integration tests.
 
 ## Limits
 
-- One Linux host. The bundled FFmpeg `n9.0.2` and Windows were not measured; the system
-  `n9.1` build is the same encoder family but not the shipped binary.
+- One Linux host. Both the system `n9.1` and the pinned bundled `n9.0.2` builds were
+  measured; Windows was not, and the bundled figures above are the same host's.
 - Synthetic tones only. They make the sums exact and the comparisons legible, but real
   music has different peak distributions, phase relationships, and masking. No listening
   test was performed.
