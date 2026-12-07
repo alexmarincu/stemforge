@@ -296,6 +296,14 @@ async def _set_section(
     await asyncio.sleep(0)
 
 
+def _section_state(user) -> tuple[str, str, str]:
+    return (
+        str(_only(user, "section-in").props.get("value", "")),
+        str(_only(user, "section-out").props.get("value", "")),
+        _only(user, "section-length").text,
+    )
+
+
 async def _wait_mix(harness: Harness, timeout: float = 5.0):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -362,6 +370,96 @@ async def test_a_section_mixdown_shows_its_facts_and_writes_that_span(
         await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         manifest = json.loads(_export_job(harness).result_keys["manifest"])
+        assert manifest["section"] == {
+            "start_sample": 441_000,
+            "end_sample": 882_000,
+            "duration_s": 10.0,
+        }
+
+
+async def test_the_section_is_frozen_at_confirm_and_editing_it_cannot_move_the_job(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        await _with_separation(harness, user, workspace_page, track_id)
+        await _set_section(user)
+        gate = harness.media.block_mixing()
+        harness.media.mix_started.clear()
+        destination = harness.root / "exports"
+        destination.mkdir()
+        suggested = "Song - Mixdown [0m10.000s-0m20.000s].wav"
+        harness.save_backend.results = [str(destination / suggested)]
+
+        user.find(marker="mixer-export").click()
+        await user.should_see(marker="export-sheet")
+        assert _only(user, "export-default-name").text == suggested
+        user.find(marker="export-confirm").click()
+        await user.should_not_see(marker="export-sheet", retries=20)
+        # Stage one is held open, so the queued Job has not read the Section.
+        assert await asyncio.to_thread(harness.media.mix_started.wait, 5)
+        await _set_section(user, start="0:30.000", end="0:40.000")
+        user.find(marker="section-clear").click()
+        await asyncio.sleep(0)
+        assert _section_state(user) == ("", "", "—")
+        gate.set()
+        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+
+        final = destination / suggested
+        assert final.is_file()
+        assert harness.save_backend.calls[0][0] == suggested
+        manifest = json.loads(_export_job(harness).result_keys["manifest"])
+        assert manifest["file"] == suggested
+        assert manifest["section"] == {
+            "start_sample": 441_000,
+            "end_sample": 882_000,
+            "duration_s": 10.0,
+        }
+
+
+async def test_retry_after_a_section_failure_reuses_the_frozen_span(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        await _with_separation(harness, user, workspace_page, track_id)
+        await _set_section(user)
+        destination = harness.root / "exports"
+        destination.mkdir()
+        suggested = "Song - Mixdown [0m10.000s-0m20.000s].wav"
+        harness.media.encode_error = StemForgeError(
+            errors.MEDIA_ENCODE_FAILED,
+            "forced encode failure",
+            retryable=True,
+        )
+        harness.save_backend.results = [str(destination / suggested)]
+
+        user.find(marker="mixer-export").click()
+        await user.should_see(marker="export-sheet")
+        user.find(marker="export-confirm").click()
+        await user.should_not_see(marker="export-sheet", retries=20)
+        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+
+        await user.should_see(marker="export-failure", retries=20)
+        assert not (destination / suggested).exists()
+        assert len(harness.save_backend.calls) == 1
+
+        harness.media.encode_error = None
+        await _set_section(user, start="0:30.000", end="0:40.000")
+        user.find(marker="section-clear").click()
+        await asyncio.sleep(0)
+        assert _section_state(user) == ("", "", "—")
+        user.find(marker="export-retry").click()
+        await _finish_jobs(harness, user, workspace_page, expected_jobs=3)
+
+        final = destination / suggested
+        assert final.is_file()
+        assert len(harness.save_backend.calls) == 1
+        exports = [job for job in harness.runner.jobs() if job.kind.value == "export"]
+        assert {job.state.value for job in exports} == {"failed", "succeeded"}
+        succeeded = next(job for job in exports if job.state.value == "succeeded")
+        manifest = json.loads(succeeded.result_keys["manifest"])
+        assert manifest["file"] == suggested
         assert manifest["section"] == {
             "start_sample": 441_000,
             "end_sample": 882_000,
@@ -725,6 +823,9 @@ async def test_a_neutral_original_mixdown_writes_one_file(harness: Harness) -> N
         assert final.read_bytes().startswith(b"encoded:")
         _assert_no_partial(destination)
         assert list(harness.artifacts.staging_dir.iterdir()) == []
+        manifest = json.loads(_export_job(harness).result_keys["manifest"])
+        assert "section" not in manifest
+        assert manifest["mixdown"]["version"] == "original"
         await user.should_see(marker="export-success", retries=20)
         assert str(final) in _only(user, "export-destination").text
 
@@ -773,6 +874,82 @@ async def test_a_stems_render_mixdown_keeps_pitch_speed_and_source_tags(
         assert result is not None
         assert result.format is ExportFormat.FLAC24
         _assert_no_partial(destination)
+
+
+async def test_a_section_mixdown_on_a_stems_render_keeps_the_version_grammar(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        source_id = harness.service.snapshot().tracks[0].source_id
+        render_key = harness.add_stems_render(
+            source_id,
+            semitones=3,
+            speed_percent=90,
+            duration_s=DURATION_S * 100 / 90,
+        )
+        with user:
+            workspace_page.poll()
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker=f"output-tab-{render_key}")
+        user.find(marker=f"output-tab-{render_key}").click()
+        await asyncio.sleep(0)
+        await user.should_see(marker="mixer-export")
+        await _set_section(user)
+
+        user.find(marker="mixer-export").click()
+        await user.should_see(marker="export-sheet")
+        assert _only(user, "export-section-in").text == "0:10.000"
+        assert _only(user, "export-section-out").text == "0:20.000"
+        assert _only(user, "export-section-length").text == "0:10.000"
+        assert _count(user, "export-section-scope") == 0
+        assert _count(user, "save-original") == 0
+        user.find(marker="export-format-flac24").click()
+        await asyncio.sleep(0)
+        suggested = "Song - Mixdown +3st 90pct [0m10.000s-0m20.000s].flac"
+        assert _only(user, "export-default-name").text == suggested
+
+        destination = harness.root / "exports"
+        destination.mkdir()
+        harness.save_backend.results = [str(destination / suggested)]
+        user.find(marker="export-confirm").click()
+        await user.should_not_see(marker="export-sheet", retries=20)
+        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+
+        assert (destination / suggested).is_file()
+        manifest = json.loads(_export_job(harness).result_keys["manifest"])
+        assert manifest["target"] == f"mixdown:{render_key}"
+        assert manifest["section"] == {
+            "start_sample": 441_000,
+            "end_sample": 882_000,
+            "duration_s": 10.0,
+        }
+        _assert_no_partial(destination)
+
+
+async def test_a_custom_section_destination_name_is_used_as_given(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        await _with_separation(harness, user, workspace_page, track_id)
+        await _set_section(user)
+        destination = harness.root / "exports"
+        destination.mkdir()
+        harness.save_backend.results = [str(destination / "My Own Take.wav")]
+
+        user.find(marker="mixer-export").click()
+        await user.should_see(marker="export-sheet")
+        user.find(marker="export-confirm").click()
+        await user.should_not_see(marker="export-sheet", retries=20)
+        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+
+        final = destination / "My Own Take.wav"
+        assert final.is_file()
+        assert [path.name for path in destination.iterdir()] == ["My Own Take.wav"]
+        manifest = json.loads(_export_job(harness).result_keys["manifest"])
+        assert manifest["file"] == "My Own Take.wav"
+        assert manifest["section"]["start_sample"] == 441_000
 
 
 async def test_the_mixer_action_opens_the_sheet_with_the_version_and_balance(
