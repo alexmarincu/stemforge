@@ -207,25 +207,63 @@ def _commit_separation(
     )
 
 
+def _commit_render(
+    store: ArtifactStore,
+    *,
+    key: str,
+    stems: tuple[Path, ...],
+    gain_db: float = 0.0,
+    semitones: int = 0,
+    speed_percent: int = 100,
+    duration_s: float | None = None,
+) -> str:
+    staging = store.stage(f"render-job-{key}")
+    files = []
+    for role, source in zip(STEMS, stems, strict=False):
+        target = staging / f"{role}.wav"
+        shutil.copyfile(source, target)
+        files.append(_entry(target, role))
+    store.commit_render(
+        staging,
+        key,
+        {
+            "schema_version": 2,
+            "kind": "render",
+            "source_id": SOURCE_ID,
+            "render_key": key,
+            "created_at": "2026-11-16T09:10:00+00:00",
+            "scope": "stems",
+            "semitones": semitones,
+            "speed_percent": speed_percent,
+            "duration_s": duration_s,
+            "gain_db": gain_db,
+            "files": files,
+        },
+    )
+    return key
+
+
 def _snapshot(
     store: ArtifactStore,
     *,
+    version_key: str = "original",
+    semitones: int = 0,
     channels: tuple[MixdownChannel, ...] | None = None,
     section: Section | None = None,
 ) -> MixdownSnapshot:
     resolved = mix_source.resolve_mix_source(
         store,
         source_id=SOURCE_ID,
-        version_key="original",
+        version_key=version_key,
         track_duration_s=DURATION_S,
     )
     assert resolved is not None
     return MixdownSnapshot(
         track_id="track-mixdown",
         source_id=SOURCE_ID,
-        version_key="original",
+        version_key=version_key,
         title=TITLE,
-        semitones=0,
+        semitones=semitones,
         speed_percent=100,
         fingerprint=resolved.fingerprint,
         duration_s=resolved.duration_s,
@@ -465,6 +503,123 @@ def test_a_section_mixdown_cuts_before_the_set_gain(
         expected = source[SECTION.start_sample * 2 : SECTION.end_sample * 2]
         assert len(output) == len(expected)
         assert _maximum_error(output, expected) <= 1e-3
+
+
+def test_a_section_mixdown_on_a_stems_render_cuts_the_render_version(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    store = _store(tmp_path)
+    master = _make_tone(ffmpeg_path, tmp_path / "master.wav", MASTER_EXPRESSION)
+    stems = {
+        role: _make_tone(ffmpeg_path, tmp_path / f"{role}.wav", expression)
+        for role, expression in STEM_EXPRESSION.items()
+    }
+    _commit_source(store, master)
+    render_key = _commit_render(
+        store,
+        key="render-mixdown",
+        stems=tuple(stems[role] for role in STEMS),
+        semitones=3,
+        duration_s=DURATION_S,
+    )
+    destination = _destination(tmp_path)
+
+    result = _mixdown(
+        store,
+        media,
+        _snapshot(store, version_key=render_key, semitones=3, section=SECTION),
+        ExportFormat.WAV24,
+        destination,
+    )
+
+    assert result.path.name == f"{TITLE} - Mixdown +3st [0m00.250s-0m01.250s].wav"
+    assert result.duration_s == pytest.approx(1.0, abs=1 / 44_100)
+    output = _read_samples(ffmpeg_path, result.path)
+    expected = _sum_stems(ffmpeg_path, stems, STEMS)[
+        SECTION.start_sample * 2 : SECTION.end_sample * 2
+    ]
+    assert len(output) == len(expected) == (SECTION.end_sample - SECTION.start_sample) * 2
+    assert _maximum_error(output, expected) <= 1e-3
+    assert result.manifest["target"] == f"mixdown:{render_key}"
+    assert result.manifest["mixdown"]["version"] == render_key
+    assert result.manifest["section"] == {
+        "start_sample": SECTION.start_sample,
+        "end_sample": SECTION.end_sample,
+        "duration_s": pytest.approx(1.0),
+    }
+    _leaves_no_staging_or_partial(store, destination)
+
+
+@pytest.mark.parametrize(
+    ("fmt", "suffix"),
+    [
+        (ExportFormat.WAV24, ".wav"),
+        (ExportFormat.FLAC24, ".flac"),
+        (ExportFormat.MP3_320, ".mp3"),
+    ],
+)
+def test_a_section_cuts_a_hot_sum_before_the_gain_so_the_span_never_clamps(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+    fmt: ExportFormat,
+    suffix: str,
+) -> None:
+    store = _store(tmp_path)
+    gain_db = 12.0
+    master = _make_tone(ffmpeg_path, tmp_path / "master.wav", MASTER_EXPRESSION)
+    stems = {
+        role: _make_tone(
+            ffmpeg_path,
+            tmp_path / f"{role}.wav",
+            f"0.05*sin(2*PI*{frequency}*t)+0.65*sin(2*PI*{frequency}*t)*gte(t\\,1.5)",
+        )
+        for role, frequency in (("vocals", 440), ("drums", 550), ("bass", 660), ("other", 770))
+    }
+    _commit_source(store, master)
+    _commit_separation(store, gain_db=gain_db, stems=tuple(stems[role] for role in STEMS))
+    destination = _destination(tmp_path)
+
+    result = _mixdown(
+        store,
+        media,
+        _snapshot(store, section=SECTION),
+        fmt,
+        destination,
+    )
+
+    assert result.path.name == f"{TITLE} - Mixdown [0m00.250s-0m01.250s]{suffix}"
+    assert result.manifest["gain_db"] == gain_db
+    assert result.manifest["normalization"] == "none"
+    # The hot region after 1.5 s would clamp once the set gain is applied; the
+    # clipped span is outside the Section, so the exported span stays unclipped.
+    assert result.manifest["mixdown"]["clipping"] is True
+    assert result.manifest["mixdown"]["peak_dbfs"] > 0.0
+    expected = _sum_stems(ffmpeg_path, stems, STEMS)[
+        SECTION.start_sample * 2 : SECTION.end_sample * 2
+    ]
+    factor = 10 ** (gain_db / 20)
+    expected_peak = max(abs(value) for value in expected) * factor
+    assert 0.0 < expected_peak < 0.9
+    if fmt is ExportFormat.MP3_320:
+        assert result.duration_s == pytest.approx(1.0, abs=1_152 / 44_100)
+        peak = max(abs(value) for value in _read_samples(ffmpeg_path, result.path))
+        assert peak == pytest.approx(expected_peak, abs=0.1)
+        assert peak < 1.0
+    else:
+        output = _read_samples(ffmpeg_path, result.path)
+        assert len(output) == len(expected)
+        assert _maximum_error(output, [value * factor for value in expected]) <= 2e-3
+        assert max(abs(value) for value in output) == pytest.approx(expected_peak, abs=2e-3)
+        assert max(abs(value) for value in output) < 1.0
+    assert result.manifest["section"] == {
+        "start_sample": SECTION.start_sample,
+        "end_sample": SECTION.end_sample,
+        "duration_s": pytest.approx(1.0),
+    }
+    _leaves_no_staging_or_partial(store, destination)
 
 
 # ---------------------------------------------------------------------------
