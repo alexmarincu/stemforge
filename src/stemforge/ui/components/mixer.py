@@ -91,10 +91,7 @@ class MixerCard:
                         on_click=lambda _=None: on_export_mixdown(),
                         color=None,
                     )
-                    .props(
-                        "flat dense no-caps size=sm "
-                        f'aria-label="{i18n.t("page.mixer_export_mixdown")}"'
-                    )
+                    .props(f'flat dense no-caps aria-label="{i18n.t("page.mixer_export_mixdown")}"')
                     .classes("sf-control sf-mixer-export")
                     .mark("mixer-export")
                 )
@@ -105,7 +102,7 @@ class MixerCard:
                         on_click=lambda _=None: self._reset(on_reset),
                         color=None,
                     )
-                    .props(f'flat dense no-caps size=sm aria-label="{i18n.t("page.mixer_reset")}"')
+                    .props(f'flat dense no-caps aria-label="{i18n.t("page.mixer_reset")}"')
                     .classes("sf-control sf-mixer-reset")
                     .mark("mixer-reset")
                 )
@@ -149,7 +146,7 @@ class MixerCard:
                         on_click=lambda _=None: on_retry(),
                         color=None,
                     )
-                    .props(f'flat dense no-caps size=sm aria-label="{i18n.t("common.retry")}"')
+                    .props(f'flat dense no-caps aria-label="{i18n.t("common.retry")}"')
                     .classes("sf-control sf-mixer-retry")
                     .mark("mixer-retry")
                 )

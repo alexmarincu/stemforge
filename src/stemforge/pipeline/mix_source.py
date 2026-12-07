@@ -27,6 +27,17 @@ from stemforge.domain.roles import mixer_roles
 # usable and the marker keeps the fingerprint stable rather than failing it.
 _UNRECORDED_SHA256: Final = "unrecorded"
 
+ORIGINAL_VERSION: Final = "original"
+
+
+def mixer_channel_part(role: str, gain_db: float, muted: bool, soloed: bool) -> str:
+    """One channel's stable identity fragment, shared by Preview and Mixdown.
+
+    The six-place gain and single-digit flags keep a Preview key and a Job
+    identity byte-identical across resolutions.
+    """
+    return f"{role}:{gain_db:.6f}:{int(muted)}:{int(soloed)}"
+
 
 @dataclass(frozen=True, slots=True)
 class MixSource:
@@ -53,7 +64,7 @@ def resolve_mix_source(
     Render set for the same Source whose scope is Stems. Every mixed role needs
     an existing master, so a partial set never becomes a mix.
     """
-    if version_key == "original":
+    if version_key == ORIGINAL_VERSION:
         separation = artifacts.find_separation(source_id)
         if separation is None:
             return None
@@ -107,7 +118,7 @@ def mix_source_roles(
     version_key: str,
 ) -> tuple[str, ...]:
     """The version's Stem roles even when a master is gone, for the Repair copy."""
-    if version_key == "original":
+    if version_key == ORIGINAL_VERSION:
         separation = artifacts.find_separation(source_id, require_files=False)
         if separation is None:
             return ()

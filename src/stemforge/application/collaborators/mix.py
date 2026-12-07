@@ -37,7 +37,12 @@ from stemforge.domain.cancellation import CancelToken
 from stemforge.domain.models import Track
 from stemforge.engines.media import MediaTool, MixFormat, MixResult, StemMixInput
 from stemforge.errors import JobCancelled, StemForgeError
-from stemforge.pipeline.mix_source import MixSource, mix_source_roles, resolve_mix_source
+from stemforge.pipeline.mix_source import (
+    MixSource,
+    mix_source_roles,
+    mixer_channel_part,
+    resolve_mix_source,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -381,7 +386,7 @@ def _mix_key(
     parts = [track_id, version_key]
     for role in roles:
         channel = state.channel(role)
-        parts.append(f"{role}:{channel.gain_db:.6f}:{int(channel.muted)}:{int(channel.soloed)}")
+        parts.append(mixer_channel_part(role, channel.gain_db, channel.muted, channel.soloed))
     digest = hashlib.sha256("\x00".join(parts).encode()).hexdigest()
     return f"{MIX_KEY_PREFIX}{digest[:16]}"
 

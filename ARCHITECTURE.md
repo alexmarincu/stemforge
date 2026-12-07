@@ -688,8 +688,11 @@ Job kind, and it is always exactly one file — never a batch (ADR
 4. Nothing normalises or limits. The Job records the pre-gain sum peak, the post-gain
    peak, and `clipping`, and the encoder handles the over-scale samples: WAV 24 and
    FLAC 24 saturate at full scale, while the MP3 encoder preserves the overshoot in this
-   build and the decoded peak can read above 0 dBFS. Peak normalisation remains the
-   separate, explicit option, and no Mixdown applies it.
+   build and the decoded peak can read above 0 dBFS. Those three values describe the
+   whole-version mix measured at stage one, not the Section span: a hot sum can still
+   export a safe Section, and the recorded `section` block identifies the span actually
+   written. Peak normalisation remains the separate, explicit option, and no Mixdown
+   applies it.
 5. Free space is checked for both stages: the staging volume against
    `free_space_requirement(estimate_render_bytes(duration))`, a float-WAV staging mix
    worst case with the 1 GiB floor, and the destination against the WAV-24 export

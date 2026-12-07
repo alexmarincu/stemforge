@@ -277,10 +277,11 @@ def test_the_mixdown_copy_uses_the_approved_romanian_terms(
     assert translator.t("export.mixdown.muted_by_solo") == "Mut din cauza Solo"
     assert translator.t("export.mixdown.label") == "Mixdown"
     assert translator.t("page.mixer_clipping") == "Saturație"
-    clamp = translator.t("export.mixdown.clipping").lower()
-    assert "limitat" not in clamp
-    assert "limitare" not in clamp
-    assert "saturat" in clamp
+    clipping = translator.t("export.mixdown.clipping").lower()
+    assert "limitat" not in clipping
+    assert "limitare" not in clipping
+    assert "ultima sumă măsurată" in clipping
+    assert "saturat" in clipping
 
 
 def test_the_section_controls_use_the_approved_romanian_terms(

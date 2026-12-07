@@ -199,7 +199,7 @@
   "export.imported_file_meta": "{format} · {size}",
   "export.imported_file_unchanged": "Fișierul pe care l-ai importat, neschimbat.",
   "export.mixdown.balance": "Echilibrul Mixer",
-  "export.mixdown.clipping": "Suma depășește scara completă, așa că fișierul va fi saturat.",
+  "export.mixdown.clipping": "Ultima sumă măsurată depășește scara completă, așa că fișierul va fi saturat.",
   "export.mixdown.label": "Mixdown",
   "export.mixdown.muted": "Mut",
   "export.mixdown.muted_by_solo": "Mut din cauza Solo",

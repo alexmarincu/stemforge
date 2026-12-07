@@ -86,10 +86,15 @@ def _commit_source(store: ArtifactStore) -> None:
     )
 
 
-def _commit_separation(store: ArtifactStore, *, gain_db: float = STAGING_GAIN_DB) -> None:
+def _commit_separation(
+    store: ArtifactStore,
+    *,
+    gain_db: float = STAGING_GAIN_DB,
+    roles: tuple[str, ...] = ROLES,
+) -> None:
     staging = store.stage("separation-job")
     files = []
-    for role in (*ROLES, "instrumental"):
+    for role in (*roles, "instrumental"):
         path = staging / f"{role}.wav"
         path.write_bytes(f"fake {role}".encode())
         files.append(_entry(path, role))
@@ -102,7 +107,7 @@ def _commit_separation(store: ArtifactStore, *, gain_db: float = STAGING_GAIN_DB
             "source_id": SOURCE_ID,
             "created_at": datetime(2026, 11, 16, 9, 5, tzinfo=UTC).isoformat(),
             "gain_db": gain_db,
-            "stems": list(ROLES),
+            "stems": list(roles),
             "files": files,
         },
     )
@@ -319,6 +324,23 @@ def test_the_job_sums_with_no_applied_gain_and_the_set_gain_deferred(
     assert call.deferred_gain_db == STAGING_GAIN_DB
     assert call.fmt is MixFormat.FLAC
     assert [stem.role for stem in call.stems] == list(ROLES)
+
+
+def test_a_six_stem_separation_mixes_guitar_and_piano_never_the_instrumental(
+    tmp_path: Path,
+) -> None:
+    store = _store(tmp_path)
+    _commit_source(store)
+    six_roles = ("vocals", "drums", "bass", "guitar", "piano", "other")
+    _commit_separation(store, roles=six_roles)
+    media = _RecordingMedia()
+
+    _run(store, media, _snapshot(store), _destination(tmp_path))
+
+    assert len(media.mix_calls) == 1
+    roles = [stem.role for stem in media.mix_calls[0].stems]
+    assert roles == ["vocals", "drums", "bass", "guitar", "piano", "other"]
+    assert "instrumental" not in roles
 
 
 def test_the_second_stage_applies_the_set_gain_and_the_section(tmp_path: Path) -> None:
