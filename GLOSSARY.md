@@ -38,7 +38,7 @@ The local summary of versions, paths, settings, and recent log lines a user copi
 
 ## Export
 
-Copying an Artifact, or a copy derived from one at export time, out of StemForge to a location on disk the user chooses. An Export always writes a new file and never overwrites an existing one; exporting an Artifact set writes each of its outputs into one chosen folder. Saving a local Source's Native file is a separate operation, not an Export.
+Copying an Artifact, or a copy derived at export time from an Artifact or an Artifact set, out of StemForge to a location on disk the user chooses. An Export always writes a new file and never overwrites an existing one; exporting an Artifact set writes each of its outputs into one chosen folder. Saving a local Source's Native file is a separate operation, not an Export.
 
 ## Import
 
@@ -66,9 +66,15 @@ A playback mode that repeats a Section instead of continuing past its out point.
 
 _Avoid_: repeat mode, A-B repeat, cycle.
 
+## Mixdown
+
+An Export of the stereo sum of one Output version's Stems under the current Mixer state, written as one file. A Mixdown is a derived copy, not an Artifact: it is never cached and never listed in an Artifact manifest, and its inputs are Stems only — the Original and Instrumental are never Mixdown inputs.
+
+_Avoid_: mix, bounce, custom mix, render mix
+
 ## Mixer
 
-The per-Stem mute, solo, and Mixer gain controls over the Stems of the active Output version. A Mixer shapes Preview; it never rewrites an Artifact or the Artifact set's presentation gain.
+The per-Stem mute, solo, and Mixer gain controls over the Stems of the active Output version. A Mixer shapes Preview and a Mixdown; it never rewrites an Artifact or the Artifact set's presentation gain.
 
 _Avoid_: fader, volume, mix.
 

@@ -438,7 +438,8 @@ Name the version in now-playing. Keep the −24…+12 dB range and the 0.5 dB st
 
 **Don't.** Do not add a second `<audio>`, a second transport, or per-row native controls. Do not add
 per-Stem meters; the one clipping badge is the level evidence. Do not persist the Mixer state or
-write it into an Artifact, a manifest, or an Export. Do not use "volume", "fader", or "mix" in copy.
+write it into an Artifact or an Artifact manifest. A Mixdown is the one Export whose bytes reflect
+it. Do not use "volume", "fader", or "mix" in copy.
 
 ### Job bar and progress
 
