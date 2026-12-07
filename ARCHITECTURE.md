@@ -97,7 +97,7 @@ weights, and the user's filesystem are external.
 
 | Interface | Direction | Role | Failure handling |
 |---|---|---|---|
-| FFmpeg and ffprobe | Out | Probe, decode canonical WAV, encode MP3 previews, exports, and the temporary Mixer mix, measure peaks. | Coded `media.*` errors; a missing vendor binary is `preflight.bundle_damaged` (exit 8). |
+| FFmpeg and ffprobe | Out | Probe, decode canonical WAV, encode MP3 previews, exports, the temporary Mixer mix, and the Mixdown's staging mix, measure peaks. | Coded `media.*` errors; a missing vendor binary is `preflight.bundle_damaged` (exit 8). |
 | Rubber Band | Out | Render one Pitch and Speed pair for the Track or each Stem in one pass, with formants preserved. | `pitch.engine_missing` or `pitch.render_failed`; the Job leaves no partial output. |
 | Deno and yt-dlp | Out | Extract and download one YouTube audio stream in-process. | Classified `import.youtube_*`, `import.network`, and extractor-drift errors. |
 | Pinned Separation models | In | `htdemucs`, `htdemucs_ft`, and `htdemucs_6s`, each downloaded per model from Hugging Face after one consent. | `separation.model_missing` or `separation.model_download_failed`; every weight file's SHA-256 is verified again before every Separation. |
@@ -217,10 +217,10 @@ contract.
 
 | Unit | Responsibility | Key modules | Allowed dependencies |
 |---|---|---|---|
-| `ui` (package) | The NiceGUI page, theme tokens, formatting helpers, the error-code-to-catalogue mapping, failure view, and feature cards. The Outputs card renders the application's joined Track view; it owns no copy. | `page.py`, `theme.py`, `formatting.py`, `failure.py`, `toast.py`, `components/` | `application`, `integration`, `domain`, `errors`, `i18n` |
-| `application` (package) | The UI's one facade, shared Workspace state, Job ledger, per-feature collaborators including the session Section and temporary-mix Preview services, and the Outputs card's joined read. | `service.py` (`WorkspaceService`), `state.py` (`WorkspaceState`, `JobLedger`), `views.py`, `outputs.py`, `collaborators/` (including `section.py`, `mix.py`) | `pipeline`, `jobs`, `engines`, `artifacts`, `models`, `settings`, `domain`, `platform`, `errors` |
+| `ui` (package) | The NiceGUI page, theme tokens, formatting helpers, the error-code-to-catalogue mapping, failure view, feature cards, and the Export sheet with its Mixdown mode. The Outputs card renders the application's joined Track view; it owns no copy. | `page.py`, `theme.py`, `formatting.py`, `failure.py`, `toast.py`, `components/` | `application`, `integration`, `domain`, `errors`, `i18n` |
+| `application` (package) | The UI's one facade, shared Workspace state, Job ledger, per-feature collaborators including the session Section, temporary-mix Preview, and the Export and Mixdown freeze/submit seam, and the Outputs card's joined read. | `service.py` (`WorkspaceService`), `state.py` (`WorkspaceState`, `JobLedger`), `views.py`, `outputs.py`, `collaborators/` (including `section.py`, `mix.py`, `export.py`) | `pipeline`, `jobs`, `engines`, `artifacts`, `models`, `settings`, `domain`, `platform`, `errors` |
 | `integration` (package) | The OS edge: native dialogs, the media route, window configuration, path opener, diagnostics. | `dialogs.py`, `media.py`, `window.py`, `shell.py`, `diagnostics.py`, `assets.py` | `artifacts`, `models`, `settings`, `pipeline.export_names`, `platform`, `errors`, `i18n` |
-| `pipeline` (package) | The Job bodies and pure helpers: import, YouTube import, Separation, Render, Export, Save original, model install. | `import_job.py`, `youtube_job.py`, `separation_job.py`, `pitch_job.py`, `export_job.py`, `export_batch_job.py`, `save_original_job.py`, `export_names.py`, `model_job.py`, `gain.py`, `source_manifest.py` | `jobs`, `engines`, `artifacts`, `models`, `settings`, `domain`, `worker_protocol`, `errors` |
+| `pipeline` (package) | The Job bodies and pure helpers: import, YouTube import, Separation, Render, Export, Mixdown, Save original, model install, and the shared mix-source resolver. | `import_job.py`, `youtube_job.py`, `separation_job.py`, `pitch_job.py`, `export_job.py`, `export_batch_job.py`, `mix_source.py`, `mixdown_job.py`, `save_original_job.py`, `export_names.py`, `model_job.py`, `gain.py`, `source_manifest.py` | `jobs`, `engines`, `artifacts`, `models`, `settings`, `domain`, `worker_protocol`, `errors` |
 | `jobs` (package) | Job values, the runner thread, immutable snapshots, cancellation. | `job.py`, `runner.py`, `models.py` | `domain`, `platform`, `errors` |
 | `engines` (package) | Adapters for FFmpeg/ffprobe, Rubber Band, the Separation worker, and yt-dlp. | `media.py`, `pitch.py`, `separation.py`, `youtube.py` | `domain`, `worker_protocol`, `platform`, `errors` |
 | `artifacts.py` (module) | The cache layout, manifest parsing, staging, promotion, lookup, and LRU eviction. | `ArtifactStore` | `platform`, `errors` |
@@ -264,6 +264,8 @@ outside the layer contract:
 | `SectionView` | `application/views.py` | The transport's read of the stored Section: sample boundaries plus canonical seconds and length, scoped to one Track and Output version. |
 | `SectionService` | `application/collaborators/section.py` | Holds the one session-only Section for an exact Track and Output version; a read for another pair forgets it. It is never persisted, manifested, or cached. |
 | `MixerState`, `MixPreviewTarget` | `application/views.py` | One Track's session-only per-Stem Mixer state and the temporary Preview target the page polls. The state never persists; the target names a derived file, not an Artifact. |
+| `MixSource` | `pipeline/mix_source.py` | One Output version's resolved Stem masters, its set gain, its duration, and the input-set fingerprint; `resolve_mix_source` returns `None` rather than a partial set, and `None` is also the Mixdown's unavailability. The Preview service and the Mixdown Job share it. |
+| `MixdownSnapshot`, `MixdownChannel` | `pipeline/mixdown_job.py` | The frozen inputs one Mixdown Job renders: Track and Source, Output version, title, Pitch and Speed, the fingerprint, duration, each mixed role's gain/mute/solo, and the optional Section. A later Mixer edit or version switch cannot move a queued Job. |
 | `CodedText` | `domain/progress.py` | English text plus a stable stage/detail code and template context. It stays a `str` for logs and the headless CLI; `.text` is the plain form and `.code`/`.context` drive rendering. |
 
 The application facade is also the composition root: it constructs `WorkspaceState`,
@@ -550,19 +552,25 @@ latest-wins worker debounces settled changes outside the Job queue and Job bar; 
 previous file stays audible under Updating until its replacement is ready. Mute wins over
 Solo, Solo narrows the audible set, and an all-muted mix renders silence.
 
-The file is a derived Preview, not an Artifact: no manifest, no cache entry, no Export,
-and no cache-cap accounting. It is deleted when the Mixer state, Output version, or Track
+The file is a derived Preview, not an Artifact: no manifest, no cache entry, no cache-cap
+accounting, and no Export writes this file. A Mixdown is a separate Export that renders
+its own staging mix inside the Export Job and never reads or replaces this one (see
+[Mixdown](#mixdown)). It is deleted when the Mixer state, Output version, or Track
 changes, when the source turns off, and by the startup sweep. A/B turns the source off;
 the Original and Instrumental rows stay dry. A failed render keeps the previous source
 and shows the coded error with Retry, and a version whose Stem master is missing shows the
 existing repair action and disables the source toggle.
 
+The card is rendered when Preview playback is degraded: its gain, Mute, and Solo controls
+stay editable, the transport's source toggle is absent, and no preview render starts. The
+Mixdown action remains available because the Export Job needs no player.
+
 ### 6.7 Export
 
 Export copies one committed Artifact to a destination the user chooses. It never
 normalises, never invents a gain, and never writes over the source audio or an existing
-file. An Export may also encode a copy derived at export time, such as a Section, without
-caching it (ADR 0025).
+file. An Export may also encode a copy derived at export time, such as a Section or a
+Mixdown, without caching it (ADR 0025).
 
 1. `WorkspaceService.export_targets` enumerates the master, the Separation outputs, and
    every Render set, newest first. Each target carries its role, gain, semitones, Speed,
@@ -591,10 +599,13 @@ caching it (ADR 0025).
 
 The export log records the target's role, scope, semitones, `speed_percent`, and measured
 duration, plus the Section's start sample, end sample, and duration only for a Section
-export. A Section export validates WAV and FLAC to one sample; MP3 keeps one
-encoder-frame of tolerance and its LAME/Info gapless metadata. The general 50 ms
-tolerance applies only to full exports. The UI shows success or the coded failure; it
-never reads the cache store directly.
+export. A Mixdown adds `target: "mixdown:<version>"`, the set gain, `normalization:
+"none"`, the same Section block when one is committed, and a `mixdown` block with the
+version, the fingerprint, each role's gain/mute/solo, the pre-gain `sum_peak_dbfs`, the
+post-gain `peak_dbfs`, and `clipping`. A Section export validates WAV and FLAC to one
+sample; MP3 keeps one encoder-frame of tolerance and its LAME/Info gapless metadata. The
+general 50 ms tolerance applies only to full exports. The UI shows success or the coded
+failure; it never reads the cache store directly.
 
 #### Batch Export
 
@@ -644,6 +655,59 @@ never offers Save original. The sheet's format memory, destination dialog, free-
 check, progress, cancel, Retry, and history are the existing Export surfaces; editing or
 clearing the session Section after submission cannot change a queued Job.
 
+#### Mixdown
+
+A Mixdown is an Export of the stereo sum of one Stem-bearing Output version's Stems
+under one frozen Mixer state, written as one file. It is **one `EXPORT` Job**, not a new
+Job kind, and it is always exactly one file — never a batch (ADR
+[0025](docs/adr/0025-export-may-derive-a-copy-at-export-time.md)).
+
+1. The sheet freezes a `MixdownSnapshot` before it submits: the Track and Source, the
+   Output version and its title, its Pitch and Speed, the input set's fingerprint, the
+   duration, each mixed role's Mixer gain/mute/solo, and the optional Section. The Job
+   identity carries the fingerprint, every channel's controls, the format, the
+   destination, the Section boundaries, and the chosen name, so two balances never
+   dedupe while an identical repeat may.
+2. `resolve_mix_source` yields the version's masters: the current Separation for the
+   Original, or a committed Stems Render of the same Source. Both the Preview service
+   and the Job call it. The fingerprint hashes the version key, the set gain, and each
+   mixed role's recorded SHA-256, so a re-Separation that lands after the Mixdown was
+   queued changes it. The Job re-resolves at start and fails
+   `export.mixdown_source_changed`, writing nothing, when the fingerprint moved. An
+   empty audible set is refused with `export.mixdown_silent` before a Job exists.
+3. The render is two stages. Stage one runs the shared mix graph with the Mixer gains
+   before the sum and the Presentation gain at 0 dB, into
+   `staging/<job_id>/mixdown.flac` — or `.wav` when the post-gain peak is above full
+   scale. Stage two feeds that file through the Export encoder, which cuts the Section
+   if one is committed, applies the set's Presentation gain once after the cut, and
+   encodes WAV 24, FLAC 24, or MP3 320 with the Source's tags and its cover where the
+   format carries one. Stage one passes the set gain as a deferred gain: it is never
+   applied or measured there, but the FLAC-versus-float-WAV choice accounts for it, so a
+   quiet sum cannot clamp before stage two applies the gain. The staging mix is never the
+   Preview's temporary file.
+4. Nothing normalises or limits. The Job records the pre-gain sum peak, the post-gain
+   peak, and `clipping`, and the encoder handles the over-scale samples: WAV 24 and
+   FLAC 24 saturate at full scale, while the MP3 encoder preserves the overshoot in this
+   build and the decoded peak can read above 0 dBFS. Peak normalisation remains the
+   separate, explicit option, and no Mixdown applies it.
+5. Free space is checked for both stages: the staging volume against
+   `free_space_requirement(estimate_render_bytes(duration))`, a float-WAV staging mix
+   worst case with the 1 GiB floor, and the destination against the WAV-24 export
+   estimate with no floor. Both the staging mix and the staged export live under
+   `staging/<job_id>/`, never under `tmp/`, and are discarded on success, failure, and
+   cancel. The destination partial follows the Export rule.
+6. The Job reports Mixing, Encoding, Tagging, and Writing. `Mixdown` occupies the output
+   slot of the filename after role, Pitch, and Speed (`Song - Mixdown +3st 90pct.flac`),
+   and a committed Section appends its boundaries. Tags and cover come from the Source
+   record; WAV carries only the INFO subset. Cancel removes the staging mix and any
+   destination partial; Retry resubmits the frozen snapshot to the same destination, and
+   "Choose another location…" reopens the sheet with that snapshot rather than
+   re-freezing the Mixer. No `tmp/` file, cache entry, or Artifact manifest survives.
+
+The null tests against the Original and the Instrumental, clipping in all three formats,
+the Preview/export level match, the all-muted refusal, and the 30-minute staging cost are
+in [the Mixdown export verification record](docs/verification/mixdown-export.md).
+
 #### Save original
 
 Save original is a sibling of Export, not an Export format (ADR 0017). It copies a local
@@ -685,8 +749,8 @@ import `jobs`.
   with a five-second timeout, and logs if it is still alive. Settings are saved
   afterwards; a settings write failure is logged, not raised.
 - Every pipeline function discards `staging/<job_id>/` on an exception, including
-  cancellation, before the exception leaves. Export and Save original also remove the
-  destination partial.
+  cancellation, before the exception leaves. Export, Mixdown, and Save original also
+  remove the destination partial.
 - The window has no close veto: closing it ends the app immediately, and the runner stop
   is the last chance to clean the active Job's staging.
 
@@ -968,7 +1032,7 @@ project library: the user can clear it, and the OS may evict it. Its layout is:
 │   ├── {original | vocals,drums,bass,other,instrumental}.wav
 │   ├── {role}_preview.mp3
 │   └── manifest.json
-├── staging/<job_id>/           one Job's uncommitted output
+├── staging/<job_id>/           one Job's uncommitted output, including a Mixdown's mix
 ├── tmp/
 │   └── mix-<digest>.<flac|wav>  temporary Mixer Preview, swept on startup
 ├── deno/, yt-dlp/              tool caches
@@ -991,7 +1055,9 @@ Workspace.
 The Mixer's temporary mix is the one audio file under `tmp/`: a derived Preview with no
 manifest, no cache entry, and no Export. It is deleted when the Mixer state, Output
 version, or Track changes, when the source turns off, and by the startup sweep. `tmp/` is
-excluded from `usage_bytes()`, so the file never counts against the cache cap.
+excluded from `usage_bytes()`, so the file never counts against the cache cap. A Mixdown
+never stages under `tmp/`: its staging mix and its staged export live in
+`staging/<job_id>/`, which the Job discards on success, failure, and cancel.
 
 Partial rules are uniform: a decoder, encoder, pitch engine, or Export writes a
 `.partial` file and renames it after validation. Partials are never played, exported, or
@@ -1079,7 +1145,7 @@ does the work.
 |---|---|
 | The window opens on a machine without torch or the model | NiceGUI, torch, and Demucs are imported late; `--self-test` proves the runtime without downloading weights. |
 | A 30-minute Separation reports progress and can be cancelled | Eight-minute blocks, monotonic JSONL progress, a cancel token, and the worker's stdin watch plus process-tree termination. |
-| Preview is unavailable but Separation and Export still work | Preflight marks Preview degraded (exit 4), the page announces it, and no other Job path depends on GStreamer. |
+| Preview is unavailable but Separation, Export, and Mixdown still work | Preflight marks Preview degraded (exit 4), the page announces it, and no other Job path depends on GStreamer. The Mixer card stays editable, its Mixdown action stays enabled, and the Mixdown Job needs no player. |
 | The app works offline after the model is installed | The worker sets `HF_HUB_OFFLINE=1` and reads the verified local weights; local import, Render, Separation, and Export make no network calls. |
 | Cache eviction never closes or corrupts the open Workspace | Live keys protect a Source and its Renders; eviction is whole-set and runs before staging, never over a file a Job holds. |
 | A restart discards only unfinished work | Staging, tmp, partial, and replacement residue are swept; committed manifests, settings, model weights, and recent entries remain. |
@@ -1099,6 +1165,10 @@ does the work.
 | NVIDIA/WebKitGTK rendering | WebKitGTK 2.52+ can paint a blank view on NVIDIA/X11. | `WEBKIT_DISABLE_DMABUF_RENDERER=1` by default, with a user override and a documented CPU-rendering fallback; still required on WebKitGTK 2.54.3 with the 470 driver, per [the verification record](docs/verification/linux-white-window.md). |
 | YouTube extractor drift | A YouTube change breaks import until a release updates the pinned yt-dlp. | Exact version pins and a classified extractor-outdated error. |
 | No crash reporting | A hard crash leaves only the startup recovery banner and local logs. | Copy-only diagnostics and per-Job logs; nothing is uploaded. |
+| 30-minute Mixdown staging | The staging mix is the largest new disk write: a hot 30-minute stereo float-WAV file is about 635 MB, sitting beside the staged export. | The Job checks the staging volume against `estimate_render_bytes` (the float-WAV worst case) plus the 1 GiB floor before mixing; a shortfall is `storage.disk_full` and leaves no destination file. |
+| Queued Mixdown after a re-Separation | The frozen fingerprint no longer matches, so the Job fails `export.mixdown_source_changed` and writes nothing. | The action is disabled while a Separation is active or queued; the failure copy tells the user to reopen the sheet and freeze the current Stems. |
+| Clipping warning depends on the Preview | The sheet warns from the last measured post-gain Preview peak; with Preview degraded or never rendered it shows no warning, even when the sum clips. | The Job always measures the sum and records both peaks and `clipping` in the export log; the warning is advisory and never blocks. |
+| MP3 over-scale output | WAV 24 and FLAC 24 saturate at full scale, but the MP3 encoder can preserve a hot sum, so the decoded peak can read above 0 dBFS and players may clamp or distort. | The Clipping warning and the log's post-gain `peak_dbfs` report the condition; no format normalises, so the user lowers the Mixer gain instead. |
 
 Known gaps, stated as current limits:
 
@@ -1113,5 +1183,5 @@ Known gaps, stated as current limits:
 ## 12. Glossary
 
 The shared vocabulary lives in [`GLOSSARY.md`](GLOSSARY.md). Use it as written: Track,
-Stem, Instrumental, Separation, Pitch shift, Speed, Render, Render set, Export, Preview,
-Artifact, Job, Cache, Workspace, Source, Partial.
+Stem, Instrumental, Separation, Pitch shift, Speed, Render, Render set, Export, Mixdown,
+Preview, Artifact, Job, Cache, Workspace, Source, Partial.

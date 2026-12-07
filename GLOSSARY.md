@@ -68,7 +68,7 @@ _Avoid_: repeat mode, A-B repeat, cycle.
 
 ## Mixdown
 
-An Export of the stereo sum of one Output version's Stems under the current Mixer state, written as one file. A Mixdown is a derived copy, not an Artifact: it is never cached and never listed in an Artifact manifest, and its inputs are Stems only — the Original and Instrumental are never Mixdown inputs.
+An Export of the stereo sum of one Output version's Stems under one frozen Mixer state, with the Artifact set's Presentation gain and the Section when one is committed, written as one file. It exists only for a version that carries Stems. A Mixdown is a derived copy, not an Artifact: it is never cached and never listed in an Artifact manifest, and its inputs are Stems only — the Original and Instrumental are never Mixdown inputs.
 
 _Avoid_: mix, bounce, custom mix, render mix
 
