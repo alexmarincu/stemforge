@@ -544,7 +544,7 @@ class ExportSheet:
             ).mark("export-mixdown-version")
 
     def _mixdown_balance(self, snapshot: MixdownSnapshot) -> None:
-        with ui.element("div").classes("sf-mixdown-balance"):
+        with ui.element("div").classes("sf-mixdown-balance").mark("export-mixdown-balance"):
             for channel in snapshot.channels:
                 classes = "sf-mixdown-row"
                 if channel.role not in snapshot.audible_roles:

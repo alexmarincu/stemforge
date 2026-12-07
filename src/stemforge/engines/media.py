@@ -787,8 +787,9 @@ class FfmpegTool:
 
         ``deferred_gain_db`` is a gain a later stage will apply, so it is never
         added to the audio or the returned peak. It changes only the FLAC-versus-
-        float-WAV decision, keeping a quiet sum from clamping when the deferred
-        gain pushes it past full scale.
+        float-WAV decision. The decision keeps the staging file out of FLAC when
+        the un-gained sum already exceeds full scale, and also when the deferred
+        gain would push a quiet sum past it.
         """
         cancel.check()
         if not stems:
@@ -818,7 +819,7 @@ class FfmpegTool:
             cancel=cancel,
             log=log,
         )
-        actual = _mix_format_for_peak(fmt, peak_dbfs + deferred_gain_db)
+        actual = _mix_format_for_peak(fmt, max(peak_dbfs, peak_dbfs + deferred_gain_db))
         target = _mix_target(dst, actual)
 
         argv, graph = self._mix_arguments(
