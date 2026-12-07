@@ -12,6 +12,9 @@ about the shipped code:
 4. What does the all-muted balance do in the engine and in the Job?
 5. What does a 30-minute Mixdown cost in disk space and wall time?
 
+It also records one targeted edge case, a hot sum under a negative set gain, that failed
+before the staging-format fix.
+
 The harness is not committed. It is a Python script at
 `/tmp/opencode/mixdown-verify/verify.py` that imports the shipped modules, builds real
 manifests, and calls `run_mixdown_job` with the system FFmpeg. This record is the
@@ -26,7 +29,7 @@ evidence, not a benchmark suite.
 | Python | 3.14.6 in the `uv` project venv |
 | FFmpeg and ffprobe | system `n9.1` from `PATH` (not the bundled `n9.0.2`) |
 | Data | `/home/alex/.cache/mixdown-verify` on `/dev/sda1`; scripts under `/tmp/opencode` |
-| App code | commit `2a86101`, the `mixdown/133-integration` tip containing #180–#184 |
+| App code | `ticket/185-mixdown-docs`, the `mixdown/133-integration` tip `2a86101` (#180–#184) plus the staging-format fix |
 
 ## Procedure
 
@@ -155,28 +158,28 @@ tag verification and hashing, and the rest copying 476 MB to `<name>.partial`, `
 and renaming. The output is 476,280,224 bytes: 1800 s × 44,100 Hz × 2 channels × 3 bytes
 plus the header.
 
-### Negative finding: a hot sum under a negative set gain
+### Hot sum under a negative set gain
 
-The requested matrix does not hit this case, but a targeted probe did. One Stem peaks at
-+2.0 dBFS and three quiet Stems share its phase; the sum peaks at +2.411476 dBFS and the
-set gain is −3 dB, so the post-gain peak is −0.588524 dBFS.
+This case is outside the main matrix, and it was the one measured failure before the
+fix. One Stem peaks at +2.0 dBFS and three quiet Stems share its phase; the sum peaks at
++2.411476 dBFS and the set gain is −3 dB, so the post-gain peak is −0.588524 dBFS.
 
-| Measurement | Value |
-| --- | --- |
-| Manifest `sum_peak_dbfs` | +2.411476 dBFS |
-| Manifest `peak_dbfs` | −0.588524 dBFS |
-| Manifest `clipping` | false |
-| Decoded peak | −3.000000 dBFS |
-| Expected post-gain peak | −0.588523 dBFS |
-| Maximum error against the ideal scaled sum | 0.2265 |
+| Measurement | Before the fix | After the fix |
+| --- | --- | --- |
+| Staging mix | FLAC, saturated | float WAV |
+| Manifest `sum_peak_dbfs` | +2.411476 dBFS | +2.411476 dBFS |
+| Manifest `peak_dbfs` | −0.588524 dBFS | −0.588524 dBFS |
+| Manifest `clipping` | false | false |
+| Decoded peak | −3.000000 dBFS | −0.588524 dBFS |
+| Maximum error against the ideal scaled sum | 0.2265 | 2.78 × 10⁻⁷ |
 
-Stage one chose FLAC because the post-gain peak is below full scale, then wrote the
-+2.411476 dBFS sum into 24-bit FLAC, which saturated; stage two attenuated the already
-clamped waveform. The manifest and the Clipping warning report no clipping, and the
-decoded peak is 2.4 dB below the level the log claims. This is a code issue in the
-staging format decision (choose float WAV when either the staging peak or the post-gain
-peak is positive), not a documentation gap. It is recorded here because it contradicts
-the intended deferred-gain protection; no code or test was changed for #185.
+`FfmpegTool.mix_stems` now chooses float WAV when either the staged sum peak or the
+post-deferred-gain peak is above full scale; the staged audio and the returned peak are
+unchanged. The staging file therefore holds the +2.411476 dBFS sum without saturating,
+and stage two applies the −3 dB set gain to the intact waveform. The final WAV 24 peak is
+−0.588524 dBFS, 2.8 × 10⁻⁷ from the ideal attenuated sum, and the manifest correctly
+reports no clipping because the exported level is below full scale. The engine and
+Mixdown integration tests pin both the negative and zero deferred-gain decisions.
 
 ## Decision
 
@@ -186,9 +189,10 @@ floor; the Preview and the file have the same peak and differ only by second-gen
 24-bit quantisation; WAV 24 and FLAC 24 clamp at full scale and say so, while MP3 320
 preserves the overshoot; the all-muted balance renders silence in the engine and is
 refused as an Export; and a 30-minute Mixdown takes about 31 s, stages 69 MB of FLAC
-inside a 1.14 GiB reservation, and leaves no staging or partial behind. The
-negative-gain staging edge above is the one measured failure, and it should be a
-follow-up before the Mixdown is considered free of silent clipping.
+inside a 1.14 GiB reservation, and leaves no staging or partial behind. The hot-sum,
+negative-set-gain case now stages float WAV and matches the attenuated sum within
+2.8 × 10⁻⁷; the earlier 0.2265 failure is fixed and pinned by the engine and Mixdown
+integration tests.
 
 ## Limits
 
@@ -209,5 +213,7 @@ follow-up before the Mixdown is considered free of silent clipping.
   unit and UI tests.
 - The level match used FLAC 24 on both sides. WAV 24 has the same quantisation floor;
   MP3 320 adds its lossy error.
+- The negative-gain probe is a targeted case outside the six-case matrix. Its before and
+  after runs used the same host and fixture, but it is not a broad matrix.
 - The disk figures are on `/dev/sda1`; a tmpfs or a different filesystem would change
   them. The long run used four 30-minute tones, not a real Track.

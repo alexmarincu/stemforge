@@ -1530,6 +1530,37 @@ def test_a_deferred_gain_stages_a_quiet_sum_as_float_wav_without_applying_it(
     _assert_no_partials(out_dir)
 
 
+@pytest.mark.parametrize("deferred_gain_db", [-3.0, 0.0])
+def test_a_hot_sum_stays_float_wav_when_the_deferred_gain_is_negative_or_zero(
+    tool: FfmpegTool,
+    fixtures: Fixtures,
+    out_dir: Path,
+    deferred_gain_db: float,
+) -> None:
+    result = tool.mix_stems(
+        [_mix_input("drums", fixtures.stem_a, gain_db=9.0)],
+        out_dir / "hot-deferred.flac",
+        presentation_gain_db=0.0,
+        deferred_gain_db=deferred_gain_db,
+        cancel=CancelToken(),
+        log=_logger(),
+    )
+
+    samples = _read_samples(_ffmpeg_of(tool), result.path)
+    expected_peak = 20 * math.log10(0.4 * 10 ** (9.0 / 20.0))
+
+    # The staging file holds the un-gained sum: a deferred attenuation must not
+    # make an already hot sum look safe for FLAC. With -3 dB the post-deferred
+    # peak is below full scale, yet the staged peak is still positive.
+    assert result.format is MixFormat.WAV
+    assert result.path == out_dir / "hot-deferred.wav"
+    assert tool.probe(result.path).codec == "pcm_f32le"
+    assert result.peak_dbfs > 0.0
+    assert abs(result.peak_dbfs - expected_peak) <= 0.05
+    assert max(abs(sample) for sample in samples) > 1.0
+    _assert_no_partials(out_dir)
+
+
 def test_a_quiet_mix_reports_a_peak_at_or_below_full_scale(
     tool: FfmpegTool, fixtures: Fixtures, out_dir: Path
 ) -> None:

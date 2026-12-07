@@ -682,9 +682,9 @@ Job kind, and it is always exactly one file — never a batch (ADR
    if one is committed, applies the set's Presentation gain once after the cut, and
    encodes WAV 24, FLAC 24, or MP3 320 with the Source's tags and its cover where the
    format carries one. Stage one passes the set gain as a deferred gain: it is never
-   applied or measured there, but the FLAC-versus-float-WAV choice accounts for it, so a
-   quiet sum cannot clamp before stage two applies the gain. The staging mix is never the
-   Preview's temporary file.
+   applied or measured there, but the FLAC-versus-float-WAV choice uses the louder of the
+   staged peak and the post-gain peak, so neither an already hot sum nor a later gain is
+   written into a clamping FLAC. The staging mix is never the Preview's temporary file.
 4. Nothing normalises or limits. The Job records the pre-gain sum peak, the post-gain
    peak, and `clipping`, and the encoder handles the over-scale samples: WAV 24 and
    FLAC 24 saturate at full scale, while the MP3 encoder preserves the overshoot in this

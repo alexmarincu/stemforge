@@ -846,6 +846,44 @@ async def test_mute_solo_and_gain_reach_the_job_unchanged(harness: Harness) -> N
         ]
 
 
+async def test_the_balance_rows_render_classed_neutral_muted_and_muted_by_solo(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        await _with_separation(harness, user, workspace_page, track_id)
+
+        user.find(marker="mixer-export").click()
+        await user.should_see(marker="export-sheet")
+        assert "sf-mixdown-balance" in _only(user, "export-mixdown-balance").classes
+        for role in STEMS:
+            row = _only(user, f"export-mixdown-channel-{role}")
+            assert "sf-mixdown-row" in row.classes
+            assert "is-muted" not in row.classes
+            assert "sf-mixdown-stem" in _only(user, f"export-mixdown-stem-{role}").classes
+            assert "sf-mixdown-db" in _only(user, f"export-mixdown-gain-{role}").classes
+            assert "sf-mixdown-state" in _only(user, f"export-mixdown-state-{role}").classes
+        user.find(marker="export-cancel").click()
+        await user.should_not_see(marker="export-sheet", retries=20)
+
+        await _click_toggle(user, "mixer-mute-drums")
+        await _click_toggle(user, "mixer-solo-bass")
+        user.find(marker="mixer-export").click()
+        await user.should_see(marker="export-sheet")
+
+        drums = _only(user, "export-mixdown-channel-drums")
+        assert "is-muted" in drums.classes
+        assert _only(user, "export-mixdown-state-drums").text == i18n.t("export.mixdown.muted")
+        vocals = _only(user, "export-mixdown-channel-vocals")
+        assert "is-muted" in vocals.classes
+        assert _only(user, "export-mixdown-state-vocals").text == i18n.t(
+            "export.mixdown.muted_by_solo"
+        )
+        bass = _only(user, "export-mixdown-channel-bass")
+        assert "is-muted" not in bass.classes
+        assert _only(user, "export-mixdown-state-bass").text == i18n.t("export.mixdown.soloed")
+
+
 async def test_a_neutral_original_mixdown_writes_one_file(harness: Harness) -> None:
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)

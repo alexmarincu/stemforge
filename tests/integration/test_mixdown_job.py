@@ -10,6 +10,7 @@ from __future__ import annotations
 import errno
 import hashlib
 import logging
+import math
 import shutil
 import struct
 import subprocess
@@ -22,7 +23,7 @@ from stemforge.artifacts import ArtifactStore
 from stemforge.domain.cancellation import CancelToken
 from stemforge.domain.models import JobKind
 from stemforge.domain.section import Section
-from stemforge.engines.media import ExportFormat, FfmpegTool
+from stemforge.engines.media import ExportFormat, FfmpegTool, MixFormat
 from stemforge.errors import JobCancelled, StemForgeError
 from stemforge.jobs.job import JobContext
 from stemforge.pipeline import export_job, mix_source
@@ -666,6 +667,57 @@ def test_a_hot_sum_clamps_and_records_the_positive_pre_encode_peak(
     else:
         assert _peak(media, result.path) <= 0.05
     assert result.path.name == f"{TITLE} - Mixdown{suffix}"
+
+
+def test_a_hot_sum_under_a_negative_set_gain_stages_float_wav_and_attenuates(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = _store(tmp_path)
+    expression = {
+        "vocals": "1.26*sin(2*PI*440*t)",
+        "drums": "0.02*sin(2*PI*440*t)",
+        "bass": "0.02*sin(2*PI*440*t)",
+        "other": "0.02*sin(2*PI*440*t)",
+    }
+    stems = {
+        role: _make_tone(ffmpeg_path, tmp_path / f"{role}.wav", text)
+        for role, text in expression.items()
+    }
+    master = _make_tone(ffmpeg_path, tmp_path / "master.wav", "1.32*sin(2*PI*440*t)")
+    gain_db = -3.0
+    _commit_source(store, master)
+    _commit_separation(store, gain_db=gain_db, stems=tuple(stems[role] for role in STEMS))
+    destination = _destination(tmp_path)
+    staged = []
+    real_mix_stems = media.mix_stems
+
+    def record_mix(*args, **kwargs):
+        mixed = real_mix_stems(*args, **kwargs)
+        staged.append(mixed)
+        return mixed
+
+    monkeypatch.setattr(media, "mix_stems", record_mix)
+
+    result = _mixdown(store, media, _snapshot(store), ExportFormat.WAV24, destination)
+
+    assert len(staged) == 1
+    assert staged[0].format is MixFormat.WAV
+    assert staged[0].path.suffix == ".wav"
+    assert staged[0].peak_dbfs == pytest.approx(20 * math.log10(1.32), abs=0.02)
+    mixdown = result.manifest["mixdown"]
+    assert mixdown["sum_peak_dbfs"] > 0.0
+    assert mixdown["peak_dbfs"] == pytest.approx(20 * math.log10(1.32) + gain_db, abs=0.02)
+    assert mixdown["peak_dbfs"] < 0.0
+    assert mixdown["clipping"] is False
+    expected = _sum_stems(ffmpeg_path, stems, STEMS)
+    factor = 10 ** (gain_db / 20)
+    output = _read_samples(ffmpeg_path, result.path)
+    assert _maximum_error(output, [value * factor for value in expected]) <= 1e-6
+    assert max(abs(value) for value in output) == pytest.approx(1.32 * factor, abs=1e-6)
+    _leaves_no_staging_or_partial(store, destination)
 
 
 def test_the_mixdown_keeps_the_sources_tags_and_cover(

@@ -801,6 +801,14 @@ SHELL_CSS: Final = (
   display: flex; flex-direction: column; gap: 2px; }
 .sf-export-scope { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .sf-export-section-facts { display: contents; }
+.sf-mixdown-balance { display: flex; flex-direction: column; gap: 2px; }
+.sf-mixdown-row { display: flex; align-items: center; gap: 10px; min-height: 22px; }
+.sf-mixdown-stem { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 550; }
+.sf-mixdown-db { width: 46px; flex: none; font-size: 10.5px; font-family: var(--mono);
+  color: var(--dim); text-align: right; }
+.sf-mixdown-state { min-width: 84px; flex: none; font-size: 10.5px; color: var(--muted);
+  text-align: right; }
+.sf-mixdown-row.is-muted { opacity: 0.6; }
 .sf-imported-action { align-self: flex-start; margin-top: 4px; }
 .sf-export-footer { display: flex; justify-content: flex-end; gap: 8px;
   border-top: 1px solid var(--line); padding-top: 10px; }
