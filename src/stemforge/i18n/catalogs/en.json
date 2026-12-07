@@ -203,7 +203,6 @@
   "export.mixdown.soloed": "Soloed",
   "export.mixdown.title": "Export mixdown",
   "export.mixdown.version": "Output version",
-  "export.mixdown.version_key": "Version key",
   "export.no_targets": "No exportable audio is available for this Track.",
   "export.not_exported": "Not exported",
   "export.save_original_action": "Save original file…",

@@ -514,7 +514,7 @@ class ExportSheet:
         )
         with body:
             ui.label(i18n.t("export.mixdown.title")).classes("sf-export-title")
-            self._mixdown_version(snapshot)
+            self._mixdown_version()
             ui.label(i18n.t("export.mixdown.balance")).classes("sf-versions-label")
             self._mixdown_balance(snapshot)
             ui.label(i18n.t("export.format")).classes("sf-versions-label")
@@ -528,19 +528,15 @@ class ExportSheet:
             self._submit_error_block()
             self._footer(busy=busy, can_submit=audible, on_confirm=self._confirm_mixdown)
 
-    def _mixdown_version(self, snapshot: MixdownSnapshot) -> None:
-        with ui.element("div").classes("sf-export-summary"):
-            with ui.element("div").classes("sf-fact"):
-                ui.label(i18n.t("export.mixdown.version")).classes("sf-fact-key")
-                ui.label(formatting.label_text(self._mixdown_version_label)).classes(
-                    "sf-fact-value"
-                ).mark("export-mixdown-version")
-            if snapshot.version_key != "original":
-                with ui.element("div").classes("sf-fact"):
-                    ui.label(i18n.t("export.mixdown.version_key")).classes("sf-fact-key")
-                    ui.label(snapshot.version_key).classes("sf-fact-value").mark(
-                        "export-mixdown-version-key"
-                    )
+    def _mixdown_version(self) -> None:
+        with (
+            ui.element("div").classes("sf-export-summary"),
+            ui.element("div").classes("sf-fact"),
+        ):
+            ui.label(i18n.t("export.mixdown.version")).classes("sf-fact-key")
+            ui.label(formatting.label_text(self._mixdown_version_label)).classes(
+                "sf-fact-value"
+            ).mark("export-mixdown-version")
 
     def _mixdown_balance(self, snapshot: MixdownSnapshot) -> None:
         with ui.element("div").classes("sf-mixdown-balance"):

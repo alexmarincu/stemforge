@@ -205,7 +205,6 @@
   "export.mixdown.soloed": "Solo",
   "export.mixdown.title": "Export Mixdown",
   "export.mixdown.version": "Versiune de ieșire",
-  "export.mixdown.version_key": "Cheie versiune",
   "export.no_targets": "Nu există audio care poate fi exportat pentru această piesă.",
   "export.not_exported": "Neexportat",
   "export.save_original_action": "Salvează fișierul importat…",

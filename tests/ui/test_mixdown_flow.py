@@ -752,7 +752,6 @@ async def test_a_stems_render_mixdown_keeps_pitch_speed_and_source_tags(
         user.find(marker="mixer-export").click()
         await user.should_see(marker="export-sheet")
         assert _only(user, "export-mixdown-version").text == "+3 · 90%"
-        assert _only(user, "export-mixdown-version-key").text == render_key
         user.find(marker="export-format-flac24").click()
         await asyncio.sleep(0)
         assert _only(user, "export-default-name").text == ("Song - Mixdown +3st 90pct.flac")
