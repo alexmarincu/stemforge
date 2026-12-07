@@ -20,6 +20,7 @@ from stemforge.domain.display import LabelRef
 from stemforge.domain.models import NEUTRAL_SPEED_PERCENT, RenderScope, Track
 from stemforge.domain.models import ExportBatchItemState as ExportBatchItemState
 from stemforge.domain.progress import CodedText
+from stemforge.domain.roles import audible_roles as shared_audible_roles
 from stemforge.domain.section import SECTION_SAMPLE_RATE, Section, section_length_samples
 from stemforge.engines.media import ExportFormat
 
@@ -239,17 +240,12 @@ class MixerState:
     def audible_roles(self, roles: Iterable[str]) -> tuple[str, ...]:
         """The Stem roles the Mixer sounds, in the order given.
 
-        Solo narrows the set to the soloed roles; a muted role never sounds and
-        never activates Solo filtering. With no audible Solo, every unmuted role
-        sounds.
+        The shared domain rule owns Mute/Solo precedence so the Mixer, the media
+        engine, and the Mixdown cannot drift.
         """
-        ordered = tuple(roles)
-        soloed = tuple(
-            role for role in ordered if self.channel(role).soloed and not self.channel(role).muted
+        return shared_audible_roles(
+            (role, self.channel(role).muted, self.channel(role).soloed) for role in roles
         )
-        if soloed:
-            return soloed
-        return tuple(role for role in ordered if not self.channel(role).muted)
 
 
 @dataclass(frozen=True, slots=True)

@@ -36,7 +36,14 @@ from stemforge.integration import shell
 from stemforge.integration.shell import SystemPathOpener
 from stemforge.jobs.job import JobContext
 from stemforge.models import ModelConsent, ModelStore
-from stemforge.pipeline import export_job, import_job, model_job, save_original_job
+from stemforge.pipeline import (
+    export_job,
+    import_job,
+    mix_source,
+    mixdown_job,
+    model_job,
+    save_original_job,
+)
 from stemforge.platform import preflight
 from stemforge.platform.paths import AppPaths
 from stemforge.settings import SettingsStore
@@ -79,6 +86,16 @@ def _raised(call: Callable[[], object]) -> str:
     with pytest.raises(StemForgeError) as raised:
         call()
     return raised.value.code
+
+
+def _entry(path: Path, role: str) -> dict[str, object]:
+    data = path.read_bytes()
+    return {
+        "path": path.name,
+        "role": role,
+        "size": len(data),
+        "sha256": hashlib.sha256(data).hexdigest(),
+    }
 
 
 def _context() -> JobContext:
@@ -304,6 +321,88 @@ def _original_unavailable(probe: Probe) -> str:
     )
 
 
+def _mixdown(probe: Probe, *, fingerprint: str | None = None, mute_all: bool = False):
+    artifacts = ArtifactStore(probe.paths)
+    source_staging = artifacts.stage("catalogue-mixdown-source")
+    canonical = source_staging / "canonical.wav"
+    canonical.write_bytes(b"canonical")
+    artifacts.commit_source(
+        source_staging,
+        "src-mixdown-catalogue",
+        {
+            "schema_version": 1,
+            "kind": "source",
+            "source_id": "src-mixdown-catalogue",
+            "created_at": datetime.now(UTC).isoformat(),
+            "files": [_entry(canonical, "canonical")],
+        },
+    )
+    separation_staging = artifacts.stage("catalogue-mixdown-separation")
+    files = []
+    for role in ("vocals", "drums"):
+        master = separation_staging / f"{role}.wav"
+        master.write_bytes(f"stem-{role}".encode())
+        files.append(_entry(master, role))
+    artifacts.commit_separation(
+        separation_staging,
+        "src-mixdown-catalogue",
+        {
+            "schema_version": 1,
+            "kind": "separation",
+            "source_id": "src-mixdown-catalogue",
+            "created_at": datetime.now(UTC).isoformat(),
+            "stems": ["vocals", "drums"],
+            "files": files,
+        },
+    )
+    resolved = mix_source.resolve_mix_source(
+        artifacts,
+        source_id="src-mixdown-catalogue",
+        version_key="original",
+        track_duration_s=60.0,
+    )
+    assert resolved is not None
+    channels = tuple(
+        mixdown_job.MixdownChannel(role=role, gain_db=0.0, muted=mute_all, soloed=False)
+        for role in resolved.roles
+    )
+    snapshot = mixdown_job.MixdownSnapshot(
+        track_id="track-mixdown-catalogue",
+        source_id="src-mixdown-catalogue",
+        version_key="original",
+        title="Song",
+        semitones=0,
+        speed_percent=100,
+        fingerprint=resolved.fingerprint if fingerprint is None else fingerprint,
+        duration_s=60.0,
+        channels=channels,
+    )
+    tool = media.FfmpegTool(ffmpeg_path=probe.tmp / "ffmpeg", ffprobe_path=probe.tmp / "ffprobe")
+    return snapshot, artifacts, tool
+
+
+def _mixdown_run(probe: Probe, *, fingerprint: str | None = None, mute_all: bool = False) -> str:
+    snapshot, artifacts, tool = _mixdown(probe, fingerprint=fingerprint, mute_all=mute_all)
+    return _raised(
+        lambda: mixdown_job.run_mixdown_job(
+            _context(),
+            artifacts=artifacts,
+            media=tool,
+            snapshot=snapshot,
+            fmt=media.ExportFormat.WAV24,
+            destination_dir=probe.tmp / "destination",
+        )
+    )
+
+
+def _mixdown_silent(probe: Probe) -> str:
+    return _mixdown_run(probe, mute_all=True)
+
+
+def _mixdown_source_changed(probe: Probe) -> str:
+    return _mixdown_run(probe, fingerprint="a-different-input-set")
+
+
 def _disk_full(probe: Probe) -> str:
     del probe
     return _raised(lambda: artifact_module._raise_wrapped(OSError(errno.ENOSPC, "full"), "write"))
@@ -483,6 +582,8 @@ TRIGGERS: dict[str, Callable[[Probe], str]] = {
     errors.MEDIA_VALIDATION_FAILED: _validation_failed,
     errors.EXPORT_WRITE_FAILED: _write_failed,
     errors.EXPORT_ORIGINAL_UNAVAILABLE: _original_unavailable,
+    errors.EXPORT_MIXDOWN_SILENT: _mixdown_silent,
+    errors.EXPORT_MIXDOWN_SOURCE_CHANGED: _mixdown_source_changed,
     errors.STORAGE_DISK_FULL: _disk_full,
     errors.STORAGE_CACHE_FULL: _cache_full,
     errors.STORAGE_PERMISSION_DENIED: _permission_denied,

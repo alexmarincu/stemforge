@@ -279,6 +279,30 @@ def test_non_vocal_roles_follow_the_model_stem_set() -> None:
 
 
 @pytest.mark.unit
+def test_audible_roles_applies_mute_and_solo_precedence_in_supplied_order() -> None:
+    from stemforge.domain.roles import audible_roles
+
+    assert audible_roles(
+        (
+            ("vocals", False, False),
+            ("drums", True, False),
+            ("bass", False, False),
+            ("other", False, False),
+        )
+    ) == ("vocals", "bass", "other")
+    assert audible_roles(
+        (
+            ("vocals", False, False),
+            ("drums", True, True),
+            ("bass", False, True),
+            ("other", False, False),
+        )
+    ) == ("bass",)
+    assert audible_roles((("vocals", True, True), ("drums", True, False))) == ()
+    assert audible_roles(()) == ()
+
+
+@pytest.mark.unit
 def test_job_kinds_and_states_match_the_decision_record() -> None:
     assert {kind.value for kind in JobKind} == {
         "import_local",
