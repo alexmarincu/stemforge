@@ -113,6 +113,23 @@ ROMANIAN_AVOIDED = re.compile(
     re.IGNORECASE,
 )
 
+MIXDOWN_AVOIDED_ENGLISH = re.compile(
+    r"\b(?:bounce|custom\s+mix|render\s+mix|mix|volume|fader|level)\b",
+    re.IGNORECASE,
+)
+MIXDOWN_AVOIDED_ROMANIAN = re.compile(
+    r"\b(?:mixaj\w*|mix\b|volum\w*|fader\w*|nivel\w*|bounce)",
+    re.IGNORECASE,
+)
+MIXDOWN_KEY_PREFIXES = (
+    "export.mixdown.",
+    "page.mixer_export_mixdown",
+    "page.mixer_clipping",
+    "job.stage.export.mixing",
+    "job.detail.export.mixing_stems",
+    "error.export.mixdown_",
+)
+
 # The Section and Loop vocabulary is scoped so existing copy such as
 # "Trim it…" in an Import error and "region-locked" in a YouTube headline is
 # not mistaken for a Section synonym.
@@ -516,6 +533,38 @@ def test_the_english_catalog_uses_the_glossary_vocabulary() -> None:
         "The English catalogue must use the glossary's terms, not their avoided synonyms.\n"
         + "\n".join(f"en.json {key}: {word!r}" for key, word in violations)
     )
+
+
+def test_mixdown_copy_uses_the_glossary_terms_in_both_locales() -> None:
+    english = {
+        key: text
+        for key, text in _catalog_values(_load_catalog(ENGLISH_CATALOG))
+        if key.startswith(MIXDOWN_KEY_PREFIXES)
+    }
+    romanian = {
+        key: text
+        for key, text in _catalog_values(_load_catalog(ROMANIAN_CATALOG))
+        if key.startswith(MIXDOWN_KEY_PREFIXES)
+    }
+
+    assert english
+    assert romanian
+    assert {
+        key: match.group(0)
+        for key, text in english.items()
+        for match in MIXDOWN_AVOIDED_ENGLISH.finditer(text)
+    } == {}
+    assert {
+        key: match.group(0)
+        for key, text in romanian.items()
+        for match in MIXDOWN_AVOIDED_ROMANIAN.finditer(text)
+    } == {}
+    assert "Mixdown" in english["export.mixdown.label"]
+    assert "Mixer" in english["export.mixdown.balance"]
+    assert "Stem" in english["error.export.mixdown_silent.action"]
+    assert "Mixdown" in romanian["export.mixdown.label"]
+    assert "Mixer" in romanian["export.mixdown.balance"]
+    assert "Stem" in romanian["error.export.mixdown_silent.action"]
 
 
 def test_the_romanian_catalog_uses_no_avoided_rendering() -> None:

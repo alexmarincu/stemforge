@@ -787,6 +787,7 @@ SHELL_CSS: Final = (
   padding: 7px 10px; border: 1px solid var(--line2); border-radius: 9px; cursor: pointer;
   background: var(--well); }
 .sf-format-row:hover { border-color: var(--line-hover); }
+.sf-format-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .sf-format-row.is-active { border-color: var(--accent-line); background: var(--accent-soft); }
 .sf-format-radio { width: 12px; height: 12px; flex: none; border-radius: 50%;
   border: 1px solid var(--line-hover); }
@@ -1599,12 +1600,22 @@ class WorkspacePage:
         return state
 
     def _mixer(self, track: Track, view: TrackOutputView) -> None:
-        if not self._playback_allowed():
-            return
+        """The Mixer card, editable even when Preview playback is degraded.
+
+        The controls shape a Mixdown as well as Preview, so a missing player
+        must not take the only Mixdown entry point with it. The transport keeps
+        the source toggle out of degraded mode and no render starts here.
+        """
         roles = self._mixer_roles(track, view)
         if not roles:
             return
         available = self.service.mix_preview_version_available(track, view.active.key)
+        mixdown_enabled = (
+            available
+            and self.service.mixdown_available(track, view.active.key)
+            and self._active_separation_job(track.track_id) is None
+            and not self._export_sheet.saving
+        )
         source_on = track.track_id in self._mixer_on and available
         target = self.service.mix_preview_target(track.track_id)
         repair_label, repair_action, on_repair = self._mixer_repair(track, view)
@@ -1617,7 +1628,7 @@ class WorkspacePage:
             on_gain=lambda role, gain_db: self._set_mixer_gain(track, view, role, gain_db),
             on_reset=lambda: self._reset_mixer(track, view),
             on_export_mixdown=lambda: self._open_mixdown_export(track, view),
-            mixdown_enabled=available and not self._busy(),
+            mixdown_enabled=mixdown_enabled,
             on_retry=lambda: self._retry_mixer(track, view),
             updating=(source_on and target.status == "rendering" and bool(target.url)),
             error_code=target.error_code if target.status == "failed" else None,
@@ -3639,8 +3650,12 @@ class WorkspacePage:
         self._export_sheet.open_batch(track, version_key=version_key, busy=False)
 
     def _open_mixdown_export(self, track: Track, view: TrackOutputView) -> None:
-        """Freeze the active version's mix inputs and open the Mixdown sheet."""
-        if self._busy():
+        """Freeze the active version's mix inputs and open the Mixdown sheet.
+
+        Only a Separation for this Track (or a save already in flight) refuses
+        the sheet; an unrelated Job leaves the frozen Mixer balance open.
+        """
+        if self._export_sheet.saving or self._active_separation_job(track.track_id) is not None:
             return
         version_key = view.active.key
         duration_s = duration_or(view.active.duration_s, track.duration_s) or 0.0

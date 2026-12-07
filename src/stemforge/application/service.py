@@ -538,6 +538,10 @@ class WorkspaceService:
         """Return the finished file's facts, or ``None`` before success."""
         return self._export.export_result(job_id)
 
+    def mixdown_available(self, track: Track | str, version_key: str) -> bool:
+        """Whether a Mixdown can be offered for one Output version."""
+        return self._export.mixdown_available(track, version_key)
+
     def freeze_mixdown(
         self,
         track: Track | str,

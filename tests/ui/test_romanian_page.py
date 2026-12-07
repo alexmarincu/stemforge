@@ -399,3 +399,34 @@ async def test_the_romanian_mixer_renders_its_terms_and_accessible_names(
                 f"Câștig Mixer pentru {stem}"
             )
             assert _only(user, f"mixer-db-{role}").text == "0.0 dB"
+
+        action = _only(user, "mixer-export")
+        assert action.text == "Export mixdown"
+        assert action.props["aria-label"] == "Export mixdown"
+        assert i18n.t("export.mixdown.title") == "Export mixdown"
+        assert i18n.t("export.mixdown.balance") == "Echilibrul Mixer"
+        assert i18n.t("page.mixer_clipping") == "Saturație"
+        assert "limitat" not in i18n.t("export.mixdown.clipping").lower()
+
+        user.find(marker="mixer-export").click()
+        await user.should_see(marker="export-sheet")
+        await user.should_see(content="Export mixdown")
+        await user.should_see(content="Echilibrul Mixer")
+        assert _only(user, "export-mixdown-version").text == "Original"
+        assert _only(user, "export-default-name").text == "Song - Mixdown.wav"
+        assert _only(user, "export-mixdown-gain-vocals").text == "0.0 dB"
+        assert _only(user, "export-format-wav24").props["aria-label"] == (
+            "Format de export: WAV 24-bit"
+        )
+        assert _only(user, "export-cancel").props["aria-label"] == "Anulează"
+        assert _only(user, "export-confirm").props["aria-label"] == "Exportă"
+
+        user.find(marker="export-cancel").click()
+        await user.should_not_see(marker="export-sheet", retries=20)
+        for role in FOUR_STEMS:
+            user.find(marker=f"mixer-mute-{role}").click()
+            await asyncio.sleep(0)
+        user.find(marker="mixer-export").click()
+        await user.should_see(marker="export-sheet")
+        assert _only(user, "export-mixdown-nothing-audible").text == "Nimic nu este audibil"
+        assert _only(user, "export-confirm").enabled is False

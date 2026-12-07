@@ -247,6 +247,11 @@ class ExportSheet:
         self._mixdown_version_label = LabelRef()
         self._mixdown_clip_peak_dbfs: float | None = None
 
+    @property
+    def saving(self) -> bool:
+        """Whether a save dialog is open and the sheet's actions are held."""
+        return self._saving
+
     # -- composition --------------------------------------------------------
 
     def build(self) -> None:
@@ -563,6 +568,8 @@ class ExportSheet:
                         state = i18n.t("export.mixdown.soloed")
                     elif channel.muted:
                         state = i18n.t("export.mixdown.muted")
+                    elif channel.role not in snapshot.audible_roles:
+                        state = i18n.t("export.mixdown.muted_by_solo")
                     else:
                         state = ""
                     ui.label(state).classes("sf-mixdown-state").mark(
@@ -645,9 +652,12 @@ class ExportSheet:
         with ui.element("div").classes("sf-format-list"):
             for fmt in FORMAT_ORDER:
                 active = " is-active" if fmt is selected else ""
+                label = i18n.t("export.format_option", format=_format_label(fmt))
+                checked = "true" if fmt is selected else "false"
                 row = (
                     ui.element("div")
                     .classes(f"sf-format-row{active}")
+                    .props(f'role=radio tabindex=0 aria-label="{label}" aria-checked="{checked}"')
                     .mark("export-format", f"export-format-{fmt.value}")
                 )
                 with row:
@@ -663,6 +673,14 @@ class ExportSheet:
                             )
                         ).classes("sf-format-size")
                 row.on("click", lambda _=None, item=fmt: self._choose_format(track, item))
+                row.on(
+                    "keydown.enter",
+                    lambda _=None, item=fmt: self._choose_format(track, item),
+                )
+                row.on(
+                    "keydown.space",
+                    lambda _=None, item=fmt: self._choose_format(track, item),
+                )
 
     def _batch_summary(
         self,
@@ -821,18 +839,17 @@ class ExportSheet:
         on_confirm: Callable[[], object] | None = None,
     ) -> None:
         with ui.element("div").classes("sf-export-footer"):
+            cancel_label = i18n.t("common.cancel")
             cancel = (
-                ui.button(i18n.t("common.cancel"), on_click=lambda _=None: self.close(), color=None)
-                .props("flat no-caps size=sm")
+                ui.button(cancel_label, on_click=lambda _=None: self.close(), color=None)
+                .props(f'flat no-caps size=sm aria-label="{cancel_label}"')
                 .mark("export-cancel")
             )
             cancel.set_enabled(not busy)
+            confirm_label = confirm if confirm is not None else i18n.t("common.export")
             confirm_button = (
-                ui.button(
-                    confirm if confirm is not None else i18n.t("common.export"),
-                    on_click=on_confirm or self._confirm,
-                )
-                .props("unelevated no-caps size=sm")
+                ui.button(confirm_label, on_click=on_confirm or self._confirm)
+                .props(f'unelevated no-caps size=sm aria-label="{confirm_label}"')
                 .classes("sf-export-confirm")
                 .mark("export-confirm")
             )

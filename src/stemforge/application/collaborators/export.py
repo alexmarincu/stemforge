@@ -341,6 +341,26 @@ class ExportService:
             source_id=found.source_id,
         )
 
+    def mixdown_available(self, track: Track | str, version_key: str) -> bool:
+        """Whether a Mixdown can be offered for one Output version.
+
+        A configured media engine and every required Stem master are both
+        prerequisites; a missing one disables the action exactly as a missing
+        master does, rather than raising when the user reaches it.
+        """
+        found = self._find_track(track)
+        if found is None or self._media is None:
+            return False
+        return (
+            resolve_mix_source(
+                self._artifacts,
+                source_id=found.source_id,
+                version_key=version_key,
+                track_duration_s=found.duration_s or 0.0,
+            )
+            is not None
+        )
+
     def freeze_mixdown(
         self,
         track: Track | str,
