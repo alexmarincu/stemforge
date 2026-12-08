@@ -23,6 +23,7 @@ SEEK: Final = "seek"
 SEEK_FINE: Final = "seek_fine"
 AB_ORIGINAL: Final = "ab_original"
 AB_RENDER: Final = "ab_render"
+PLAY_OUTPUT: Final = "play_output"
 
 # Ten held seeks a second is the fastest the playhead can follow a media clock
 # without racing ahead of the audio.
@@ -80,6 +81,20 @@ class Shortcut:
     label_key: str
     combos: tuple[KeyCombo, ...]
     repeat: RepeatPolicy
+
+
+# One combo per digit matches both the number row (``event_key``) and the
+# numeric keypad (``event_code``), so the listener follows the labelled key.
+_DIGIT_COMBOS: Final = tuple(
+    KeyCombo(
+        display_key=str(index),
+        aria_key=str(index),
+        event_key=str(index),
+        event_code=f"Numpad{index}",
+        output_index=index,
+    )
+    for index in range(1, 10)
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -166,6 +181,13 @@ SHORTCUTS: Final[tuple[Shortcut, ...]] = (
         combos=(KeyCombo("B", "B", "b"),),
         repeat=RepeatPolicy.IGNORE,
     ),
+    Shortcut(
+        action=PLAY_OUTPUT,
+        group=ShortcutGroup.OUTPUTS,
+        label_key="shortcut.action.play_output",
+        combos=_DIGIT_COMBOS,
+        repeat=RepeatPolicy.IGNORE,
+    ),
 )
 
 _BY_ACTION: Final[Mapping[str, Shortcut]] = {shortcut.action: shortcut for shortcut in SHORTCUTS}
@@ -220,12 +242,22 @@ def apply_hint(
     *,
     enabled: bool,
     keys: str | None = None,
+    aria: str | None = None,
+    reason: str | None = None,
 ) -> None:
-    """Attach the ARIA value and tooltip, or attach nothing when shortcuts are off."""
+    """Attach the ARIA value and tooltip, or attach nothing when shortcuts are off.
+
+    ``keys`` and ``aria`` narrow one action to a single visible control, such as
+    the digit of one Output row. ``reason`` keeps a disabled control's existing
+    explanation in the same tooltip as the hint.
+    """
     if not enabled:
         return
-    target.props(f'aria-keyshortcuts="{aria_keyshortcuts(selection)}"')
-    target.tooltip(hint_text(selection, keys=keys))
+    target.props(
+        f'aria-keyshortcuts="{aria if aria is not None else aria_keyshortcuts(selection)}"'
+    )
+    hint = hint_text(selection, keys=keys)
+    target.tooltip(f"{reason} · {hint}" if reason else hint)
 
 
 def build_listener_js() -> str:

@@ -89,7 +89,32 @@ def test_toggles_ignore_auto_repeat_and_seeks_are_throttled() -> None:
         shortcuts.SEEK_FINE: shortcuts.RepeatPolicy.THROTTLE,
         shortcuts.AB_ORIGINAL: shortcuts.RepeatPolicy.IGNORE,
         shortcuts.AB_RENDER: shortcuts.RepeatPolicy.IGNORE,
+        shortcuts.PLAY_OUTPUT: shortcuts.RepeatPolicy.IGNORE,
     }
+
+
+def test_the_digits_map_each_visible_output_position_on_both_keyboards() -> None:
+    play_output = shortcuts.shortcut(shortcuts.PLAY_OUTPUT)
+    digits = [str(index) for index in range(1, 10)]
+
+    assert [combo.output_index for combo in play_output.combos] == list(range(1, 10))
+    assert [combo.display_key for combo in play_output.combos] == digits
+    assert [combo.aria for combo in play_output.combos] == digits
+    assert [combo.event_key for combo in play_output.combos] == digits
+    assert [combo.event_code for combo in play_output.combos] == [
+        f"Numpad{index}" for index in range(1, 10)
+    ]
+
+
+def test_the_digit_hint_names_the_visible_row_and_stays_canonical_in_romanian() -> None:
+    assert shortcuts.hint_text(shortcuts.PLAY_OUTPUT, keys="3") == "Play Output (3)"
+
+    i18n.set_language("ro")
+    try:
+        assert shortcuts.hint_text(shortcuts.PLAY_OUTPUT, keys="3") == "Redă rezultatul (3)"
+        assert shortcuts.aria_keyshortcuts(shortcuts.PLAY_OUTPUT) == "1 2 3 4 5 6 7 8 9"
+    finally:
+        i18n.set_language("en")
 
 
 def test_the_seek_combos_carry_their_deltas() -> None:
@@ -141,11 +166,31 @@ def test_the_hint_helper_sets_aria_and_a_tooltip_when_enabled() -> None:
     assert target.tooltips == ["Seek (←/→)"]
 
 
+def test_the_hint_helper_names_one_row_and_keeps_a_disabled_reason() -> None:
+    target = RecordingTarget()
+
+    shortcuts.apply_hint(
+        target,
+        shortcuts.PLAY_OUTPUT,
+        enabled=True,
+        keys="3",
+        aria="3",
+        reason="No cached preview",
+    )
+
+    assert target.prop_calls == ['aria-keyshortcuts="3"']
+    assert target.tooltips == ["No cached preview · Play Output (3)"]
+
+
 def test_the_listener_is_generated_from_the_table() -> None:
     assert shortcuts.SHORTCUTS_JS.startswith("(() =>")
     assert '"action":"play_pause"' in shortcuts.SHORTCUTS_JS
     assert '"action":"seek_fine"' in shortcuts.SHORTCUTS_JS
+    assert '"action":"play_output"' in shortcuts.SHORTCUTS_JS
     assert '"key":"ArrowLeft"' in shortcuts.SHORTCUTS_JS
+    assert '"code":"Numpad1"' in shortcuts.SHORTCUTS_JS
+    assert '"output_index":1' in shortcuts.SHORTCUTS_JS
+    assert '"output_index":9' in shortcuts.SHORTCUTS_JS
     assert '"delta":-5.0' in shortcuts.SHORTCUTS_JS
     assert "__SEEK_INTERVAL__" not in shortcuts.SHORTCUTS_JS
     assert f"< {shortcuts.SEEK_REPEAT_INTERVAL_MS}" in shortcuts.SHORTCUTS_JS

@@ -597,6 +597,7 @@
   "settings.youtube_note": "Importul de pe YouTube folosește local yt-dlp, yt-dlp-ejs și Deno. Nu necesită cont, nu trimite telemetrie și nu folosește proxy. Videoclipurile cu restricție de vârstă și cele private nu sunt acceptate în această versiune.",
   "shortcut.action.ab_original": "Partea originală",
   "shortcut.action.ab_render": "Partea de randare 100%",
+  "shortcut.action.play_output": "Redă rezultatul",
   "shortcut.action.play_pause": "Redare/Pauză",
   "shortcut.action.seek": "Derulare",
   "shortcut.action.seek_fine": "Derulare fină",
