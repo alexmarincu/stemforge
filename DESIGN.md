@@ -448,6 +448,70 @@ per-Stem meters; the one clipping badge is the level evidence. Do not persist th
 write it into an Artifact or an Artifact manifest. A Mixdown is the one Export whose bytes reflect
 it. Do not use "volume", "fader", or "mix" in copy.
 
+### Keyboard shortcuts
+
+**Anatomy.** The transport, Outputs, and Mixer share one map:
+
+| Action | Keys |
+| --- | --- |
+| Play / Pause | Space |
+| Seek back / forward | Left / Right (5 s) |
+| Fine seek back / forward | Shift+Left / Shift+Right (1 s) |
+| Original / B side | A / B |
+| Play an Output | 1–9 |
+| Mute / Solo the Selected Stem | M / S |
+| Keyboard shortcuts | ? |
+
+`sf-kbd` is a 20 px inline key cap: 1 px `line` border, 4 px radius, `well`
+background, 10.5 px `mono` at `text`, 5 px inline padding, and an 18 px minimum
+width. `sf-shortcuts` is the Keyboard shortcuts dialog card in the shared dialog
+host from ADR 0019, `min(520px, 92vw)` wide. Its rows are `sf-shortcut-row`: the
+`sf-shortcut-action` label on the left and the `sf-shortcut-keys` caps on the
+right, 7 px apart, grouped under `sf-card-title` headings Transport, Outputs,
+Mixer, and Help. The rail footer carries a compact `sf-control--icon` with the
+`keyboard` icon and the Keyboard shortcuts tooltip beside Settings and About.
+Each control with a shortcut grows a `{action} ({keys})` tooltip and
+`aria-keyshortcuts`; only a key name that is a word is translated, so `Space` is
+localised and `A`, `1`, `←`, and `?` are not.
+
+The Mixer row for the Selected Stem carries `is-selected`: a 2 px `accent` bar
+pinned to the row's left edge with an inset box shadow, leaving the row
+background and the `is-muted`/`is-soloed` text colours untouched. It is a
+selection, not a playing-row highlight and not keyboard focus.
+
+**States.** Space is Play/Pause even when a button has focus; Enter activates the
+focused control. A text field owns every printable key, and the seek range,
+Section fields and handles, and Mixer gain sliders own the arrows, so the map is
+inert there. Any open dialog owns the window, except that `?` toggles the
+Keyboard shortcuts dialog and Escape closes it. 1–9 play the Output at that
+position in the active Output version; a repeated digit is a no-op, an
+unavailable Output is a no-op, and a stems Render set has no master row, so
+position 1 is its first Stem. A and B keep A/B's existing behaviour: the Mixer
+source turns off and the Section clears. Seek is clamped to the duration, not the
+Section; held arrows repeat at most ten steps a second. M and S act on the
+Selected Stem from anywhere, edit the stored Mixer state even when the Mixer
+source is off, and survive the detail refresh that follows a toggle or a
+transport action. The Selected Stem defaults to the first Stem and follows a
+Mixer row click or focus and any Output play that resolves to a Stem; it is
+session-only and per Track. Settings → Behaviour → Keyboard shortcuts turns the
+whole map off; off removes the key hints and `aria-keyshortcuts`, keeps the
+footer icon and the dialog, and the dialog says the shortcuts are off.
+
+**Classes.** `sf-kbd`, `sf-shortcuts`, `sf-shortcut-row`, `sf-shortcut-action`,
+`sf-shortcut-keys`, `is-selected`.
+
+**Do.** Keep one table for the listener, the hints, the ARIA, and the dialog.
+Keep Space as the transport key outside the owning fields, sliders, handles, and
+dialogs. Keep the seek range and Section controls native. Keep every action
+available from its visible control. Keep the off switch.
+
+**Don't.** Do not bind Loop until ADR 0026 is reopened. Do not intercept a key a
+focused field, slider, handle, or dialog owns. Do not add a second player, a
+client-side transport copy, or a global OS hook. Do not make a repeated digit
+toggle, and do not let a digit switch Output versions. Do not use "hotkey",
+"keybinding", "focused Stem", or a permanent cheatsheet. Do not let an
+unavailable action scroll the page.
+
 ### Job bar and progress
 
 **Anatomy.** `sf-jobbar` is the one bottom bar for a running Job: `flex: none`, 44 px minimum
