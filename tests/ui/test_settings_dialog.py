@@ -280,6 +280,9 @@ async def test_the_keyboard_shortcuts_switch_defaults_on_and_persists_off(
 ) -> None:
     async for user, _workspace_page in open_page(harness):
         await open_settings(user)
+        await user.should_see(marker="shortcuts-toggle")
+        await user.should_see("Keyboard shortcuts")
+        await user.should_not_see("Space plays and pauses")
         assert only_element(user, "shortcuts-toggle").value is True
         assert only_element(user, "shortcut-state").props["data-enabled"] == "true"
 

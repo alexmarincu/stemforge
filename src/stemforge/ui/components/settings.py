@@ -202,7 +202,6 @@ class SettingsDialog:
         with ui.element("div").classes("sf-setting-row"):
             with ui.element("div").classes("sf-setting-main"):
                 ui.label(i18n.t("settings.keyboard_shortcuts_label")).classes("sf-setting-label")
-                ui.label(i18n.t("settings.keyboard_shortcuts_hint")).classes("sf-fineprint")
             toggle = (
                 ui.switch(value=self._service.keyboard_shortcuts_enabled())
                 .mark("shortcuts-toggle")

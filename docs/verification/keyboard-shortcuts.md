@@ -127,8 +127,12 @@ as read through the inspector; the off-switch sentence is the page's copy.
 | --- | --- |
 | Digits, collapsed Stems Render set | In `verify-stems4`, the collapsed rows were Vocals and Instrumental. Digit 2 played `instrumental_preview.mp3`; digit 2 again left it playing. |
 | Digits, expanded Stems Render set | The expanded rows were Vocals, Instrumental, Drums, Bass, Other. Digit 3 played `drums_preview.mp3`. |
-| Numeric keypad | `xdotool key KP_2` played the second visible row, `instrumental_preview.mp3`. |
+| Numeric keypad (NumLock on) | `xdotool key KP_2` played the second visible row, `instrumental_preview.mp3`. |
 | Master Render, position 1 | `verify-master3` showed one row, Master. The version switch had already loaded it, so digit 1 was the documented idempotent no-op; digit 2 had no row and was a no-op. |
+
+The keypad check ran with NumLock on. With NumLock off the keypad emits End,
+PageDown, and the other navigation keys; those keys are deliberately not claimed and
+stay native. No NumLock-off keypad run was recorded.
 
 ### A/B
 
@@ -210,8 +214,9 @@ claim.
    arrows keep their native steps and do not seek.
 4. Settings, About, the Export sheet and the YouTube modal make transport keys inert;
    `?` opens/toggles the Keyboard shortcuts dialog and Escape closes it.
-5. Digits 1–9 follow the visible Output rows with the number row and the keypad; a
-   repeated digit does not pause.
+5. Digits 1–9 follow the visible Output rows with the number row and the keypad while
+   NumLock is on; with NumLock off the keypad's navigation keys stay native; a repeated
+   digit does not pause.
 6. A and B select the two sides; the active side and a missing 100% Render are no-ops;
    switching still stops the Mixer and clears the Section.
 7. M and S act on the Selected Stem with and without the Mixer source on; selection

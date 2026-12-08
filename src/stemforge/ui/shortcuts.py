@@ -92,12 +92,15 @@ class Shortcut:
 
 # One combo per digit matches both the number row (``event_key``) and the
 # numeric keypad (``event_code``), so the listener follows the labelled key.
+# The wildcard Shift follows a layout such as AZERTY, where the number row
+# needs Shift to produce ``1``-``9``.
 _DIGIT_COMBOS: Final = tuple(
     KeyCombo(
         display_key=str(index),
         aria_key=str(index),
         event_key=str(index),
         event_code=f"Numpad{index}",
+        shift=None,
         output_index=index,
     )
     for index in range(1, 10)
@@ -404,8 +407,11 @@ _LISTENER_JS: Final = """
     const folded = event.key.length === 1 ? event.key.toLowerCase() : event.key;
     return (item.shift === null || item.shift === event.shiftKey)
       && (
-        (item.code !== null && item.code === event.code)
-        || (item.key !== null && (item.key === event.key || item.key === folded))
+        (item.key !== null && (item.key === event.key || item.key === folded))
+        // The keypad fallback must not claim its NumLock-off navigation keys.
+        || (item.code !== null
+          && item.code === event.code
+          && event.getModifierState && event.getModifierState('NumLock'))
       );
   };
 

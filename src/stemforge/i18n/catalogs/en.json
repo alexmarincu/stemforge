@@ -548,7 +548,6 @@
   "separation.title": "Separation",
   "separation.worker_note": "Runs in a worker process · safe to cancel",
   "settings.behaviour": "Behaviour",
-  "settings.keyboard_shortcuts_hint": "Space plays and pauses; the arrows seek; A and B switch sides.",
   "settings.keyboard_shortcuts_label": "Keyboard shortcuts",
   "settings.cache.clear": "Clear cached audio",
   "settings.cache_label": "Cached audio",

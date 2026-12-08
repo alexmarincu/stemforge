@@ -248,9 +248,6 @@ def test_the_shortcut_copy_uses_the_approved_romanian_terms(
     monkeypatch.setattr(shortcuts, "i18n", translator)
 
     assert translator.t("settings.keyboard_shortcuts_label") == "Scurtături de tastatură"
-    assert translator.t("settings.keyboard_shortcuts_hint") == (
-        "Spațiu pornește și pune pe pauză; săgețile derulează; A și B schimbă părțile."
-    )
     assert shortcuts.hint_text(shortcuts.PLAY_PAUSE) == "Redare/Pauză (Spațiu)"
     assert shortcuts.hint_text(shortcuts.AB_RENDER) == "Partea de randare 100% (B)"
     assert shortcuts.hint_text(shortcuts.MUTE) == "Mut Stem-ul selectat (M)"

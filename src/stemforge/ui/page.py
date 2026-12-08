@@ -2231,6 +2231,34 @@ class WorkspacePage:
             busy=False,
         )
 
+    def _mixer_source_active(self, track: Track, view: TrackOutputView) -> bool:
+        """Whether the Mixer owns this version's transport source."""
+        mixer_available = bool(self._mixer_roles(track, view)) and (
+            self.service.mix_preview_version_available(track, view.active.key)
+        )
+        return track.track_id in self._mixer_on and mixer_available
+
+    def _transport_playable(self, track: Track, view: TrackOutputView) -> bool:
+        """Whether the visible Play control and Space may start this source."""
+        if not self._playback_allowed():
+            return False
+        if self._mixer_source_active(track, view):
+            return self._mixer_source(track.track_id) is not None
+        current = self._current_row(track, view.active.outputs)
+        return (
+            current is not None
+            and current.preview is not None
+            and not self._preview_unavailable(track.track_id, current.preview)
+        )
+
+    def _seek_ready(self, track: Track, view: TrackOutputView) -> bool:
+        """Whether the visible seek range and the arrow keys may move the clock."""
+        if not self._playback_allowed():
+            return False
+        if self._mixer_source_active(track, view):
+            return self._mixer_source(track.track_id) is not None
+        return self._current_row(track, view.active.outputs) is not None
+
     def _transport(self, track: Track, view: TrackOutputView) -> None:
         rows = view.active.outputs
         current = self._current_row(track, rows)
@@ -2251,7 +2279,7 @@ class WorkspacePage:
         mixer_available = bool(mixer_roles) and self.service.mix_preview_version_available(
             track, view.active.key
         )
-        mixer_on = track.track_id in self._mixer_on and mixer_available
+        mixer_on = self._mixer_source_active(track, view)
         mixer_source = self._mixer_source(track.track_id) if mixer_on else None
         mixer_target = self.service.mix_preview_target(track.track_id) if mixer_on else None
         waveform_key = self._waveform_key(track, current, mixer_on)
@@ -2279,11 +2307,7 @@ class WorkspacePage:
         unavailable = self._preview_unavailable(
             track.track_id, current.preview if current is not None else None
         )
-        playable = (
-            mixer_source is not None
-            if mixer_on
-            else current is not None and current.preview is not None and not unavailable
-        )
+        playable = self._transport_playable(track, view)
         if mixer_on:
             # A first render has no source yet; naming it as the mix would make
             # an empty player look ready to play.
@@ -2407,9 +2431,7 @@ class WorkspacePage:
                         .mark("seek")
                     )
                     seek.on("input", self._seek, js_handler=SEEK_PROGRESS_JS)
-                    seek_ready = self._playback_allowed() and (
-                        mixer_source is not None if mixer_on else current is not None
-                    )
+                    seek_ready = self._seek_ready(track, view)
                     apply_hint(
                         seek,
                         (SEEK, SEEK_FINE),
@@ -2962,6 +2984,14 @@ class WorkspacePage:
         """Run a shortcut through the same page methods the visible control calls."""
         if not self.service.keyboard_shortcuts_enabled():
             return
+        # The open dialog owns the window, except its own help key and Escape.
+        dialog = self._shortcuts_dialog
+        if (
+            dialog is not None
+            and dialog.is_open
+            and dispatch.action not in {SHOW_SHORTCUTS, CLOSE_SHORTCUTS}
+        ):
+            return
         if dispatch.action == SHOW_SHORTCUTS:
             self._toggle_shortcuts()
             return
@@ -2970,10 +3000,10 @@ class WorkspacePage:
             return
         track = self._selected_track()
         if dispatch.action == AB_ORIGINAL:
-            self._dispatch_ab(track, "original")
+            self._dispatch_ab(track, AB_ORIGINAL)
             return
         if dispatch.action == AB_RENDER:
-            self._dispatch_ab(track, "render")
+            self._dispatch_ab(track, AB_RENDER)
             return
         if dispatch.action in {MUTE, SOLO}:
             self._dispatch_mixer(track, dispatch.action)
@@ -2984,10 +3014,14 @@ class WorkspacePage:
             self._dispatch_output(track, dispatch)
             return
         if dispatch.action == PLAY_PAUSE:
-            self._toggle_transport(track.track_id)
+            view = self._effective_view(track)
+            if self._transport_playable(track, view):
+                self._toggle_transport(track.track_id)
             return
         if dispatch.action in {SEEK, SEEK_FINE}:
-            self._dispatch_seek(track, dispatch)
+            view = self._effective_view(track)
+            if self._seek_ready(track, view):
+                self._dispatch_seek(track, dispatch)
 
     def _dispatch_output(self, track: Track, dispatch: ShortcutDispatch) -> None:
         """A digit names one visible row; the Output already loaded is left alone."""
@@ -3001,13 +3035,7 @@ class WorkspacePage:
         preview = row.preview
         if preview is None or self._preview_unavailable(track.track_id, preview):
             return
-        same = (
-            self._loaded_track_id == track.track_id
-            and self._loaded_source is not None
-            and self._loaded_source.is_row
-            and self._loaded_source.key == preview.key
-        )
-        if same:
+        if self._loaded_row_is(track.track_id, preview):
             return
         self._toggle_row(track, row)
 
@@ -3031,11 +3059,12 @@ class WorkspacePage:
         elif action == SOLO:
             self._set_mixer_solo(track, view, role, not channel.soloed)
 
-    def _dispatch_ab(self, track: Track | None, side: str) -> None:
+    def _dispatch_ab(self, track: Track | None, action: str) -> None:
         """The active side is a no-op; the visible buttons keep their old behaviour."""
         if track is None or not self._playback_allowed():
             return
         view = self._effective_view(track)
+        side = "original" if action == AB_ORIGINAL else "render"
         if side == "original":
             if view.active.key == "original":
                 return
@@ -3057,14 +3086,9 @@ class WorkspacePage:
             return
         target = min(max(position + delta, 0.0), duration)
         self._position_s = target
-        source = self._loaded_source
-        if (
-            self._player is not None
-            and source is not None
-            and source.track_id == self._selected_id
-            and self._loaded_track_id == self._selected_id
-        ):
-            self._player.seek(target)
+        player = self._player
+        if player is not None and self._player_on_track(track.track_id):
+            player.seek(target)
         if self._elapsed_label is not None:
             self._elapsed_label.set_text(formatting.format_duration(target))
         if self._seek_input is not None:
@@ -3398,6 +3422,16 @@ class WorkspacePage:
             else:
                 self._refresh_playback()
 
+    def _loaded_row_is(self, track_id: str, preview: PreviewTarget) -> bool:
+        """Whether the player already carries this Track's Output Preview."""
+        source = self._loaded_source
+        return (
+            self._loaded_track_id == track_id
+            and source is not None
+            and source.is_row
+            and source.key == preview.key
+        )
+
     def _toggle_row(self, track: Track, row: OutputRowView) -> None:
         preview = row.preview
         if preview is None:
@@ -3411,12 +3445,7 @@ class WorkspacePage:
         # poll reclaim the player, so turn it off while keeping the gains.
         if track.track_id in self._mixer_on:
             self._stop_mixer_for(track.track_id)
-        same = (
-            self._loaded_track_id == track.track_id
-            and self._loaded_source is not None
-            and self._loaded_source.is_row
-            and self._loaded_source.key == preview.key
-        )
+        same = self._loaded_row_is(track.track_id, preview)
         if same and self._is_playing:
             self._pause()
             return
@@ -3596,19 +3625,24 @@ class WorkspacePage:
                 return version.key, TransportSource.for_row(track_id, row.preview)
         return None
 
+    def _player_on_track(self, track_id: str | None) -> bool:
+        """Whether the one player is carrying this Track's loaded source."""
+        source = self._loaded_source
+        return (
+            self._player is not None
+            and source is not None
+            and source.track_id == track_id
+            and self._loaded_track_id == track_id
+        )
+
     def _seek(self, event: events.GenericEventArguments) -> None:
         value = event.args
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             return
         self._position_s = float(value)
-        source = self._loaded_source
-        if (
-            self._player is not None
-            and source is not None
-            and source.track_id == self._selected_id
-            and self._loaded_track_id == self._selected_id
-        ):
-            self._player.seek(self._position_s)
+        player = self._player
+        if player is not None and self._player_on_track(self._selected_id):
+            player.seek(self._position_s)
 
     def _playback_allowed(self) -> bool:
         """Playback is independent of Jobs; only a degraded host blocks it."""

@@ -191,8 +191,18 @@ class MixerCard:
             ui.element("div")
             .classes(classes)
             .mark("mixer-row", f"mixer-row-{role}")
-            .on("click", lambda _=None, item=role: self._select(item, on_select_stem))
-            .on("focusin", lambda _=None, item=role: self._select(item, on_select_stem))
+            .on(
+                "click",
+                lambda _=None, item=role: (
+                    on_select_stem(item) if on_select_stem is not None else None
+                ),
+            )
+            .on(
+                "focusin",
+                lambda _=None, item=role: (
+                    on_select_stem(item) if on_select_stem is not None else None
+                ),
+            )
         )
         self._rows[role] = row
         stem = formatting.role_label(role)
@@ -252,10 +262,6 @@ class MixerCard:
                 add="is-selected" if item == role else None,
                 remove=None if item == role else "is-selected",
             )
-
-    def _select(self, role: str, on_select_stem: Callable[[str], None] | None) -> None:
-        if on_select_stem is not None:
-            on_select_stem(role)
 
     def _toggle(
         self,
