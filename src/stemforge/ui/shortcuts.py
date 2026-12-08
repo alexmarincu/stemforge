@@ -1,0 +1,373 @@
+"""The one keyboard shortcut table, its hint helpers, and the document listener.
+
+The table is the single source for a mapped key's action, display label, ARIA
+value, repeat policy, and dispatch payload. The page uses the same entries for
+the tooltips and ``aria-keyshortcuts`` so the hints cannot drift from what the
+listener claims. This module is pure Python: the page owns the hidden state and
+signal elements the generated listener calls.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Final, Protocol
+
+from stemforge import i18n
+
+PLAY_PAUSE: Final = "play_pause"
+SEEK: Final = "seek"
+SEEK_FINE: Final = "seek_fine"
+AB_ORIGINAL: Final = "ab_original"
+AB_RENDER: Final = "ab_render"
+
+# Ten held seeks a second is the fastest the playhead can follow a media clock
+# without racing ahead of the audio.
+SEEK_REPEAT_INTERVAL_MS: Final = 100
+
+
+class ShortcutGroup(StrEnum):
+    """The headings the Keyboard shortcuts dialog groups rows under."""
+
+    TRANSPORT = "transport"
+    OUTPUTS = "outputs"
+    MIXER = "mixer"
+    HELP = "help"
+
+
+class RepeatPolicy(StrEnum):
+    """What one action does while its key is held down."""
+
+    IGNORE = "ignore"
+    THROTTLE = "throttle"
+
+
+@dataclass(frozen=True, slots=True)
+class KeyCombo:
+    """One key press that triggers a shortcut.
+
+    ``display_key`` is the printed cap, ``aria_key`` is the canonical ARIA token,
+    ``event_key`` is matched against ``KeyboardEvent.key`` (folded to lower case
+    for single characters), and ``event_code`` matches a physical key such as the
+    numeric keypad. A word key carries ``label_key`` because it is translated;
+    letters, digits, arrows, and punctuation stay literal.
+    """
+
+    display_key: str
+    aria_key: str
+    event_key: str | None
+    event_code: str | None = None
+    shift: bool = False
+    label_key: str | None = None
+    delta_s: float | None = None
+    output_index: int | None = None
+    role: str | None = None
+
+    @property
+    def aria(self) -> str:
+        return f"Shift+{self.aria_key}" if self.shift else self.aria_key
+
+
+@dataclass(frozen=True, slots=True)
+class Shortcut:
+    """One user-facing action and every key that runs it."""
+
+    action: str
+    group: ShortcutGroup
+    label_key: str
+    combos: tuple[KeyCombo, ...]
+    repeat: RepeatPolicy
+
+
+@dataclass(frozen=True, slots=True)
+class ShortcutDispatch:
+    """The validated payload one hidden signal click carries to the page."""
+
+    action: str
+    output_index: int | None = None
+    role: str | None = None
+    position_s: float | None = None
+    delta_s: float | None = None
+
+    @classmethod
+    def from_payload(cls, payload: object) -> ShortcutDispatch | None:
+        """Parse the listener's JSON; malformed or unknown payloads are ignored."""
+        if isinstance(payload, str):
+            try:
+                parsed: object = json.loads(payload)
+            except json.JSONDecodeError, TypeError, ValueError:
+                return None
+            payload = parsed
+        if not isinstance(payload, Mapping):
+            return None
+        action = payload.get("action")
+        if not isinstance(action, str) or action not in _BY_ACTION:
+            return None
+        try:
+            output_index = _optional_index(payload.get("output_index"))
+            position_s = _optional_number(payload.get("position_s"))
+            delta_s = _optional_number(payload.get("delta_s"))
+        except _InvalidPayload:
+            return None
+        role = payload.get("role")
+        if role is not None and not isinstance(role, str):
+            return None
+        return cls(
+            action=action,
+            output_index=output_index,
+            role=role,
+            position_s=position_s,
+            delta_s=delta_s,
+        )
+
+
+SHORTCUTS: Final[tuple[Shortcut, ...]] = (
+    Shortcut(
+        action=PLAY_PAUSE,
+        group=ShortcutGroup.TRANSPORT,
+        label_key="shortcut.action.play_pause",
+        combos=(KeyCombo("Space", "Space", " ", label_key="shortcut.key.space"),),
+        repeat=RepeatPolicy.IGNORE,
+    ),
+    Shortcut(
+        action=SEEK,
+        group=ShortcutGroup.TRANSPORT,
+        label_key="shortcut.action.seek",
+        combos=(
+            KeyCombo("←", "ArrowLeft", "ArrowLeft", delta_s=-5.0),
+            KeyCombo("→", "ArrowRight", "ArrowRight", delta_s=5.0),
+        ),
+        repeat=RepeatPolicy.THROTTLE,
+    ),
+    Shortcut(
+        action=SEEK_FINE,
+        group=ShortcutGroup.TRANSPORT,
+        label_key="shortcut.action.seek_fine",
+        combos=(
+            KeyCombo("←", "ArrowLeft", "ArrowLeft", shift=True, delta_s=-1.0),
+            KeyCombo("→", "ArrowRight", "ArrowRight", shift=True, delta_s=1.0),
+        ),
+        repeat=RepeatPolicy.THROTTLE,
+    ),
+    Shortcut(
+        action=AB_ORIGINAL,
+        group=ShortcutGroup.TRANSPORT,
+        label_key="shortcut.action.ab_original",
+        combos=(KeyCombo("A", "A", "a"),),
+        repeat=RepeatPolicy.IGNORE,
+    ),
+    Shortcut(
+        action=AB_RENDER,
+        group=ShortcutGroup.TRANSPORT,
+        label_key="shortcut.action.ab_render",
+        combos=(KeyCombo("B", "B", "b"),),
+        repeat=RepeatPolicy.IGNORE,
+    ),
+)
+
+_BY_ACTION: Final[Mapping[str, Shortcut]] = {shortcut.action: shortcut for shortcut in SHORTCUTS}
+
+ShortcutRef = str | Shortcut
+ShortcutRefs = ShortcutRef | Sequence[ShortcutRef]
+
+
+class HintTarget(Protocol):
+    """The slice of a NiceGUI element the hint helper writes to."""
+
+    def props(self, add: str) -> object: ...
+
+    def tooltip(self, text: str) -> object: ...
+
+
+def shortcut(action: str) -> Shortcut:
+    """The one table entry for ``action``; an unknown action is a programming error."""
+    return _BY_ACTION[action]
+
+
+def combo_text(combo: KeyCombo) -> str:
+    """The printed key cap, translating only a word key name."""
+    key = i18n.t(combo.label_key) if combo.label_key is not None else combo.display_key
+    if combo.shift:
+        return f"{i18n.t('shortcut.key.shift')}+{key}"
+    return key
+
+
+def keys_text(selection: Shortcut) -> str:
+    """Every key cap for one action, joined the way the hint reads it."""
+    return "/".join(combo_text(combo) for combo in selection.combos)
+
+
+def hint_text(selection: ShortcutRefs, *, keys: str | None = None) -> str:
+    """The ``{action} ({keys})`` tooltip text for one or more actions."""
+    rendered: list[str] = []
+    for item in _resolve(selection):
+        caps = keys if keys is not None else keys_text(item)
+        rendered.append(i18n.t("shortcut.hint", action=i18n.t(item.label_key), keys=caps))
+    return " · ".join(rendered)
+
+
+def aria_keyshortcuts(selection: ShortcutRefs) -> str:
+    """The canonical ARIA tokens; this value is technical and never localised."""
+    return " ".join(combo.aria for item in _resolve(selection) for combo in item.combos)
+
+
+def apply_hint(
+    target: HintTarget,
+    selection: ShortcutRefs,
+    *,
+    enabled: bool,
+    keys: str | None = None,
+) -> None:
+    """Attach the ARIA value and tooltip, or attach nothing when shortcuts are off."""
+    if not enabled:
+        return
+    target.props(f'aria-keyshortcuts="{aria_keyshortcuts(selection)}"')
+    target.tooltip(hint_text(selection, keys=keys))
+
+
+def build_listener_js() -> str:
+    """Generate the document listener from the table's serialisable rows."""
+    rows = [
+        {
+            "action": item.action,
+            "key": combo.event_key,
+            "code": combo.event_code,
+            "shift": combo.shift,
+            "repeat": item.repeat.value,
+            "delta": combo.delta_s,
+            "output_index": combo.output_index,
+            "role": combo.role,
+        }
+        for item in SHORTCUTS
+        for combo in item.combos
+    ]
+    return (
+        _LISTENER_JS.replace("__SHORTCUT_DATA__", json.dumps(rows, separators=(",", ":")))
+        .replace("__SEEK_INTERVAL__", str(SEEK_REPEAT_INTERVAL_MS))
+        .strip()
+    )
+
+
+def _resolve(selection: ShortcutRefs) -> tuple[Shortcut, ...]:
+    if isinstance(selection, (str, Shortcut)):
+        return (_resolve_one(selection),)
+    return tuple(_resolve_one(item) for item in selection)
+
+
+def _resolve_one(item: ShortcutRef) -> Shortcut:
+    return shortcut(item) if isinstance(item, str) else item
+
+
+class _InvalidPayload(ValueError):
+    """A typed field in the listener payload is not the shape the page accepts."""
+
+
+def _optional_index(value: object) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise _InvalidPayload
+    return value
+
+
+def _optional_number(value: object) -> float | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise _InvalidPayload
+    number = float(value)
+    if not math.isfinite(number):
+        raise _InvalidPayload
+    return number
+
+
+# The listener claims a mapped key before the browser's default (Space scrolls
+# the workspace, a focused button activates on Space), then hands the action to
+# the page through the hidden signal. It is generated from the table above, so a
+# new action needs no JavaScript change.
+_LISTENER_JS: Final = """
+(() => {
+  const shortcuts = __SHORTCUT_DATA__;
+  const lastFire = new Map();
+
+  const isTextEntry = (element) => {
+    if (!element || !element.tagName) return false;
+    const tag = element.tagName.toUpperCase();
+    if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
+    if (element.isContentEditable) return true;
+    if (tag !== 'INPUT') return false;
+    const type = (element.getAttribute('type') || 'text').toLowerCase();
+    return [
+      'text', 'search', 'email', 'url', 'tel', 'password', 'number',
+      'date', 'time', 'datetime-local', 'month', 'week'
+    ].includes(type);
+  };
+
+  const ownsArrows = (element) => {
+    if (!element || typeof element.closest !== 'function') return false;
+    if (element.tagName === 'INPUT' && element.type === 'range') return true;
+    return Boolean(element.closest('.sf-section-input, .sf-waveform-handle, .q-slider'));
+  };
+
+  const dialogIsOpen = () => {
+    for (const dialog of document.querySelectorAll('.q-dialog')) {
+      if (dialog.getClientRects().length === 0) continue;
+      const style = window.getComputedStyle(dialog);
+      if (style.display === 'none' || style.visibility === 'hidden') continue;
+      return true;
+    }
+    return false;
+  };
+
+  const matchShortcut = (event) => {
+    const folded = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+    return shortcuts.find((item) =>
+      item.shift === event.shiftKey
+      && (
+        (item.code !== null && item.code === event.code)
+        || (item.key !== null && (item.key === event.key || item.key === folded))
+      )
+    );
+  };
+
+  document.addEventListener('keydown', (event) => {
+    if (event.ctrlKey || event.altKey || event.metaKey) return;
+    const state = document.querySelector('.sf-shortcut-state');
+    if (!state || state.dataset.enabled !== 'true') return;
+    const element = event.target && event.target.nodeType === 1
+      ? event.target
+      : document.activeElement;
+    if (isTextEntry(element)) return;
+    if (dialogIsOpen()) return;
+    const matched = matchShortcut(event);
+    if (!matched) return;
+    const arrows = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
+    if (ownsArrows(element) && arrows.includes(event.key)) {
+      return;
+    }
+    event.preventDefault();
+    const now = Date.now();
+    if (event.repeat) {
+      if (matched.repeat === 'ignore') return;
+      if (now - (lastFire.get(matched.action) || 0) < __SEEK_INTERVAL__) return;
+    }
+    lastFire.set(matched.action, now);
+    const player = document.querySelector('.sf-player audio');
+    const signal = document.querySelector('.sf-shortcut-signal');
+    if (!signal) return;
+    signal.dataset.payload = JSON.stringify({
+      action: matched.action,
+      output_index: matched.output_index,
+      role: matched.role,
+      position_s: player ? player.currentTime : 0,
+      delta_s: matched.delta,
+    });
+    signal.click();
+  });
+})();
+"""
+
+SHORTCUTS_JS: Final = build_listener_js()

@@ -128,6 +128,18 @@ def test_youtube_toggle_and_notice_are_delegated_to_settings(tmp_path: Path) -> 
 
 
 @pytest.mark.unit
+def test_keyboard_shortcuts_are_delegated_to_settings(tmp_path: Path) -> None:
+    service, _, paths = _service(tmp_path)
+
+    assert service.keyboard_shortcuts_enabled() is True
+
+    service.set_keyboard_shortcuts_enabled(False)
+
+    assert service.keyboard_shortcuts_enabled() is False
+    assert SettingsStore(paths).keyboard_shortcuts is False
+
+
+@pytest.mark.unit
 def test_language_preference_is_delegated_to_settings(tmp_path: Path) -> None:
     service, _, paths = _service(tmp_path)
 
