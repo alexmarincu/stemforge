@@ -117,6 +117,7 @@ from stemforge.ui.failure import JobFailure
 from stemforge.ui.shortcuts import (
     AB_ORIGINAL,
     AB_RENDER,
+    PLAY_OUTPUT,
     PLAY_PAUSE,
     SEEK,
     SEEK_FINE,
@@ -2572,6 +2573,15 @@ class WorkspacePage:
             "",
         )
 
+    def _visible_output_rows(self, track: Track, view: TrackOutputView) -> list[OutputRowView]:
+        """The Output rows the card shows, in the order the digits name them."""
+        expanded = track.track_id in self._show_all_stems
+        return [
+            row
+            for row in view.active.outputs
+            if row.key in ("original", "master") or expanded or row.primary
+        ]
+
     def _outputs(self, track: Track, view: TrackOutputView) -> None:
         rows = view.active.outputs
         with ui.element("section").classes("sf-card").mark("outputs"):
@@ -2606,16 +2616,13 @@ class WorkspacePage:
                     clipboard=self.context.clipboard,
                     open_path=self.context.open_path,
                 )
-            expanded = track.track_id in self._show_all_stems
-            for row in rows:
-                if row.key not in ("original", "master") and not expanded and not row.primary:
-                    continue
-                self._output_row(track, row, view.active)
+            for index, row in enumerate(self._visible_output_rows(track, view), start=1):
+                self._output_row(track, row, view.active, index=index)
             secondary_count = sum(
                 1 for row in rows if row.key not in ("original", "master") and not row.primary
             )
             if secondary_count:
-                if expanded:
+                if track.track_id in self._show_all_stems:
                     (
                         ui.button(
                             i18n.t("page.outputs_show_less"),
@@ -2682,7 +2689,14 @@ class WorkspacePage:
         """Whether the browser already failed to load this artifact."""
         return preview is not None and (track_id, preview.key) in self._unavailable_previews
 
-    def _output_row(self, track: Track, row: OutputRowView, version: OutputVersion) -> None:
+    def _output_row(
+        self,
+        track: Track,
+        row: OutputRowView,
+        version: OutputVersion,
+        *,
+        index: int,
+    ) -> None:
         source = self._loaded_source
         playing = (
             self._loaded_track_id == track.track_id
@@ -2693,6 +2707,7 @@ class WorkspacePage:
             and self._is_playing
         )
         unavailable = row.preview is None or self._preview_unavailable(track.track_id, row.preview)
+        shortcuts_on = self.service.keyboard_shortcuts_enabled()
         classes = "sf-output-row"
         if playing:
             classes += " is-playing"
@@ -2709,7 +2724,17 @@ class WorkspacePage:
                 .classes("sf-control sf-control--icon")
                 .mark("output-play", f"output-play-{row.key}")
             )
-            self._apply_play_enabled(play, available=not unavailable)
+            reason = self._apply_play_enabled(
+                play, available=not unavailable, attach_tooltip=not shortcuts_on
+            )
+            apply_hint(
+                play,
+                PLAY_OUTPUT,
+                enabled=shortcuts_on,
+                keys=str(index),
+                aria=str(index),
+                reason=reason,
+            )
             with ui.element("div").classes("sf-output-main"):
                 ui.label(formatting.label_text(row.label)).classes("sf-output-name").mark(
                     "output-label", f"output-label-{row.key}"
@@ -2888,11 +2913,36 @@ class WorkspacePage:
             return
         if track is None or not self._playback_allowed():
             return
+        if dispatch.action == PLAY_OUTPUT:
+            self._dispatch_output(track, dispatch)
+            return
         if dispatch.action == PLAY_PAUSE:
             self._toggle_transport(track.track_id)
             return
         if dispatch.action in {SEEK, SEEK_FINE}:
             self._dispatch_seek(track, dispatch)
+
+    def _dispatch_output(self, track: Track, dispatch: ShortcutDispatch) -> None:
+        """A digit names one visible row; the Output already loaded is left alone."""
+        index = dispatch.output_index
+        if index is None:
+            return
+        rows = self._visible_output_rows(track, self._effective_view(track))
+        if index < 1 or index > len(rows):
+            return
+        row = rows[index - 1]
+        preview = row.preview
+        if preview is None or self._preview_unavailable(track.track_id, preview):
+            return
+        same = (
+            self._loaded_track_id == track.track_id
+            and self._loaded_source is not None
+            and self._loaded_source.is_row
+            and self._loaded_source.key == preview.key
+        )
+        if same:
+            return
+        self._toggle_row(track, row)
 
     def _dispatch_ab(self, track: Track | None, side: str) -> None:
         """The active side is a no-op; the visible buttons keep their old behaviour."""
@@ -3471,16 +3521,30 @@ class WorkspacePage:
         """Playback is independent of Jobs; only a degraded host blocks it."""
         return self.context.playback_available
 
-    def _apply_play_enabled(self, button: ui.button, *, available: bool = True) -> None:
+    def _apply_play_enabled(
+        self,
+        button: ui.button,
+        *,
+        available: bool = True,
+        attach_tooltip: bool = True,
+    ) -> str | None:
+        """Enable the control and report why it is unavailable, if it is.
+
+        A caller that owns a shortcut hint passes ``attach_tooltip=False`` so the
+        reason and the hint can share one tooltip instead of competing.
+        """
         enabled = available and self._playback_allowed()
         button.set_enabled(enabled)
-        if not enabled:
-            reason = (
-                i18n.t("page.playback_unavailable_tooltip")
-                if not self.context.playback_available
-                else i18n.t("page.outputs_no_preview")
-            )
+        if enabled:
+            return None
+        reason = (
+            i18n.t("page.playback_unavailable_tooltip")
+            if not self.context.playback_available
+            else i18n.t("page.outputs_no_preview")
+        )
+        if attach_tooltip:
             button.tooltip(reason)
+        return reason
 
     def _refresh_playback(self) -> None:
         self._tracks.refresh()
