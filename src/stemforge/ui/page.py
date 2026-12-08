@@ -117,11 +117,13 @@ from stemforge.ui.failure import JobFailure
 from stemforge.ui.shortcuts import (
     AB_ORIGINAL,
     AB_RENDER,
+    MUTE,
     PLAY_OUTPUT,
     PLAY_PAUSE,
     SEEK,
     SEEK_FINE,
     SHORTCUTS_JS,
+    SOLO,
     ShortcutDispatch,
     apply_hint,
 )
@@ -718,6 +720,7 @@ SHELL_CSS: Final = (
 .sf-mixer.is-clipping .sf-mixer-badge { color: var(--bad-text); }
 .sf-mixer-row.is-muted .sf-mixer-stem { color: var(--dim); }
 .sf-mixer-row.is-soloed .sf-mixer-stem { color: var(--accent); }
+.sf-mixer-row.is-selected { box-shadow: inset 2px 0 0 var(--accent); }
 .sf-stepper { display: inline-flex; align-items: center; gap: 8px; }
 .sf-semi { min-width: 86px; text-align: center; display: flex; flex-direction: column;
   gap: 1px; padding: 4px 10px; border: 1px solid var(--line2); border-radius: 10px;
@@ -1055,6 +1058,7 @@ class WorkspacePage:
         )
         self._unavailable_previews: set[tuple[str, str]] = set()
         self._mixer_states: dict[str, MixerState] = {}
+        self._selected_stem: dict[str, str] = {}
         self._mixer_on: set[str] = set()
         self._mixer_dry_sources: dict[str, TransportSource] = {}
         self._mixer_statuses: dict[str, MixerStatusSignature] = {}
@@ -1645,6 +1649,29 @@ class WorkspacePage:
             self._mixer_states[track_id] = state
         return state
 
+    def _selected_stem_role(self, track_id: str, roles: Sequence[str]) -> str | None:
+        """The M/S target, defaulting to the first Stem and following role changes.
+
+        The selection is page state rather than the card's, because a detail
+        refresh rebuilds the card after every toggle and transport action. A
+        version change keeps a role that still exists and falls back to the
+        first Stem otherwise.
+        """
+        if not roles:
+            return None
+        current = self._selected_stem.get(track_id)
+        if current not in roles:
+            current = roles[0]
+            self._selected_stem[track_id] = current
+        return current
+
+    def _select_stem(self, track_id: str, role: str) -> None:
+        """Adopt a Mixer row as the M/S target without rebuilding the card."""
+        if self._selected_stem.get(track_id) == role:
+            return
+        self._selected_stem[track_id] = role
+        self._mixer_card.set_selected(role)
+
     def _mixer(self, track: Track, view: TrackOutputView) -> None:
         """The Mixer card, editable even when Preview playback is degraded.
 
@@ -1655,6 +1682,8 @@ class WorkspacePage:
         roles = self._mixer_roles(track, view)
         if not roles:
             return
+        selected_role = self._selected_stem_role(track.track_id, roles)
+        shortcuts_on = self.service.keyboard_shortcuts_enabled()
         available = self.service.mix_preview_version_available(track, view.active.key)
         mixdown_enabled = (
             available
@@ -1685,6 +1714,9 @@ class WorkspacePage:
             repair_label=repair_label if not available else None,
             repair_action=repair_action if not available else None,
             on_repair=on_repair if not available else None,
+            selected_role=selected_role,
+            on_select_stem=lambda role: self._select_stem(track.track_id, role),
+            shortcuts_enabled=shortcuts_on,
         )
 
     def _mixer_repair(
@@ -2911,6 +2943,9 @@ class WorkspacePage:
         if dispatch.action == AB_RENDER:
             self._dispatch_ab(track, "render")
             return
+        if dispatch.action in {MUTE, SOLO}:
+            self._dispatch_mixer(track, dispatch.action)
+            return
         if track is None or not self._playback_allowed():
             return
         if dispatch.action == PLAY_OUTPUT:
@@ -2943,6 +2978,26 @@ class WorkspacePage:
         if same:
             return
         self._toggle_row(track, row)
+
+    def _dispatch_mixer(self, track: Track | None, action: str) -> None:
+        """Toggle the Selected Stem's Mute or Solo through the card's own methods.
+
+        The Mixer card stays editable while Preview is degraded, so M and S must
+        not be gated on playback. With the source off the methods still write
+        the stored state and skip the render.
+        """
+        if track is None:
+            return
+        view = self._effective_view(track)
+        roles = self._mixer_roles(track, view)
+        role = self._selected_stem_role(track.track_id, roles)
+        if role is None:
+            return
+        channel = self._mixer_state(track.track_id, roles).channel(role)
+        if action == MUTE:
+            self._set_mixer_mute(track, view, role, not channel.muted)
+        elif action == SOLO:
+            self._set_mixer_solo(track, view, role, not channel.soloed)
 
     def _dispatch_ab(self, track: Track | None, side: str) -> None:
         """The active side is a no-op; the visible buttons keep their old behaviour."""
@@ -2997,6 +3052,8 @@ class WorkspacePage:
         view = self._effective_view(track, key)
         self._active_key[track_id] = view.active.key
         roles = self._mixer_roles(track, view)
+        if roles:
+            self._selected_stem_role(track_id, roles)
         manages_player = self._loaded_track_id == track_id or (
             self._loaded_track_id is None and self._selected_id == track_id
         )
@@ -3313,6 +3370,10 @@ class WorkspacePage:
         preview = row.preview
         if preview is None:
             return
+        if row.role in ALL_STEM_ROLES:
+            # A row play names the Stem the next M or S should act on; the
+            # Original and Instrumental are playable but have no Mixer row.
+            self._select_stem(track.track_id, row.role)
         self._remember_section_export(track.track_id, row)
         # A row play is a dry source: leaving the Mixer on would let the next
         # poll reclaim the player, so turn it off while keeping the gains.
@@ -4607,6 +4668,7 @@ class WorkspacePage:
     def _remove_track(self, track: Track, dialog: ui.dialog) -> None:
         dialog.close()
         self._reset_mixer_for(track.track_id)
+        self._selected_stem.pop(track.track_id, None)
         self._section_export_keys.pop(track.track_id, None)
         self.service.clear_section(track.track_id)
         if self._loaded_track_id == track.track_id:

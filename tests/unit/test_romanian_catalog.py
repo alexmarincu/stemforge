@@ -253,6 +253,8 @@ def test_the_shortcut_copy_uses_the_approved_romanian_terms(
     )
     assert shortcuts.hint_text(shortcuts.PLAY_PAUSE) == "Redare/Pauză (Spațiu)"
     assert shortcuts.hint_text(shortcuts.AB_RENDER) == "Partea de randare 100% (B)"
+    assert shortcuts.hint_text(shortcuts.MUTE) == "Mut Stem-ul selectat (M)"
+    assert shortcuts.hint_text(shortcuts.SOLO) == "Solo Stem-ul selectat (S)"
     assert shortcuts.aria_keyshortcuts(shortcuts.SEEK) == "ArrowLeft ArrowRight"
 
 

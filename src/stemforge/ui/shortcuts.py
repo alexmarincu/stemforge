@@ -24,6 +24,8 @@ SEEK_FINE: Final = "seek_fine"
 AB_ORIGINAL: Final = "ab_original"
 AB_RENDER: Final = "ab_render"
 PLAY_OUTPUT: Final = "play_output"
+MUTE: Final = "mute"
+SOLO: Final = "solo"
 
 # Ten held seeks a second is the fastest the playhead can follow a media clock
 # without racing ahead of the audio.
@@ -186,6 +188,20 @@ SHORTCUTS: Final[tuple[Shortcut, ...]] = (
         group=ShortcutGroup.OUTPUTS,
         label_key="shortcut.action.play_output",
         combos=_DIGIT_COMBOS,
+        repeat=RepeatPolicy.IGNORE,
+    ),
+    Shortcut(
+        action=MUTE,
+        group=ShortcutGroup.MIXER,
+        label_key="shortcut.action.mute_selected_stem",
+        combos=(KeyCombo("M", "M", "m"),),
+        repeat=RepeatPolicy.IGNORE,
+    ),
+    Shortcut(
+        action=SOLO,
+        group=ShortcutGroup.MIXER,
+        label_key="shortcut.action.solo_selected_stem",
+        combos=(KeyCombo("S", "S", "s"),),
         repeat=RepeatPolicy.IGNORE,
     ),
 )
