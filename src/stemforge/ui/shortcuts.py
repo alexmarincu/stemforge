@@ -26,6 +26,9 @@ AB_RENDER: Final = "ab_render"
 PLAY_OUTPUT: Final = "play_output"
 MUTE: Final = "mute"
 SOLO: Final = "solo"
+SHOW_SHORTCUTS: Final = "show_shortcuts"
+# Escape is the dialog's own key, so it dispatches without a row in the public map.
+CLOSE_SHORTCUTS: Final = "close_shortcuts"
 
 # Ten held seeks a second is the fastest the playhead can follow a media clock
 # without racing ahead of the audio.
@@ -63,7 +66,9 @@ class KeyCombo:
     aria_key: str
     event_key: str | None
     event_code: str | None = None
-    shift: bool = False
+    # ``None`` matches the character with or without Shift, so a layout that
+    # produces ``?`` with Shift still follows the printed key.
+    shift: bool | None = False
     label_key: str | None = None
     delta_s: float | None = None
     output_index: int | None = None
@@ -121,7 +126,7 @@ class ShortcutDispatch:
         if not isinstance(payload, Mapping):
             return None
         action = payload.get("action")
-        if not isinstance(action, str) or action not in _BY_ACTION:
+        if not isinstance(action, str) or action not in _KNOWN_ACTIONS:
             return None
         try:
             output_index = _optional_index(payload.get("output_index"))
@@ -204,9 +209,19 @@ SHORTCUTS: Final[tuple[Shortcut, ...]] = (
         combos=(KeyCombo("S", "S", "s"),),
         repeat=RepeatPolicy.IGNORE,
     ),
+    Shortcut(
+        action=SHOW_SHORTCUTS,
+        group=ShortcutGroup.HELP,
+        label_key="shortcut.action.show",
+        combos=(KeyCombo("?", "?", "?", shift=None),),
+        repeat=RepeatPolicy.IGNORE,
+    ),
 )
 
 _BY_ACTION: Final[Mapping[str, Shortcut]] = {shortcut.action: shortcut for shortcut in SHORTCUTS}
+# The dialog's Escape handler dispatches a close action that is deliberately not
+# a visible row, so payload validation accepts it alongside the public map.
+_KNOWN_ACTIONS: Final[frozenset[str]] = frozenset(_BY_ACTION) | {CLOSE_SHORTCUTS}
 
 ShortcutRef = str | Shortcut
 ShortcutRefs = ShortcutRef | Sequence[ShortcutRef]
@@ -236,6 +251,19 @@ def combo_text(combo: KeyCombo) -> str:
 def keys_text(selection: Shortcut) -> str:
     """Every key cap for one action, joined the way the hint reads it."""
     return "/".join(combo_text(combo) for combo in selection.combos)
+
+
+def display_caps(selection: ShortcutRef) -> tuple[str, ...]:
+    """The caps the dialog prints; a run of Output digits collapses to a range."""
+    item = _resolve_one(selection)
+    indexes = [combo.output_index for combo in item.combos]
+    if len(indexes) > 1 and None not in indexes:
+        numbers = [index for index in indexes if index is not None]
+        if numbers == list(range(numbers[0], numbers[0] + len(numbers))):
+            # The design prints a digit range with an en dash; RUF001 flags it
+            # as ambiguous, but the typography is deliberate.
+            return (f"{numbers[0]}–{numbers[-1]}",)  # noqa: RUF001
+    return tuple(combo_text(combo) for combo in item.combos)
 
 
 def hint_text(selection: ShortcutRefs, *, keys: str | None = None) -> str:
@@ -295,6 +323,8 @@ def build_listener_js() -> str:
     return (
         _LISTENER_JS.replace("__SHORTCUT_DATA__", json.dumps(rows, separators=(",", ":")))
         .replace("__SEEK_INTERVAL__", str(SEEK_REPEAT_INTERVAL_MS))
+        .replace("__HELP_ACTION__", json.dumps(SHOW_SHORTCUTS))
+        .replace("__CLOSE_ACTION__", json.dumps(CLOSE_SHORTCUTS))
         .strip()
     )
 
@@ -360,25 +390,39 @@ _LISTENER_JS: Final = """
     return Boolean(element.closest('.sf-section-input, .sf-waveform-handle, .q-slider'));
   };
 
-  const dialogIsOpen = () => {
+  const openDialog = () => {
     for (const dialog of document.querySelectorAll('.q-dialog')) {
       if (dialog.getClientRects().length === 0) continue;
       const style = window.getComputedStyle(dialog);
       if (style.display === 'none' || style.visibility === 'hidden') continue;
-      return true;
+      return dialog;
     }
-    return false;
+    return null;
   };
 
-  const matchShortcut = (event) => {
+  const matches = (item, event) => {
     const folded = event.key.length === 1 ? event.key.toLowerCase() : event.key;
-    return shortcuts.find((item) =>
-      item.shift === event.shiftKey
+    return (item.shift === null || item.shift === event.shiftKey)
       && (
         (item.code !== null && item.code === event.code)
         || (item.key !== null && (item.key === event.key || item.key === folded))
-      )
-    );
+      );
+  };
+
+  const matchShortcut = (event) => shortcuts.find((item) => matches(item, event));
+
+  const dispatch = (action, item = {}) => {
+    const player = document.querySelector('.sf-player audio');
+    const signal = document.querySelector('.sf-shortcut-signal');
+    if (!signal) return;
+    signal.dataset.payload = JSON.stringify({
+      action,
+      output_index: item.output_index ?? null,
+      role: item.role ?? null,
+      position_s: player ? player.currentTime : 0,
+      delta_s: item.delta ?? null,
+    });
+    signal.click();
   };
 
   document.addEventListener('keydown', (event) => {
@@ -389,7 +433,25 @@ _LISTENER_JS: Final = """
       ? event.target
       : document.activeElement;
     if (isTextEntry(element)) return;
-    if (dialogIsOpen()) return;
+    const dialog = openDialog();
+    if (dialog) {
+      // A visible dialog owns the window and keeps its keys. The Keyboard
+      // shortcuts dialog is the one exception: it answers to its own help key
+      // and Escape, and every transport shortcut stays inert behind it.
+      if (!dialog.querySelector('.sf-shortcuts')) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        dispatch(__CLOSE_ACTION__);
+        return;
+      }
+      const help = shortcuts.find(
+        (item) => item.action === __HELP_ACTION__ && matches(item, event)
+      );
+      if (!help) return;
+      event.preventDefault();
+      dispatch(__HELP_ACTION__, help);
+      return;
+    }
     const matched = matchShortcut(event);
     if (!matched) return;
     const arrows = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
@@ -403,17 +465,7 @@ _LISTENER_JS: Final = """
       if (now - (lastFire.get(matched.action) || 0) < __SEEK_INTERVAL__) return;
     }
     lastFire.set(matched.action, now);
-    const player = document.querySelector('.sf-player audio');
-    const signal = document.querySelector('.sf-shortcut-signal');
-    if (!signal) return;
-    signal.dataset.payload = JSON.stringify({
-      action: matched.action,
-      output_index: matched.output_index,
-      role: matched.role,
-      position_s: player ? player.currentTime : 0,
-      delta_s: matched.delta,
-    });
-    signal.click();
+    dispatch(matched.action, matched);
   });
 })();
 """

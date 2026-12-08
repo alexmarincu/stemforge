@@ -112,17 +112,20 @@ from stemforge.ui.components.pitch import PitchCard
 from stemforge.ui.components.section import SectionRow
 from stemforge.ui.components.separation import SeparationCard
 from stemforge.ui.components.settings import SettingsDialog
+from stemforge.ui.components.shortcuts import ShortcutsDialog
 from stemforge.ui.components.youtube import YouTubeRow
 from stemforge.ui.failure import JobFailure
 from stemforge.ui.shortcuts import (
     AB_ORIGINAL,
     AB_RENDER,
+    CLOSE_SHORTCUTS,
     MUTE,
     PLAY_OUTPUT,
     PLAY_PAUSE,
     SEEK,
     SEEK_FINE,
     SHORTCUTS_JS,
+    SHOW_SHORTCUTS,
     SOLO,
     ShortcutDispatch,
     apply_hint,
@@ -580,6 +583,17 @@ SHELL_CSS: Final = (
 .sf-youtube-modal { width: min(560px, 94vw); }
 .sf-card-title { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em;
   color: var(--dim); font-weight: 600; margin-bottom: 10px; }
+.sf-kbd { display: inline-flex; align-items: center; justify-content: center;
+  box-sizing: border-box; min-width: 18px; height: 20px; padding: 0 5px;
+  border: 1px solid var(--line); border-radius: 4px; background: var(--well);
+  color: var(--text); font-family: var(--mono); font-size: 10.5px; line-height: 1; }
+.sf-shortcuts { width: min(520px, 92vw); }
+.sf-shortcuts .sf-card-title { margin-top: 12px; margin-bottom: 4px; }
+.sf-shortcut-row { display: flex; align-items: center; justify-content: space-between;
+  gap: 7px; padding: 4px 0; }
+.sf-shortcut-action { font-size: 12px; color: var(--text); }
+.sf-shortcut-keys { display: flex; align-items: center; justify-content: flex-end;
+  flex-wrap: wrap; gap: 4px; }
 .sf-card-head { display: flex; align-items: center; justify-content: space-between;
   gap: 12px; margin-bottom: 10px; }
 .sf-card-head .sf-card-title { margin-bottom: 0; }
@@ -1073,6 +1087,7 @@ class WorkspacePage:
         self._section_stop_signal: ui.element | None = None
         self._shortcut_state: ui.element | None = None
         self._shortcut_signal: ui.element | None = None
+        self._shortcuts_dialog: ShortcutsDialog | None = None
         self._pitch = PitchCard(
             self.service,
             on_select=self._select_version,
@@ -1375,6 +1390,17 @@ class WorkspacePage:
             ui.element("i").style(f"width:{percent}%")
         with ui.element("div").classes("sf-foot-line"):
             with ui.row().classes("items-center gap-2"):
+                entry = (
+                    ui.button(icon="keyboard", on_click=self._open_shortcuts, color=None)
+                    .props("flat dense round")
+                    .classes("sf-control sf-control--icon")
+                    .props(f'aria-label="{i18n.t("shortcut.title")}"')
+                    .mark("open-shortcuts")
+                )
+                if self.service.keyboard_shortcuts_enabled():
+                    apply_hint(entry, SHOW_SHORTCUTS, enabled=True)
+                else:
+                    entry.tooltip(i18n.t("shortcut.title"))
                 (
                     ui.button(i18n.t("settings.title"), on_click=self._open_settings, color=None)
                     .props("flat dense no-caps size=sm")
@@ -2935,6 +2961,12 @@ class WorkspacePage:
     def _dispatch_shortcut(self, dispatch: ShortcutDispatch) -> None:
         """Run a shortcut through the same page methods the visible control calls."""
         if not self.service.keyboard_shortcuts_enabled():
+            return
+        if dispatch.action == SHOW_SHORTCUTS:
+            self._toggle_shortcuts()
+            return
+        if dispatch.action == CLOSE_SHORTCUTS:
+            self._close_shortcuts()
             return
         track = self._selected_track()
         if dispatch.action == AB_ORIGINAL:
@@ -4737,8 +4769,29 @@ class WorkspacePage:
             lambda: AboutDialog(self.service, open_path=self.context.open_path).open()
         )
 
+    def _open_shortcuts(self) -> None:
+        self._open_in_dialog_host(self._build_shortcuts_dialog)
+
+    def _build_shortcuts_dialog(self) -> None:
+        dialog = ShortcutsDialog(enabled=self.service.keyboard_shortcuts_enabled())
+        self._shortcuts_dialog = dialog
+        dialog.open()
+
+    def _toggle_shortcuts(self) -> None:
+        dialog = self._shortcuts_dialog
+        if dialog is not None and dialog.is_open:
+            dialog.close()
+            return
+        self._open_shortcuts()
+
+    def _close_shortcuts(self) -> None:
+        dialog = self._shortcuts_dialog
+        if dialog is not None and dialog.is_open:
+            dialog.close()
+
     def _open_in_dialog_host(self, build: Callable[[], None]) -> None:
         """Clear the shared host so at most one app dialog is open at a time."""
+        self._shortcuts_dialog = None
         if self._dialog_host is not None:
             self._dialog_host.clear()
         with self._dialog_host if self._dialog_host is not None else contextlib.nullcontext():
@@ -4758,6 +4811,7 @@ class WorkspacePage:
         if self._shortcut_state is not None:
             self._shortcut_state.props(f'data-enabled="{"true" if enabled else "false"}"')
         self._detail.refresh()
+        self._footer.refresh()
 
     # -- small state --------------------------------------------------------
 

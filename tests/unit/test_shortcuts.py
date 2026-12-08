@@ -92,6 +92,7 @@ def test_toggles_ignore_auto_repeat_and_seeks_are_throttled() -> None:
         shortcuts.PLAY_OUTPUT: shortcuts.RepeatPolicy.IGNORE,
         shortcuts.MUTE: shortcuts.RepeatPolicy.IGNORE,
         shortcuts.SOLO: shortcuts.RepeatPolicy.IGNORE,
+        shortcuts.SHOW_SHORTCUTS: shortcuts.RepeatPolicy.IGNORE,
     }
 
 
@@ -144,6 +145,38 @@ def test_the_mixer_hints_use_the_approved_romanian_copy() -> None:
         assert shortcuts.aria_keyshortcuts(shortcuts.SOLO) == "S"
     finally:
         i18n.set_language("en")
+
+
+def test_the_help_action_prints_its_question_mark_under_help() -> None:
+    help_action = shortcuts.shortcut(shortcuts.SHOW_SHORTCUTS)
+
+    assert help_action.group is shortcuts.ShortcutGroup.HELP
+    assert [
+        (combo.display_key, combo.aria, combo.event_key, combo.shift)
+        for combo in help_action.combos
+    ] == [("?", "?", "?", None)]
+    assert shortcuts.hint_text(help_action) == "Keyboard shortcuts (?)"
+    assert shortcuts.display_caps(help_action) == ("?",)
+
+
+def test_the_dialog_caps_collapse_the_output_digits_to_one_range() -> None:
+    assert shortcuts.display_caps(shortcuts.PLAY_OUTPUT) == ("1–9",)  # noqa: RUF001
+    assert shortcuts.display_caps(shortcuts.PLAY_PAUSE) == ("Space",)
+    assert shortcuts.display_caps(shortcuts.SEEK_FINE) == ("Shift+←", "Shift+→")
+
+    i18n.set_language("ro")
+    try:
+        assert shortcuts.display_caps(shortcuts.PLAY_PAUSE) == ("Spațiu",)
+    finally:
+        i18n.set_language("en")
+
+
+def test_the_dialog_close_action_is_dispatchable_but_not_in_the_public_map() -> None:
+    assert shortcuts.CLOSE_SHORTCUTS not in {item.action for item in shortcuts.SHORTCUTS}
+
+    dispatch = shortcuts.ShortcutDispatch.from_payload({"action": shortcuts.CLOSE_SHORTCUTS})
+
+    assert dispatch == shortcuts.ShortcutDispatch(action=shortcuts.CLOSE_SHORTCUTS)
 
 
 def test_the_seek_combos_carry_their_deltas() -> None:
@@ -234,11 +267,29 @@ def test_the_listener_is_generated_from_the_table() -> None:
         "isTextEntry",
         "ownsArrows",
         ".q-dialog",
+        ".sf-shortcuts",
+        "Escape",
         ".q-slider",
         ".sf-section-input",
         ".sf-waveform-handle",
     ):
         assert hook in shortcuts.SHORTCUTS_JS, hook
+
+
+def test_the_listener_gives_the_shortcuts_dialog_its_own_keys() -> None:
+    js = shortcuts.SHORTCUTS_JS
+    dialog_branch = js.index("const dialog = openDialog()")
+    normal_match = js.index("const matched = matchShortcut(event)")
+
+    assert dialog_branch < normal_match
+    assert "dialog.querySelector('.sf-shortcuts')" in js
+    assert "if (!dialog.querySelector('.sf-shortcuts')) return;" in js
+    assert "event.key === 'Escape'" in js
+    assert "if (!help) return;" in js
+    assert f"dispatch({json.dumps(shortcuts.SHOW_SHORTCUTS)}, help)" in js
+    assert f"dispatch({json.dumps(shortcuts.CLOSE_SHORTCUTS)})" in js
+    assert "__HELP_ACTION__" not in js
+    assert "__CLOSE_ACTION__" not in js
 
 
 def test_the_listener_parses_as_javascript() -> None:

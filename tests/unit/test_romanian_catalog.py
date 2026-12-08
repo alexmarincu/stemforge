@@ -255,7 +255,20 @@ def test_the_shortcut_copy_uses_the_approved_romanian_terms(
     assert shortcuts.hint_text(shortcuts.AB_RENDER) == "Partea de randare 100% (B)"
     assert shortcuts.hint_text(shortcuts.MUTE) == "Mut Stem-ul selectat (M)"
     assert shortcuts.hint_text(shortcuts.SOLO) == "Solo Stem-ul selectat (S)"
+    assert shortcuts.hint_text(shortcuts.SHOW_SHORTCUTS) == "Scurtături de tastatură (?)"
     assert shortcuts.aria_keyshortcuts(shortcuts.SEEK) == "ArrowLeft ArrowRight"
+    assert shortcuts.display_caps(shortcuts.PLAY_OUTPUT) == ("1–9",)  # noqa: RUF001
+    assert shortcuts.display_caps(shortcuts.PLAY_PAUSE) == ("Spațiu",)
+    assert shortcuts.display_caps(shortcuts.SEEK_FINE) == ("Shift+←", "Shift+→")
+    assert shortcuts.display_caps(shortcuts.SHOW_SHORTCUTS) == ("?",)
+    assert translator.t("shortcut.title") == "Scurtături de tastatură"
+    assert translator.t("shortcut.group.transport") == "Transport"
+    assert translator.t("shortcut.group.outputs") == "Rezultate"
+    assert translator.t("shortcut.group.mixer") == "Mixer"
+    assert translator.t("shortcut.group.help") == "Ajutor"
+    assert translator.t("shortcut.off_note") == (
+        "Scurtăturile de tastatură sunt oprite. Pornește-le din Setări → Comportament."
+    )
 
 
 def test_the_mixer_controls_name_the_stem_and_the_action_in_romanian(
