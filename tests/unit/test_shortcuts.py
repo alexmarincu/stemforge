@@ -90,6 +90,8 @@ def test_toggles_ignore_auto_repeat_and_seeks_are_throttled() -> None:
         shortcuts.AB_ORIGINAL: shortcuts.RepeatPolicy.IGNORE,
         shortcuts.AB_RENDER: shortcuts.RepeatPolicy.IGNORE,
         shortcuts.PLAY_OUTPUT: shortcuts.RepeatPolicy.IGNORE,
+        shortcuts.MUTE: shortcuts.RepeatPolicy.IGNORE,
+        shortcuts.SOLO: shortcuts.RepeatPolicy.IGNORE,
     }
 
 
@@ -113,6 +115,33 @@ def test_the_digit_hint_names_the_visible_row_and_stays_canonical_in_romanian() 
     try:
         assert shortcuts.hint_text(shortcuts.PLAY_OUTPUT, keys="3") == "Redă rezultatul (3)"
         assert shortcuts.aria_keyshortcuts(shortcuts.PLAY_OUTPUT) == "1 2 3 4 5 6 7 8 9"
+    finally:
+        i18n.set_language("en")
+
+
+def test_m_and_s_toggle_the_selected_stem_from_the_mixer_group() -> None:
+    mute = shortcuts.shortcut(shortcuts.MUTE)
+    solo = shortcuts.shortcut(shortcuts.SOLO)
+
+    assert mute.group is shortcuts.ShortcutGroup.MIXER
+    assert solo.group is shortcuts.ShortcutGroup.MIXER
+    assert [(combo.display_key, combo.aria, combo.event_key) for combo in mute.combos] == [
+        ("M", "M", "m")
+    ]
+    assert [(combo.display_key, combo.aria, combo.event_key) for combo in solo.combos] == [
+        ("S", "S", "s")
+    ]
+    assert shortcuts.hint_text(mute) == "Mute Selected Stem (M)"
+    assert shortcuts.hint_text(solo) == "Solo Selected Stem (S)"
+
+
+def test_the_mixer_hints_use_the_approved_romanian_copy() -> None:
+    i18n.set_language("ro")
+    try:
+        assert shortcuts.hint_text(shortcuts.MUTE) == "Mut Stem-ul selectat (M)"
+        assert shortcuts.hint_text(shortcuts.SOLO) == "Solo Stem-ul selectat (S)"
+        assert shortcuts.aria_keyshortcuts(shortcuts.MUTE) == "M"
+        assert shortcuts.aria_keyshortcuts(shortcuts.SOLO) == "S"
     finally:
         i18n.set_language("en")
 
@@ -187,6 +216,8 @@ def test_the_listener_is_generated_from_the_table() -> None:
     assert '"action":"play_pause"' in shortcuts.SHORTCUTS_JS
     assert '"action":"seek_fine"' in shortcuts.SHORTCUTS_JS
     assert '"action":"play_output"' in shortcuts.SHORTCUTS_JS
+    assert '"action":"mute"' in shortcuts.SHORTCUTS_JS
+    assert '"action":"solo"' in shortcuts.SHORTCUTS_JS
     assert '"key":"ArrowLeft"' in shortcuts.SHORTCUTS_JS
     assert '"code":"Numpad1"' in shortcuts.SHORTCUTS_JS
     assert '"output_index":1' in shortcuts.SHORTCUTS_JS

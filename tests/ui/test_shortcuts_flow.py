@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import time
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -33,10 +34,12 @@ from stemforge.ui import page
 from stemforge.ui.shortcuts import (
     AB_ORIGINAL,
     AB_RENDER,
+    MUTE,
     PLAY_OUTPUT,
     PLAY_PAUSE,
     SEEK,
     SEEK_FINE,
+    SOLO,
     ShortcutDispatch,
 )
 
@@ -299,6 +302,30 @@ async def _poll(user, workspace_page: page.WorkspacePage) -> None:
 async def _refresh(user, track_id: str) -> None:
     user.find(marker=f"track-row-{track_id}").click()
     await asyncio.sleep(0)
+
+
+def _classes(user, marker: str) -> str:
+    return str(_only(user, marker).classes)
+
+
+async def _wait_mix(harness: Harness, track_id: str, timeout: float = 5.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        target = harness.service.mix_preview_target(track_id)
+        if target.status != "rendering":
+            return target
+        await asyncio.sleep(0.01)
+    raise AssertionError("the Mixer render did not settle")
+
+
+async def _wait_new_mix(harness: Harness, track_id: str, previous_key: str, timeout: float = 5.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        target = harness.service.mix_preview_target(track_id)
+        if target.status not in ("idle", "rendering") and target.key != previous_key:
+            return target
+        await asyncio.sleep(0.01)
+    raise AssertionError("the Mixer re-render did not settle with a new target")
 
 
 def _visible_rows(workspace_page: page.WorkspacePage) -> list[str]:
@@ -831,6 +858,322 @@ async def test_a_disabled_row_keeps_its_reason_beside_the_digit_hint(harness: Ha
         play = _only(user, "output-play-vocals")
         assert "aria-keyshortcuts" not in play.props
         assert _tooltips(user, play) == ["No cached preview"]
+
+
+async def test_the_mixer_defaults_the_selected_stem_to_the_first_stem(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        source_id = harness.service.snapshot().tracks[0].source_id
+        harness.add_separation(source_id=source_id)
+        await _poll(user, workspace_page)
+        await _refresh(user, track_id)
+
+        assert workspace_page._selected_stem[track_id] == "vocals"
+        for role in ("vocals", "drums", "bass", "other"):
+            assert ("is-selected" in _classes(user, f"mixer-row-{role}")) is (role == "vocals")
+        assert "is-muted" not in _classes(user, "mixer-row-vocals")
+        assert "is-soloed" not in _classes(user, "mixer-row-vocals")
+
+
+async def test_clicking_or_focusing_a_mixer_row_selects_it_in_place(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        source_id = harness.service.snapshot().tracks[0].source_id
+        harness.add_separation(source_id=source_id)
+        await _poll(user, workspace_page)
+        await _refresh(user, track_id)
+        drums = _only(user, "mixer-row-drums").html_id
+
+        user.find(marker="mixer-row-drums").click()
+        await asyncio.sleep(0)
+
+        assert workspace_page._selected_stem[track_id] == "drums"
+        assert _only(user, "mixer-row-drums").html_id == drums
+        assert "is-selected" in _classes(user, "mixer-row-drums")
+        assert "is-selected" not in _classes(user, "mixer-row-vocals")
+
+        user.find(marker="mixer-row-bass").trigger("focusin")
+        await asyncio.sleep(0)
+
+        assert workspace_page._selected_stem[track_id] == "bass"
+        assert "is-selected" in _classes(user, "mixer-row-bass")
+        assert "is-selected" not in _classes(user, "mixer-row-drums")
+
+
+async def test_playing_a_stem_output_selects_it_while_other_outputs_leave_it_alone(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        source_id = harness.service.snapshot().tracks[0].source_id
+        harness.add_separation(source_id=source_id)
+        await _poll(user, workspace_page)
+        await _refresh(user, track_id)
+
+        user.find(marker="mixer-row-drums").click()
+        await asyncio.sleep(0)
+        assert workspace_page._selected_stem[track_id] == "drums"
+
+        _dispatch(user, workspace_page, PLAY_OUTPUT, output_index=2)
+        assert workspace_page._selected_stem[track_id] == "vocals"
+        assert "is-selected" in _classes(user, "mixer-row-vocals")
+
+        _dispatch(user, workspace_page, PLAY_OUTPUT, output_index=1)
+        assert workspace_page._selected_stem[track_id] == "vocals"
+        assert "is-selected" in _classes(user, "mixer-row-vocals")
+
+        _dispatch(user, workspace_page, PLAY_OUTPUT, output_index=3)
+        assert workspace_page._selected_stem[track_id] == "vocals"
+        assert "is-selected" in _classes(user, "mixer-row-vocals")
+
+
+async def test_the_selected_stem_survives_space_and_a_mute_refresh(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        source_id = harness.service.snapshot().tracks[0].source_id
+        harness.add_separation(source_id=source_id)
+        await _poll(user, workspace_page)
+        await _refresh(user, track_id)
+
+        user.find(marker="mixer-row-drums").click()
+        await asyncio.sleep(0)
+
+        _dispatch(user, workspace_page, PLAY_PAUSE)
+        assert workspace_page._is_playing is True
+        assert workspace_page._selected_stem[track_id] == "drums"
+        assert "is-selected" in _classes(user, "mixer-row-drums")
+        assert "is-selected" not in _classes(user, "mixer-row-vocals")
+
+        _dispatch(user, workspace_page, MUTE)
+        await asyncio.sleep(0)
+        assert workspace_page._selected_stem[track_id] == "drums"
+        assert "is-selected" in _classes(user, "mixer-row-drums")
+        assert "is-muted" in _classes(user, "mixer-row-drums")
+
+
+async def test_a_version_change_keeps_a_present_role_and_falls_back_otherwise(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        source_id = harness.service.snapshot().tracks[0].source_id
+        harness.add_separation(source_id=source_id)
+        full = harness.add_stems_render(source_id=source_id, key="shortcut-render-stems-full")
+        drums_only = harness.add_stems_render(
+            source_id=source_id,
+            key="shortcut-render-stems-drums",
+            stems=("drums", "bass", "other"),
+        )
+        await _poll(user, workspace_page)
+        await _refresh(user, track_id)
+
+        user.find(marker="mixer-row-drums").click()
+        await asyncio.sleep(0)
+        user.find(marker=f"output-tab-{drums_only}").click()
+        await asyncio.sleep(0)
+
+        assert workspace_page._selected_stem[track_id] == "drums"
+        assert "is-selected" in _classes(user, "mixer-row-drums")
+        assert "is-selected" not in _classes(user, "mixer-row-bass")
+
+        user.find(marker=f"output-tab-{full}").click()
+        await asyncio.sleep(0)
+        user.find(marker="mixer-row-vocals").click()
+        await asyncio.sleep(0)
+        user.find(marker=f"output-tab-{drums_only}").click()
+        await asyncio.sleep(0)
+
+        assert workspace_page._selected_stem[track_id] == "drums"
+        assert "is-selected" in _classes(user, "mixer-row-drums")
+
+
+async def test_removing_a_track_drops_its_selected_stem(harness: Harness) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        source_id = harness.service.snapshot().tracks[0].source_id
+        harness.add_separation(source_id=source_id)
+        await _poll(user, workspace_page)
+        await _refresh(user, track_id)
+        user.find(marker="mixer-row-drums").click()
+        await asyncio.sleep(0)
+        assert workspace_page._selected_stem[track_id] == "drums"
+
+        user.find(marker="detail-remove").click()
+        await asyncio.sleep(0)
+        user.find(marker="confirm-remove").click()
+        await asyncio.sleep(0)
+
+        assert track_id not in workspace_page._selected_stem
+
+
+async def test_m_and_s_edit_the_stored_mix_while_the_mixer_source_is_off(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        source_id = harness.service.snapshot().tracks[0].source_id
+        harness.add_separation(source_id=source_id)
+        await _poll(user, workspace_page)
+        await _refresh(user, track_id)
+        assert track_id not in workspace_page._mixer_on
+
+        _dispatch(user, workspace_page, MUTE)
+        await asyncio.sleep(0)
+
+        channel = workspace_page._mixer_states[track_id].channel("vocals")
+        assert channel.muted is True
+        assert channel.soloed is False
+        assert harness.media.mix_calls == 0
+        assert _only(user, "mixer-mute-vocals").props["aria-pressed"] == "true"
+        assert "is-muted" in _classes(user, "mixer-row-vocals")
+        assert "is-selected" in _classes(user, "mixer-row-vocals")
+
+        _dispatch(user, workspace_page, SOLO)
+        await asyncio.sleep(0)
+
+        channel = workspace_page._mixer_states[track_id].channel("vocals")
+        assert channel.soloed is True
+        assert channel.muted is False
+        assert harness.media.mix_calls == 0
+        assert _only(user, "mixer-solo-vocals").props["aria-pressed"] == "true"
+        assert _only(user, "mixer-mute-vocals").props["aria-pressed"] == "false"
+        assert "is-soloed" in _classes(user, "mixer-row-vocals")
+        assert "is-muted" not in _classes(user, "mixer-row-vocals")
+
+        _dispatch(user, workspace_page, MUTE)
+        await asyncio.sleep(0)
+
+        channel = workspace_page._mixer_states[track_id].channel("vocals")
+        assert channel.muted is True
+        assert channel.soloed is False
+        assert harness.media.mix_calls == 0
+
+
+async def test_m_and_s_re_render_the_mix_while_the_source_is_on(harness: Harness) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        source_id = harness.service.snapshot().tracks[0].source_id
+        harness.add_separation(source_id=source_id)
+        await _poll(user, workspace_page)
+        await _refresh(user, track_id)
+
+        user.find(marker="mixer-toggle").click()
+        first = await _wait_mix(harness, track_id)
+        await _poll(user, workspace_page)
+        assert first.status == "ready"
+        calls_before = harness.media.mix_calls
+
+        _dispatch(user, workspace_page, MUTE)
+        await asyncio.sleep(0)
+
+        second = await _wait_new_mix(harness, track_id, first.key)
+        await _poll(user, workspace_page)
+
+        assert second.status == "ready"
+        assert harness.media.mix_calls > calls_before
+        assert workspace_page._mixer_states[track_id].channel("vocals").muted is True
+        assert _only(user, "mixer-mute-vocals").props["aria-pressed"] == "true"
+        assert "is-muted" in _classes(user, "mixer-row-vocals")
+
+
+async def test_m_and_s_still_edit_the_mix_while_playback_is_degraded(
+    tmp_path: Path,
+) -> None:
+    report = preflight.PreflightReport(
+        checks=(
+            preflight.CheckResult(
+                name=preflight.CHECK_PREVIEW,
+                status=preflight.STATUS_DEGRADED,
+                message="GStreamer is missing mpg123audiodec.",
+                fatal=False,
+            ),
+        ),
+        fail_on_degraded=False,
+    )
+    harness = Harness(
+        root=tmp_path,
+        media=FakeMedia(duration_s=DURATION_S),
+        preflight_report=report,
+    )
+    harness.runner.start()
+    try:
+        async for user, workspace_page in _open_page(harness):
+            track_id = await _import(harness, user, workspace_page)
+            source_id = harness.service.snapshot().tracks[0].source_id
+            harness.add_separation(source_id=source_id)
+            await _poll(user, workspace_page)
+            await _refresh(user, track_id)
+
+            _dispatch(user, workspace_page, MUTE)
+            await asyncio.sleep(0)
+
+            channel = workspace_page._mixer_states[track_id].channel("vocals")
+            assert channel.muted is True
+            assert _only(user, "mixer-mute-vocals").props["aria-pressed"] == "true"
+            assert "is-muted" in _classes(user, "mixer-row-vocals")
+
+            _dispatch(user, workspace_page, SOLO)
+            await asyncio.sleep(0)
+
+            channel = workspace_page._mixer_states[track_id].channel("vocals")
+            assert channel.soloed is True
+            assert channel.muted is False
+            assert _only(user, "mixer-solo-vocals").props["aria-pressed"] == "true"
+            assert _player(user).props["src"] == ""
+            assert workspace_page._is_playing is False
+    finally:
+        harness.runner.stop(timeout=10)
+
+
+async def test_no_track_or_no_mixer_roles_makes_m_and_s_no_ops(harness: Harness) -> None:
+    async for user, workspace_page in _open_page(harness):
+        _dispatch(user, workspace_page, MUTE)
+        _dispatch(user, workspace_page, SOLO)
+        assert workspace_page._mixer_states == {}
+        assert workspace_page._selected_stem == {}
+
+        await _import(harness, user, workspace_page)
+        _dispatch(user, workspace_page, MUTE)
+        _dispatch(user, workspace_page, SOLO)
+
+        assert workspace_page._mixer_states == {}
+        assert workspace_page._selected_stem == {}
+
+
+async def test_the_mixer_controls_carry_the_mixer_key_hints(harness: Harness) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        source_id = harness.service.snapshot().tracks[0].source_id
+        harness.add_separation(source_id=source_id)
+        await _poll(user, workspace_page)
+        await _refresh(user, track_id)
+
+        for role in ("vocals", "drums", "bass", "other"):
+            mute = _only(user, f"mixer-mute-{role}")
+            solo = _only(user, f"mixer-solo-{role}")
+            assert mute.props["aria-keyshortcuts"] == "M"
+            assert solo.props["aria-keyshortcuts"] == "S"
+            assert _tooltips(user, mute) == ["Mute Selected Stem (M)"]
+            assert _tooltips(user, solo) == ["Solo Selected Stem (S)"]
+
+        with user:
+            harness.service.set_keyboard_shortcuts_enabled(False)
+            workspace_page._on_shortcuts_toggle()
+        await asyncio.sleep(0)
+
+        for role in ("vocals", "drums", "bass", "other"):
+            mute = _only(user, f"mixer-mute-{role}")
+            solo = _only(user, f"mixer-solo-{role}")
+            assert "aria-keyshortcuts" not in mute.props
+            assert "aria-keyshortcuts" not in solo.props
+            assert _tooltips(user, mute) == []
+            assert _tooltips(user, solo) == []
 
 
 async def test_the_signal_accepts_the_listener_payload_and_ignores_a_bad_one(
