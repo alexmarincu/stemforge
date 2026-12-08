@@ -97,6 +97,10 @@ from stemforge.ui.components.export import (
     ExportSpec,
     ExportStatusBar,
     ExportSuccess,
+    MixdownFailure,
+    MixdownNotice,
+    MixdownSpec,
+    MixdownSuccess,
     SaveOriginalFailure,
     SaveOriginalNotice,
     SaveOriginalSpec,
@@ -783,6 +787,7 @@ SHELL_CSS: Final = (
   padding: 7px 10px; border: 1px solid var(--line2); border-radius: 9px; cursor: pointer;
   background: var(--well); }
 .sf-format-row:hover { border-color: var(--line-hover); }
+.sf-format-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .sf-format-row.is-active { border-color: var(--accent-line); background: var(--accent-soft); }
 .sf-format-radio { width: 12px; height: 12px; flex: none; border-radius: 50%;
   border: 1px solid var(--line-hover); }
@@ -796,6 +801,15 @@ SHELL_CSS: Final = (
   display: flex; flex-direction: column; gap: 2px; }
 .sf-export-scope { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .sf-export-section-facts { display: contents; }
+.sf-mixdown-balance { display: flex; flex-direction: column; gap: 2px; }
+.sf-mixdown-row { display: flex; align-items: center; gap: 10px; min-height: 22px; }
+.sf-mixdown-stem { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 550; }
+.sf-mixdown-db { width: 46px; flex: none; font-size: 10.5px; font-family: var(--mono);
+  color: var(--dim); text-align: right; }
+.sf-mixdown-state { min-width: 84px; flex: none; font-size: 10.5px; color: var(--muted);
+  text-align: right; }
+.sf-mixdown-row.is-muted .sf-mixdown-stem,
+.sf-mixdown-row.is-muted .sf-mixdown-db { color: var(--muted); }
 .sf-imported-action { align-self: flex-start; margin-top: 4px; }
 .sf-export-footer { display: flex; justify-content: flex-end; gap: 8px;
   border-top: 1px solid var(--line); padding-top: 10px; }
@@ -1015,7 +1029,10 @@ class WorkspacePage:
         self._export_jobs: dict[str, ExportSpec] = {}
         self._export_batches: dict[str, ExportBatchSpec] = {}
         self._save_original_jobs: dict[str, SaveOriginalSpec] = {}
-        self._export_notice: ExportNotice | ExportBatchNotice | SaveOriginalNotice | None = None
+        self._mixdown_jobs: dict[str, MixdownSpec] = {}
+        self._export_notice: (
+            ExportNotice | ExportBatchNotice | SaveOriginalNotice | MixdownNotice | None
+        ) = None
         self._export_status = ExportStatusBar()
         self._export_batch_status = ExportBatchStatusBar()
         self._save_original_status = SaveOriginalStatusBar()
@@ -1069,6 +1086,7 @@ class WorkspacePage:
             on_job_started=self._export_job_started,
             on_batch_started=self._export_batch_job_started,
             on_save_original_started=self._save_original_job_started,
+            on_mixdown_started=self._mixdown_job_started,
             diagnostics=context.diagnostics,
             clipboard=context.clipboard,
             open_path=context.open_path,
@@ -1591,12 +1609,22 @@ class WorkspacePage:
         return state
 
     def _mixer(self, track: Track, view: TrackOutputView) -> None:
-        if not self._playback_allowed():
-            return
+        """The Mixer card, editable even when Preview playback is degraded.
+
+        The controls shape a Mixdown as well as Preview, so a missing player
+        must not take the only Mixdown entry point with it. The transport keeps
+        the source toggle out of degraded mode and no render starts here.
+        """
         roles = self._mixer_roles(track, view)
         if not roles:
             return
         available = self.service.mix_preview_version_available(track, view.active.key)
+        mixdown_enabled = (
+            available
+            and self.service.mixdown_available(track, view.active.key)
+            and self._active_separation_job(track.track_id) is None
+            and not self._export_sheet.saving
+        )
         source_on = track.track_id in self._mixer_on and available
         target = self.service.mix_preview_target(track.track_id)
         repair_label, repair_action, on_repair = self._mixer_repair(track, view)
@@ -1608,6 +1636,8 @@ class WorkspacePage:
             source_on=source_on,
             on_gain=lambda role, gain_db: self._set_mixer_gain(track, view, role, gain_db),
             on_reset=lambda: self._reset_mixer(track, view),
+            on_export_mixdown=lambda: self._open_mixdown_export(track, view),
+            mixdown_enabled=mixdown_enabled,
             on_retry=lambda: self._retry_mixer(track, view),
             updating=(source_on and target.status == "rendering" and bool(target.url)),
             error_code=target.error_code if target.status == "failed" else None,
@@ -3354,6 +3384,17 @@ class WorkspacePage:
                     clipboard=self.context.clipboard,
                     open_path=self.context.open_path,
                 )
+            elif isinstance(notice, MixdownSuccess | MixdownFailure):
+                self._export_status.build(
+                    notice,
+                    busy=self._busy(),
+                    on_retry=self._retry_mixdown,
+                    on_dismiss=self._dismiss_export,
+                    on_choose_folder=self._choose_mixdown_location,
+                    diagnostics=self.context.diagnostics,
+                    clipboard=self.context.clipboard,
+                    open_path=self.context.open_path,
+                )
             elif isinstance(notice, SaveOriginalSuccess | SaveOriginalFailure):
                 self._save_original_status.build(
                     notice,
@@ -3616,6 +3657,128 @@ class WorkspacePage:
         if self._busy():
             return
         self._export_sheet.open_batch(track, version_key=version_key, busy=False)
+
+    def _open_mixdown_export(self, track: Track, view: TrackOutputView) -> None:
+        """Freeze the active version's mix inputs and open the Mixdown sheet.
+
+        Only a Separation for this Track (or a save already in flight) refuses
+        the sheet; an unrelated Job leaves the frozen Mixer balance open.
+        """
+        if self._export_sheet.saving or self._active_separation_job(track.track_id) is not None:
+            return
+        version_key = view.active.key
+        duration_s = duration_or(view.active.duration_s, track.duration_s) or 0.0
+        section = self._fitted_section_value(track, version_key, duration_s)
+        snapshot = self.service.freeze_mixdown(
+            track,
+            version_key,
+            self._mixer_state(track.track_id, self._mixer_roles(track, view)),
+            section,
+        )
+        if snapshot is None:
+            return
+        clip_peak = self.service.mix_preview_target(track.track_id).clip_peak_dbfs
+        self._export_sheet.open_mixdown(
+            track,
+            snapshot=snapshot,
+            version_label=view.active.label,
+            clip_peak_dbfs=clip_peak,
+            busy=False,
+        )
+
+    def _mixdown_job_started(self, job_id: str, spec: MixdownSpec) -> None:
+        self._mixdown_jobs[job_id] = spec
+        self._export_notice = None
+        self._watch_job(job_id)
+        self._job_signature = None
+        self._job_bar_visible = True
+        self._job_bar.refresh()
+        self._refresh_all()
+
+    def _finish_mixdown_job(self, snapshot: JobView) -> None:
+        spec = self._mixdown_jobs.pop(snapshot.job_id, None)
+        if spec is None:
+            return
+        if snapshot.state.value == "succeeded":
+            result = self.service.export_result(snapshot.job_id)
+            if result is None:
+                self._export_notice = MixdownFailure(
+                    spec,
+                    failure=JobFailure(errors.INTERNAL_UNEXPECTED),
+                )
+            else:
+                self._export_notice = MixdownSuccess(spec, result.path)
+                with contextlib.suppress(OSError):
+                    self.service.remember_export_dir(result.path.parent)
+                toast(i18n.t("page.exported_to", path=result.path), type="positive")
+        elif snapshot.state.value == "failed":
+            failure = JobFailure.from_job(
+                snapshot,
+                fallback_code=errors.INTERNAL_UNEXPECTED,
+            )
+            self._export_notice = MixdownFailure(spec, failure=failure)
+            reason = (
+                "export"
+                if failure.code == errors.STORAGE_DISK_FULL
+                else formatting.reason_from_detail(failure.detail)
+            )
+            toast(
+                formatting.copy_for(
+                    failure.code,
+                    reason,
+                    context=failure.context,
+                ).headline,
+                type="negative",
+            )
+        elif snapshot.state.value == "cancelled":
+            toast(i18n.t("page.export_cancelled"), type="info")
+        self._job_bar.refresh()
+        self._refresh_all()
+
+    def _retry_mixdown(self) -> None:
+        notice = self._export_notice
+        if not isinstance(notice, MixdownFailure) or self._busy():
+            return
+        spec = notice.spec
+        try:
+            job_id = self.service.submit_mixdown(
+                spec.track_id,
+                spec.snapshot,
+                spec.fmt,
+                spec.destination_dir,
+                destination_name=spec.destination_name,
+            )
+        except StemForgeError as error:
+            self._export_notice = MixdownFailure(
+                spec,
+                failure=JobFailure.from_error(error),
+            )
+            self._job_bar.refresh()
+            return
+        self._mixdown_job_started(job_id, spec)
+
+    def _choose_mixdown_location(self) -> None:
+        """Reopen the Mixdown sheet at the failed destination, same snapshot."""
+        notice = self._export_notice
+        if not isinstance(notice, MixdownFailure) or self._busy():
+            return
+        spec = notice.spec
+        track = next(
+            (item for item in self.service.snapshot().tracks if item.track_id == spec.track_id),
+            None,
+        )
+        if track is None:
+            return
+        view = self._effective_view(track, spec.snapshot.version_key)
+        clip_peak = self.service.mix_preview_target(track.track_id).clip_peak_dbfs
+        self._export_sheet.open_mixdown(
+            track,
+            snapshot=spec.snapshot,
+            version_label=view.active.label,
+            clip_peak_dbfs=clip_peak,
+            busy=False,
+            directory=spec.destination_dir,
+        )
 
     def _export_batch_job_started(self, job_id: str, spec: ExportBatchSpec) -> None:
         self._export_batches[job_id] = spec
@@ -4018,6 +4181,7 @@ class WorkspacePage:
                 self._watched_jobs.discard(job_id)
                 self._pitch_jobs.pop(job_id, None)
                 self._separation_jobs.pop(job_id, None)
+                self._mixdown_jobs.pop(job_id, None)
                 self._import_retries.pop(job_id, None)
                 continue
             if not snapshot.finished:
@@ -4036,7 +4200,10 @@ class WorkspacePage:
                 self._finish_model_job(snapshot)
                 continue
             if snapshot.kind.value == "export":
-                self._finish_export_job(snapshot)
+                if job_id in self._mixdown_jobs:
+                    self._finish_mixdown_job(snapshot)
+                else:
+                    self._finish_export_job(snapshot)
                 continue
             if snapshot.kind.value == "export_batch":
                 self._finish_export_batch_job(snapshot)

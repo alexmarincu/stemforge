@@ -411,7 +411,8 @@ transport plays the temporary lossless preview.*
 
 **Anatomy.** `sf-mixer` is a full-width `sf-card` directly below `sf-transport` and above
 `sf-two-up`. `sf-mixer-head` is a card head with the `sf-card-title` "Mixer", a `sf-mixer-badge`
-cluster, and a compact `sf-mixer-reset`; the badge cluster carries "Updating" and "Clipping". Each
+cluster, the compact **Export mixdown** action (`sf-mixer-export`), and a compact
+`sf-mixer-reset`; the badge cluster carries "Updating" and "Clipping". Each
 `sf-mixer-row` is a 40 px-minimum flex row with a one-pixel top `line` separator: `sf-mixer-stem` is
 the 12.5 px Stem name, `sf-mixer-ms` holds two 32 px `sf-control--icon` toggles labelled M and S,
 `sf-mixer-gain` is the gain slider, and `sf-mixer-db` is a 10.5 px mono readout in a 46 px column.
@@ -426,19 +427,26 @@ disables the toggle. Mute and Solo are mutually exclusive per Stem: `is-muted` u
 `is-soloed` uses `accent`, and each toggle exposes `aria-pressed`. A render in flight sets
 `is-updating` on the card and keeps the old source; a failed render keeps the old source and shows
 the coded error with a Retry. A mix whose post-gain peak exceeds full scale sets `is-clipping` on the
-badge. The card never carries a playing-row highlight.
+badge. The card never carries a playing-row highlight. Export mixdown is visible with the card and
+enabled even with an empty audible set — the sheet refuses that case, not the button. It is disabled
+when the version's master is missing, a Separation is active or queued for the Track, no media
+engine is configured, or a save dialog is in flight. With Preview playback degraded the card still
+renders and its gain, Mute, and Solo controls stay editable; the transport's source toggle is absent,
+no preview render starts, and Export mixdown stays enabled because the Job needs no player.
 
-**Classes.** `sf-mixer`, `sf-mixer-head`, `sf-mixer-badge`, `sf-mixer-reset`, `sf-mixer-row`,
-`sf-mixer-stem`, `sf-mixer-ms`, `sf-mixer-gain`, `sf-mixer-db`, `sf-mixer-toggle`, `is-active`,
-`is-updating`, `is-clipping`, `is-muted`, `is-soloed`, `is-unavailable`.
+**Classes.** `sf-mixer`, `sf-mixer-head`, `sf-mixer-badge`, `sf-mixer-export`, `sf-mixer-reset`,
+`sf-mixer-row`, `sf-mixer-stem`, `sf-mixer-ms`, `sf-mixer-gain`, `sf-mixer-db`, `sf-mixer-toggle`,
+`is-active`, `is-updating`, `is-clipping`, `is-muted`, `is-soloed`, `is-unavailable`.
 
 **Do.** Keep one player and one source; the Mixer is another source for the same transport. Show the
-card only for a Stem-bearing Output version. Keep the controls editable while the source is off.
-Name the version in now-playing. Keep the −24…+12 dB range and the 0.5 dB step across every row.
+card only for a Stem-bearing Output version. Keep the controls editable while the source is off, and
+keep Export mixdown on the card head as the card's only Export action. Name the version in
+now-playing. Keep the −24…+12 dB range and the 0.5 dB step across every row.
 
 **Don't.** Do not add a second `<audio>`, a second transport, or per-row native controls. Do not add
 per-Stem meters; the one clipping badge is the level evidence. Do not persist the Mixer state or
-write it into an Artifact, a manifest, or an Export. Do not use "volume", "fader", or "mix" in copy.
+write it into an Artifact or an Artifact manifest. A Mixdown is the one Export whose bytes reflect
+it. Do not use "volume", "fader", or "mix" in copy.
 
 ### Job bar and progress
 
@@ -529,16 +537,28 @@ outputs in this version. The chosen scope carries `is-active` and `aria-pressed`
 the batch scope shows the existing folder picker and per-item results bar. A single Section
 export's save dialog starts from the suffixed name but stays editable.
 
+Mixdown mode is the sheet's third mode. It shows the Output version, one balance row per mixed
+Stem (the Stem name, its Mixer gain, and Muted, Soloed, or Muted by Solo), the Section facts (In,
+Out, Length) when the snapshot carries one, the three formats, the destination, and the default
+name. The balance is a tight column with a 2 px row gap; each 22 px-minimum row flexes the Stem
+name, puts the gain in a fixed 46 px mono readout, and right-aligns the state label, and `is-muted`
+sets the Stem name and gain readout to `muted`. A positive last measured Preview peak adds the Clipping warning as an `sf-stall`; it
+never blocks the Export. When no channel is audible the sheet shows "Nothing is audible" and
+disables Confirm. Mixdown mode has no scope group, no Save original block, and no batch: it writes
+one file. The sheet freezes the balance when it opens, so editing the Mixer underneath cannot
+change what it will submit.
+
 **Classes.** `sf-export-modal`, `sf-export-body`, `sf-export-footer`, `sf-export-confirm`,
-`sf-imported-action`, `sf-export-scope`, `sf-export-section-facts`; `sf-settings`, `sf-about`,
-`sf-about-mark`, `sf-licence-text`; `sf-youtube-modal`, `sf-gate`,
+`sf-imported-action`, `sf-export-scope`, `sf-export-section-facts`; `sf-mixdown-balance`,
+`sf-mixdown-row`, `is-muted`, `sf-mixdown-stem`, `sf-mixdown-db`, `sf-mixdown-state`; `sf-settings`,
+`sf-about`, `sf-about-mark`, `sf-licence-text`; `sf-youtube-modal`, `sf-gate`,
 `sf-gate-title`, `sf-gate-summary`, `sf-gate-meta`, `sf-gate-notice`.
 
 **Do.** Use a dialog for a flow that needs confirmation: Export, YouTube consent, remove, licence
 documents, diagnostics. Keep the toast for transient acknowledgement.
 
 **Don't.** Do not use a modal for an inline failure, do not nest dialogs, and do not put page
-scrolling inside a dialog.
+scrolling inside a dialog. Do not add a scope group, a batch, or Save original to Mixdown mode.
 
 ### Settings, format, and YouTube rows
 

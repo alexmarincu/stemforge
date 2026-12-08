@@ -75,6 +75,22 @@ def render_views(artifacts: ArtifactStore, source_id: str) -> tuple[RenderView, 
     return tuple(views)
 
 
+def render_view(
+    artifacts: ArtifactStore,
+    source_id: str,
+    render_key: str,
+) -> RenderView | None:
+    """The resolved view for one Render key of a Source, or ``None``."""
+    return next(
+        (
+            view
+            for view in render_views(artifacts, source_id)
+            if view.artifact.render_key == render_key
+        ),
+        None,
+    )
+
+
 def render_scope(artifact: RenderArtifact) -> RenderScope | None:
     value = artifact.manifest.get("scope")
     if not isinstance(value, str):

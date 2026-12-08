@@ -117,6 +117,7 @@ class FakeMedia:
         self.mix_calls = 0
         self.last_mix: tuple[StemMixInput, ...] | None = None
         self.last_presentation_gain_db: float | None = None
+        self.last_deferred_gain_db: float | None = None
         self._gate: threading.Event | None = None
 
     def block_decoding(self) -> threading.Event:
@@ -276,6 +277,7 @@ class FakeMedia:
         dst: Path,
         *,
         presentation_gain_db: float,
+        deferred_gain_db: float = 0.0,
         fmt: MixFormat = MixFormat.FLAC,
         cancel: CancelToken,
         log: logging.Logger,
@@ -285,6 +287,7 @@ class FakeMedia:
         self.mix_calls += 1
         self.last_mix = tuple(stems)
         self.last_presentation_gain_db = presentation_gain_db
+        self.last_deferred_gain_db = deferred_gain_db
         self.mix_started.set()
         if self.mix_gate is not None:
             self.mix_gate.wait(timeout=10)

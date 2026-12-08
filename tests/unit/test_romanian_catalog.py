@@ -261,6 +261,29 @@ def test_the_mixer_controls_name_the_stem_and_the_action_in_romanian(
     assert translator.t("page.mixer_gain_value", db="\u22126.0") == "\u22126.0 dB"
 
 
+def test_the_mixdown_copy_uses_the_approved_romanian_terms(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    translator = _roman_translator()
+    monkeypatch.setattr(formatting, "i18n", translator)
+
+    assert translator.t("export.mixdown.title") == "Export mixdown"
+    assert translator.t("page.mixer_export_mixdown") == "Export mixdown"
+    assert translator.t("export.mixdown.balance") == "Echilibrul Mixer"
+    assert translator.t("export.mixdown.version") == "Versiunea rezultatului"
+    assert translator.t("export.mixdown.nothing_audible") == "Nimic nu este audibil"
+    assert translator.t("export.mixdown.muted") == "Mut"
+    assert translator.t("export.mixdown.soloed") == "Solo"
+    assert translator.t("export.mixdown.muted_by_solo") == "Mut din cauza Solo"
+    assert translator.t("export.mixdown.label") == "Mixdown"
+    assert translator.t("page.mixer_clipping") == "Saturație"
+    clipping = translator.t("export.mixdown.clipping").lower()
+    assert "limitat" not in clipping
+    assert "limitare" not in clipping
+    assert "ultima sumă măsurată" in clipping
+    assert "saturat" in clipping
+
+
 def test_the_section_controls_use_the_approved_romanian_terms(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

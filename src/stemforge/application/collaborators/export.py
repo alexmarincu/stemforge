@@ -9,16 +9,19 @@ from pathlib import Path
 from types import MappingProxyType
 
 from stemforge import errors
+from stemforge.application.renders import render_view
 from stemforge.application.state import JobLedger, WorkspaceState
 from stemforge.application.views import (
     ExportBatchItem,
     ExportBatchResult,
     ExportedFile,
     ImportedFile,
+    MixerState,
     SavedOriginal,
 )
 from stemforge.artifacts import ArtifactStore
 from stemforge.domain.models import (
+    NEUTRAL_SPEED_PERCENT,
     ExportBatchItemState,
     JobKind,
     JobState,
@@ -34,9 +37,24 @@ from stemforge.pipeline.export_batch_job import (
     batch_targets,
     run_export_batch_job,
 )
-from stemforge.pipeline.export_job import ExportTarget, resolve_export_target, run_export_job
+from stemforge.pipeline.export_job import (
+    ExportResult,
+    ExportTarget,
+    resolve_export_target,
+    run_export_job,
+)
 from stemforge.pipeline.export_job import export_targets as enumerate_export_targets
 from stemforge.pipeline.export_names import suggest_base_name, unique_export_path
+from stemforge.pipeline.mix_source import (
+    ORIGINAL_VERSION,
+    mixer_channel_part,
+    resolve_mix_source,
+)
+from stemforge.pipeline.mixdown_job import (
+    MixdownChannel,
+    MixdownSnapshot,
+    run_mixdown_job,
+)
 from stemforge.pipeline.save_original_job import require_native_file, run_save_original_job
 from stemforge.settings import SettingsStore
 
@@ -327,6 +345,145 @@ class ExportService:
             source_id=found.source_id,
         )
 
+    def mixdown_available(self, track: Track | str, version_key: str) -> bool:
+        """Whether a configured media engine and a resolved mix source exist.
+
+        Resolution returns ``None`` for a missing master, so this answers
+        without raising when the user reaches the action.
+        """
+        found = self._find_track(track)
+        if found is None or self._media is None:
+            return False
+        return (
+            resolve_mix_source(
+                self._artifacts,
+                source_id=found.source_id,
+                version_key=version_key,
+                track_duration_s=found.duration_s or 0.0,
+            )
+            is not None
+        )
+
+    def freeze_mixdown(
+        self,
+        track: Track | str,
+        version_key: str,
+        state: MixerState,
+        section: Section | None,
+    ) -> MixdownSnapshot | None:
+        """Assemble the resolver's fingerprint and each resolved role's Mixer controls.
+
+        A Render version's Pitch and Speed come from its render view; ``None``
+        means the version carries no usable Stems.
+        """
+        found = self._find_track(track)
+        if found is None:
+            raise KeyError(track.track_id if isinstance(track, Track) else track)
+        resolved = resolve_mix_source(
+            self._artifacts,
+            source_id=found.source_id,
+            version_key=version_key,
+            track_duration_s=found.duration_s or 0.0,
+        )
+        if resolved is None:
+            return None
+        channels = tuple(
+            MixdownChannel(
+                role=role,
+                gain_db=state.channel(role).gain_db,
+                muted=state.channel(role).muted,
+                soloed=state.channel(role).soloed,
+            )
+            for role in resolved.roles
+        )
+        semitones = 0
+        speed_percent = NEUTRAL_SPEED_PERCENT
+        if version_key != ORIGINAL_VERSION:
+            view = render_view(self._artifacts, found.source_id, version_key)
+            if view is not None:
+                semitones = view.semitones
+                speed_percent = view.speed_percent
+        return MixdownSnapshot(
+            track_id=found.track_id,
+            source_id=found.source_id,
+            version_key=version_key,
+            title=found.title,
+            semitones=semitones,
+            speed_percent=speed_percent,
+            fingerprint=resolved.fingerprint,
+            duration_s=resolved.duration_s,
+            channels=channels,
+            section=section,
+        )
+
+    def submit_mixdown(
+        self,
+        track: Track | str,
+        snapshot: MixdownSnapshot,
+        fmt: ExportFormat | str,
+        destination_dir: Path | str,
+        *,
+        destination_name: str | None = None,
+    ) -> str:
+        """Refuse silence, build the dedupe identity, and submit the Job.
+
+        The identity carries the frozen fingerprint, every channel's controls,
+        the format, destination, Section, and chosen name.
+        """
+        found = self._find_track(track)
+        if found is None:
+            raise KeyError(track.track_id if isinstance(track, Track) else track)
+        if snapshot.track_id != found.track_id or snapshot.source_id != found.source_id:
+            raise KeyError(snapshot.track_id)
+        media = self._media
+        if media is None:
+            raise StemForgeError(
+                errors.INTERNAL_UNEXPECTED,
+                "no media engine is configured for export",
+            )
+        if not snapshot.audible_roles:
+            raise StemForgeError(
+                errors.EXPORT_MIXDOWN_SILENT,
+                "no Stem is audible in the Mixdown",
+                detail="audible",
+                context={"track_id": found.track_id, "source_id": found.source_id},
+            )
+
+        export_format = ExportFormat(fmt)
+        destination = Path(destination_dir).expanduser().absolute()
+        identity: tuple[str, ...] = (
+            JobKind.EXPORT.value,
+            found.track_id,
+            snapshot.target_key,
+            snapshot.fingerprint,
+            *(
+                mixer_channel_part(channel.role, channel.gain_db, channel.muted, channel.soloed)
+                for channel in snapshot.channels
+            ),
+            export_format.value,
+            str(destination),
+        )
+        if snapshot.section is not None:
+            identity += (f"section:{snapshot.section.start_sample}-{snapshot.section.end_sample}",)
+        identity += (destination_name or "-",)
+        job = Job(
+            kind=JobKind.EXPORT,
+            identity=identity,
+            title=found.title,
+            run=self._mixdown_run(
+                snapshot,
+                export_format,
+                destination,
+                media,
+                destination_name,
+            ),
+        )
+        return self._ledger.submit(
+            job,
+            track_id=found.track_id,
+            source_id=found.source_id,
+        )
+
     def export_result(self, job_id: str) -> ExportedFile | None:
         try:
             snapshot = self._ledger.snapshot(job_id)
@@ -473,15 +630,29 @@ class ExportService:
                 destination_name=destination_name,
                 section=section,
             )
-            return {
-                "path": str(result.path),
-                "format": result.fmt.value,
-                "size": str(result.size_bytes),
-                "duration_s": f"{result.duration_s:.6f}",
-                "gain_db": f"{result.gain_db:.6f}",
-                "sha256": result.sha256,
-                "manifest": json.dumps(result.manifest, sort_keys=True, ensure_ascii=False),
-            }
+            return _result_keys(result)
+
+        return run
+
+    def _mixdown_run(
+        self,
+        snapshot: MixdownSnapshot,
+        fmt: ExportFormat,
+        destination: Path,
+        media: MediaTool,
+        destination_name: str | None = None,
+    ) -> JobRun:
+        def run(ctx: JobContext) -> Mapping[str, str]:
+            result = run_mixdown_job(
+                ctx,
+                artifacts=self._artifacts,
+                media=media,
+                snapshot=snapshot,
+                fmt=fmt,
+                destination_dir=destination,
+                destination_name=destination_name,
+            )
+            return _result_keys(result)
 
         return run
 
@@ -571,6 +742,19 @@ class ExportService:
     def _find_track(self, track: Track | str) -> Track | None:
         track_id = track.track_id if isinstance(track, Track) else str(track)
         return self._workspace.find(track_id)
+
+
+def _result_keys(result: ExportResult) -> Mapping[str, str]:
+    """The runner's string result keys shared by a full Export and a Mixdown."""
+    return {
+        "path": str(result.path),
+        "format": result.fmt.value,
+        "size": str(result.size_bytes),
+        "duration_s": f"{result.duration_s:.6f}",
+        "gain_db": f"{result.gain_db:.6f}",
+        "sha256": result.sha256,
+        "manifest": json.dumps(result.manifest, sort_keys=True, ensure_ascii=False),
+    }
 
 
 def _batch_identity(

@@ -108,6 +108,7 @@ def test_filename_role_labels_stay_english_and_outside_the_catalog() -> None:
         "piano": "Piano",
         "other": "Other",
         "instrumental": "Instrumental",
+        "mixdown": "Mixdown",
     }
 
 

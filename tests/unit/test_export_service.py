@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import Mock
@@ -17,6 +18,10 @@ from stemforge.application import (
     ExportBatchResult,
     ExportedFile,
     ImportedFile,
+    MixdownChannel,
+    MixdownSnapshot,
+    MixerChannelState,
+    MixerState,
     SavedOriginal,
     ServiceEngines,
     WorkspaceService,
@@ -1518,3 +1523,195 @@ def test_batch_retry_keys_include_every_failed_item() -> None:
     # failed set is not filtered by the error's retryable flag.
     assert result.retry_keys == ("instrumental",)
     assert result.remaining_keys == ("instrumental", "stem:drums")
+
+
+def _mixer(roles=("vocals", "drums", "bass", "other")) -> MixerState:
+    return MixerState.neutral(roles)
+
+
+def test_mixdown_availability_requires_a_media_engine_and_stems(tmp_path: Path) -> None:
+    service, store, _, workspace = _service(tmp_path)
+    _commit_source(store)
+    _commit_separation(store)
+    track = _add_track(store, workspace)
+
+    assert service.mixdown_available(track, "original") is True
+    assert service.mixdown_available(track, "render-without-stems") is False
+
+
+def test_mixdown_availability_is_false_without_a_media_engine(tmp_path: Path) -> None:
+    service, store, _, workspace = _service(tmp_path, with_media=False)
+    _commit_source(store)
+    _commit_separation(store)
+    track = _add_track(store, workspace)
+
+    assert service.mixdown_available(track, "original") is False
+
+
+def test_freezing_a_mixdown_captures_the_version_and_balance(tmp_path: Path) -> None:
+    service, store, _, workspace = _service(tmp_path)
+    _commit_source(store)
+    _commit_separation(store, gain_db=-2.0)
+    track = _add_track(store, workspace)
+    state = _mixer().with_channel(
+        "vocals",
+        MixerChannelState(gain_db=1.5, muted=False, soloed=True),
+    )
+
+    snapshot = service.freeze_mixdown(track, "original", state, None)
+
+    assert isinstance(snapshot, MixdownSnapshot)
+    assert snapshot.track_id == track.track_id
+    assert snapshot.source_id == SOURCE_ID
+    assert snapshot.version_key == "original"
+    assert snapshot.title == TITLE
+    assert (snapshot.semitones, snapshot.speed_percent) == (0, 100)
+    assert [channel.role for channel in snapshot.channels] == [
+        "vocals",
+        "drums",
+        "bass",
+        "other",
+    ]
+    assert snapshot.channels[0].gain_db == 1.5
+    assert snapshot.channels[0].soloed is True
+    assert snapshot.audible_roles == ("vocals",)
+    assert snapshot.fingerprint
+    assert snapshot.duration_s == 120.0
+    assert snapshot.base_name == f"{TITLE} - Mixdown"
+    assert snapshot.target_key == "mixdown:original"
+
+
+def test_freezing_a_section_mixdown_names_the_boundaries(tmp_path: Path) -> None:
+    service, store, _, workspace = _service(tmp_path)
+    _commit_source(store)
+    _commit_separation(store)
+    track = _add_track(store, workspace)
+    section = Section(1_995_525, 3_087_000)
+
+    snapshot = service.freeze_mixdown(track, "original", _mixer(), section)
+
+    assert snapshot is not None
+    assert snapshot.base_name == f"{TITLE} - Mixdown [0m45.250s-1m10.000s]"
+
+
+def test_freezing_a_render_mixdown_reads_its_pitch_and_speed(tmp_path: Path) -> None:
+    service, store, _, workspace = _service(tmp_path)
+    _commit_source(store)
+    _commit_separation(store)
+    key = _commit_render(
+        store,
+        "render-stems-3-90",
+        scope="stems",
+        semitones=3,
+        roles=("vocals", "drums", "bass", "other"),
+        gain_db=-1.0,
+        minute=1,
+        speed_percent=90,
+        duration_s=118.0,
+    )
+    track = _add_track(store, workspace)
+
+    snapshot = service.freeze_mixdown(track, key, _mixer(), None)
+
+    assert snapshot is not None
+    assert (snapshot.semitones, snapshot.speed_percent) == (3, 90)
+    assert snapshot.duration_s == 118.0
+    assert snapshot.base_name == f"{TITLE} - Mixdown +3st 90pct"
+
+
+def test_freezing_a_version_without_stems_returns_none(tmp_path: Path) -> None:
+    service, store, _, workspace = _service(tmp_path)
+    _commit_source(store)
+    track = _add_track(store, workspace)
+
+    assert service.freeze_mixdown(track, "original", _mixer(), None) is None
+
+
+def test_submitting_a_mixdown_refuses_an_empty_audible_set(tmp_path: Path) -> None:
+    service, store, runner, workspace = _service(tmp_path)
+    _commit_source(store)
+    _commit_separation(store)
+    track = _add_track(store, workspace)
+    snapshot = service.freeze_mixdown(track, "original", _mixer(), None)
+    assert snapshot is not None
+    muted = replace(
+        snapshot,
+        channels=tuple(
+            MixdownChannel(role=channel.role, gain_db=0.0, muted=True, soloed=False)
+            for channel in snapshot.channels
+        ),
+    )
+
+    with pytest.raises(StemForgeError) as raised:
+        service.submit_mixdown(track, muted, ExportFormat.WAV24, tmp_path / "dest")
+
+    assert raised.value.code == errors.EXPORT_MIXDOWN_SILENT
+    assert runner.submitted == []
+
+
+def test_submitting_a_mixdown_requires_a_media_engine(tmp_path: Path) -> None:
+    service, store, runner, workspace = _service(tmp_path, with_media=False)
+    _commit_source(store)
+    _commit_separation(store)
+    track = _add_track(store, workspace)
+    snapshot = service.freeze_mixdown(track, "original", _mixer(), None)
+    assert snapshot is not None
+
+    with pytest.raises(StemForgeError) as raised:
+        service.submit_mixdown(track, snapshot, ExportFormat.WAV24, tmp_path / "dest")
+
+    assert raised.value.code == errors.INTERNAL_UNEXPECTED
+    assert runner.submitted == []
+
+
+def test_a_mixdown_snapshot_for_another_track_is_refused(tmp_path: Path) -> None:
+    service, store, runner, workspace = _service(tmp_path)
+    _commit_source(store)
+    _commit_separation(store)
+    track = _add_track(store, workspace)
+    snapshot = service.freeze_mixdown(track, "original", _mixer(), None)
+    assert snapshot is not None
+    foreign = replace(snapshot, track_id="another-track")
+
+    with pytest.raises(KeyError):
+        service.submit_mixdown(track, foreign, ExportFormat.WAV24, tmp_path / "dest")
+
+    assert runner.submitted == []
+
+
+def test_mixdown_identity_tracks_the_frozen_balance_and_target(tmp_path: Path) -> None:
+    service, store, runner, workspace = _service(tmp_path)
+    _commit_source(store)
+    _commit_separation(store)
+    track = _add_track(store, workspace)
+    neutral = service.freeze_mixdown(track, "original", _mixer(), None)
+    assert neutral is not None
+    boosted = service.freeze_mixdown(
+        track,
+        "original",
+        _mixer().with_channel("drums", MixerChannelState(gain_db=2.0)),
+        None,
+    )
+    assert boosted is not None
+    section = Section(44_100, 88_200)
+    sectioned = service.freeze_mixdown(track, "original", _mixer(), section)
+    assert sectioned is not None
+
+    first = service.submit_mixdown(track, neutral, ExportFormat.WAV24, tmp_path / "one")
+    second = service.submit_mixdown(track, neutral, ExportFormat.WAV24, tmp_path / "one")
+    service.submit_mixdown(track, boosted, ExportFormat.WAV24, tmp_path / "one")
+    service.submit_mixdown(track, neutral, ExportFormat.FLAC24, tmp_path / "one")
+    service.submit_mixdown(track, sectioned, ExportFormat.WAV24, tmp_path / "one")
+    service.submit_mixdown(
+        track,
+        neutral,
+        ExportFormat.WAV24,
+        tmp_path / "one",
+        destination_name="Chosen.wav",
+    )
+    service.submit_mixdown(track, neutral, ExportFormat.WAV24, tmp_path / "two")
+
+    identities = [job.identity for job in runner.submitted]
+    assert identities[0] == identities[1]
+    assert len({identities[index] for index in (0, 2, 3, 4, 5, 6)}) == 6
+    assert first == second

@@ -53,6 +53,8 @@ class MixerCard:
         source_on: bool,
         on_gain: GainCallback,
         on_reset: Callable[[], None],
+        on_export_mixdown: Callable[[], None],
+        mixdown_enabled: bool = True,
         on_retry: Callable[[], None] | None = None,
         updating: bool = False,
         error_code: str | None = None,
@@ -83,13 +85,24 @@ class MixerCard:
                         ui.label(i18n.t("page.mixer_updating")).mark("mixer-badge-updating")
                     if clipping:
                         ui.label(i18n.t("page.mixer_clipping")).mark("mixer-badge-clipping")
+                export_mixdown = (
+                    ui.button(
+                        i18n.t("page.mixer_export_mixdown"),
+                        on_click=lambda _=None: on_export_mixdown(),
+                        color=None,
+                    )
+                    .props(f'flat dense no-caps aria-label="{i18n.t("page.mixer_export_mixdown")}"')
+                    .classes("sf-control sf-mixer-export")
+                    .mark("mixer-export")
+                )
+                export_mixdown.set_enabled(mixdown_enabled)
                 (
                     ui.button(
                         i18n.t("page.mixer_reset"),
                         on_click=lambda _=None: self._reset(on_reset),
                         color=None,
                     )
-                    .props(f'flat dense no-caps size=sm aria-label="{i18n.t("page.mixer_reset")}"')
+                    .props(f'flat dense no-caps aria-label="{i18n.t("page.mixer_reset")}"')
                     .classes("sf-control sf-mixer-reset")
                     .mark("mixer-reset")
                 )
@@ -133,7 +146,7 @@ class MixerCard:
                         on_click=lambda _=None: on_retry(),
                         color=None,
                     )
-                    .props(f'flat dense no-caps size=sm aria-label="{i18n.t("common.retry")}"')
+                    .props(f'flat dense no-caps aria-label="{i18n.t("common.retry")}"')
                     .classes("sf-control sf-mixer-retry")
                     .mark("mixer-retry")
                 )

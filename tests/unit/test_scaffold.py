@@ -85,6 +85,8 @@ EXPECTED_CODES = frozenset(
         "media.validation_failed",
         "export.write_failed",
         "export.original_unavailable",
+        "export.mixdown_silent",
+        "export.mixdown_source_changed",
         "logging.open_failed",
         "storage.disk_full",
         "storage.cache_full",

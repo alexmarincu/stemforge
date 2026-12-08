@@ -27,8 +27,9 @@ definition, the definition wins and this table changes.
 | Local file | **fișier local** | A Source origin, not a Track. |
 | Loop | **buclă** | Playback mode that repeats a Section; never **repetare**, **ciclu**, or **A-B**. |
 | Master | **master** | The Render set's master row; the pair badges carry Pitch and Speed. |
-| Mixer | **Mixer** | The per-Stem controls over Preview. Never **mixaj**, **volum**, or **fader**. |
-| Mixer gain | **câștig Mixer** | Preview-only and per Stem, in dB; never **volum** or **fader**. **Nivel** names the Artifact set's presentation gain, not a Mixer gain. |
+| Mixdown | **Mixdown** | An Export of one Output version's Stems under the Mixer state. Never **mix**, **mixaj**, **bounce**, **custom mix**, or **render mix**. |
+| Mixer | **Mixer** | The per-Stem controls over Preview and a Mixdown. Never **mixaj**, **volum**, or **fader**. |
+| Mixer gain | **câștig Mixer** | Applied to Preview and a Mixdown, per Stem, in dB; never **volum** or **fader**. **Nivel** names the Artifact set's presentation gain, not a Mixer gain. |
 | Native file | **fișier importat** | The UI calls it the Imported file; never **fișier brut** or **fișier sursă**. |
 | Original | **original** | The unshifted master in Outputs and A/B. Not the Native file. |
 | Outputs | **Rezultate** | The Outputs card. |

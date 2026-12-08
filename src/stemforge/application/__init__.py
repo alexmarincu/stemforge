@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from stemforge.engines.media import ExportFormat as ExportFormat
 from stemforge.pipeline.export_job import ExportTarget as ExportTarget
+from stemforge.pipeline.mixdown_job import MixdownChannel as MixdownChannel
+from stemforge.pipeline.mixdown_job import MixdownSnapshot as MixdownSnapshot
 
 from .service import ServiceEngines, WorkspaceService
 from .views import (
@@ -58,6 +60,8 @@ __all__ = [
     "LicenceFiles",
     "MixPreviewStatus",
     "MixPreviewTarget",
+    "MixdownChannel",
+    "MixdownSnapshot",
     "MixerChannelState",
     "MixerState",
     "OutputRowView",

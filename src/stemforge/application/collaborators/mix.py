@@ -18,14 +18,13 @@ import contextlib
 import hashlib
 import logging
 import threading
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Final
 from urllib.parse import quote
 
 from stemforge import errors
-from stemforge.application.renders import RenderView, render_scope, render_views
 from stemforge.application.state import WorkspaceState
 from stemforge.application.views import MixerState, MixPreviewTarget
 from stemforge.artifacts import (
@@ -35,26 +34,20 @@ from stemforge.artifacts import (
     require_free_space,
 )
 from stemforge.domain.cancellation import CancelToken
-from stemforge.domain.models import RenderScope, Track
-from stemforge.domain.roles import mixer_roles
+from stemforge.domain.models import Track
 from stemforge.engines.media import MediaTool, MixFormat, MixResult, StemMixInput
 from stemforge.errors import JobCancelled, StemForgeError
+from stemforge.pipeline.mix_source import (
+    MixSource,
+    mix_source_roles,
+    mixer_channel_part,
+    resolve_mix_source,
+)
 
 logger = logging.getLogger(__name__)
 
 MIX_DEBOUNCE_S: Final = 0.12
 MIX_KEY_PREFIX: Final = "mix-"
-
-
-@dataclass(frozen=True, slots=True)
-class _MixSource:
-    """One version's resolved Stem masters and the set gain applied after the sum."""
-
-    version_key: str
-    roles: tuple[str, ...]
-    masters: tuple[tuple[str, Path], ...]
-    presentation_gain_db: float
-    duration_s: float
 
 
 @dataclass(slots=True)
@@ -79,7 +72,7 @@ class _MixRequest:
     """What one worker renders; the key is stable for this exact request."""
 
     key: str
-    source: _MixSource
+    source: MixSource
     inputs: tuple[StemMixInput, ...]
     destination: Path
 
@@ -197,65 +190,27 @@ class MixPreviewService:
         The card needs the role list to name the repair; availability stays a
         separate answer so a missing master never looks playable.
         """
-        if version_key == "original":
-            separation = self._artifacts.find_separation(track.source_id, require_files=False)
-            if separation is None:
-                return ()
-            return mixer_roles(separation.stem_roles)
-        artifact = self._artifacts.find_render(version_key, require_files=False)
-        if (
-            artifact is None
-            or artifact.source_id != track.source_id
-            or render_scope(artifact) is not RenderScope.STEMS
-        ):
-            return ()
-        return mixer_roles(artifact.stem_roles)
+        return mix_source_roles(
+            self._artifacts,
+            source_id=track.source_id,
+            version_key=version_key,
+        )
 
     # -- resolution ---------------------------------------------------------
 
-    def _resolve(self, track: Track, version_key: str) -> _MixSource | None:
+    def _resolve(self, track: Track, version_key: str) -> MixSource | None:
         """The version's Stem masters, or ``None`` when it carries no usable Stems."""
-        if version_key == "original":
-            separation = self._artifacts.find_separation(track.source_id)
-            if separation is None:
-                return None
-            roles = mixer_roles(separation.stem_roles)
-            masters = _masters(roles, separation.path_for)
-            if masters is None:
-                return None
-            return _MixSource(
-                version_key=version_key,
-                roles=roles,
-                masters=masters,
-                presentation_gain_db=separation.gain_db,
-                duration_s=track.duration_s or 0.0,
-            )
-        view = self._render_view(track, version_key)
-        if view is None or view.scope is not RenderScope.STEMS:
-            return None
-        roles = mixer_roles(view.artifact.stem_roles)
-        masters = _masters(roles, view.artifact.path_for)
-        if masters is None:
-            return None
-        return _MixSource(
+        return resolve_mix_source(
+            self._artifacts,
+            source_id=track.source_id,
             version_key=version_key,
-            roles=roles,
-            masters=masters,
-            presentation_gain_db=view.artifact.gain_db,
-            duration_s=view.duration_s or track.duration_s or 0.0,
+            track_duration_s=track.duration_s or 0.0,
         )
-
-    def _render_view(self, track: Track, version_key: str) -> RenderView | None:
-        """The render view the UI would offer, so service and card agree."""
-        for view in render_views(self._artifacts, track.source_id):
-            if view.artifact.render_key == version_key:
-                return view
-        return None
 
     def _request(
         self,
         track: Track,
-        source: _MixSource,
+        source: MixSource,
         state: MixerState,
     ) -> _MixRequest:
         key = _mix_key(track.track_id, source.version_key, source.roles, state)
@@ -421,22 +376,6 @@ class MixPreviewService:
         _remove(path)
 
 
-def _masters(
-    roles: tuple[str, ...],
-    path_for: Callable[[str], Path | None],
-) -> tuple[tuple[str, Path], ...] | None:
-    """Every role's master, or ``None`` so a missing one never renders partial."""
-    if not roles:
-        return None
-    masters: list[tuple[str, Path]] = []
-    for role in roles:
-        path = path_for(role)
-        if path is None or not path.is_file():
-            return None
-        masters.append((role, path))
-    return tuple(masters)
-
-
 def _mix_key(
     track_id: str,
     version_key: str,
@@ -447,7 +386,7 @@ def _mix_key(
     parts = [track_id, version_key]
     for role in roles:
         channel = state.channel(role)
-        parts.append(f"{role}:{channel.gain_db:.6f}:{int(channel.muted)}:{int(channel.soloed)}")
+        parts.append(mixer_channel_part(role, channel.gain_db, channel.muted, channel.soloed))
     digest = hashlib.sha256("\x00".join(parts).encode()).hexdigest()
     return f"{MIX_KEY_PREFIX}{digest[:16]}"
 

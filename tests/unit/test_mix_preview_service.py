@@ -66,11 +66,12 @@ class _MixMedia:
         dst: Path,
         *,
         presentation_gain_db: float,
+        deferred_gain_db: float = 0.0,
         fmt: MixFormat = MixFormat.FLAC,
         cancel: CancelToken,
         log: logging.Logger,
     ) -> MixResult:
-        del log
+        del log, deferred_gain_db
         cancel.check()
         self.calls.append((tuple(stems), dst, presentation_gain_db, fmt))
         self.started.set()
@@ -111,16 +112,24 @@ def _commit_separation(
     version: str = "v1",
     stems: Collection[str] = FOUR_STEMS,
     gain_db: float = 0.0,
+    record_hashes: bool = True,
 ) -> None:
     staging = store.stage(f"job-separation-{version}")
     files: list[Mapping[str, object]] = []
+
+    def entry(name: str, role: str, data: bytes) -> Mapping[str, object]:
+        recorded = _entry(name, role, data)
+        if record_hashes:
+            return recorded
+        return {key: value for key, value in recorded.items() if key != "sha256"}
+
     for role in (*stems, "instrumental"):
         data = f"{version}-{role}-master".encode()
         (staging / f"{role}.wav").write_bytes(data)
-        files.append(_entry(f"{role}.wav", role, data))
+        files.append(entry(f"{role}.wav", role, data))
         preview = f"{version}-{role}-preview".encode()
         (staging / f"{role}_preview.mp3").write_bytes(preview)
-        files.append(_entry(f"{role}_preview.mp3", f"{role}_preview", preview))
+        files.append(entry(f"{role}_preview.mp3", f"{role}_preview", preview))
     store.commit_separation(
         staging,
         SOURCE_ID,
@@ -142,6 +151,8 @@ def _commit_render(
     key: str,
     roles: Collection[str] = FOUR_STEMS,
     gain_db: float = 0.0,
+    source_id: str = SOURCE_ID,
+    duration_s: float | None = None,
 ) -> None:
     staging = store.stage(f"job-render-{key}")
     files: list[Mapping[str, object]] = []
@@ -157,21 +168,20 @@ def _commit_render(
         data = f"{key}-instrumental-master".encode()
         (staging / "instrumental.wav").write_bytes(data)
         files.append(_entry("instrumental.wav", "instrumental", data))
-    store.commit_render(
-        staging,
-        key,
-        {
-            "schema_version": 2,
-            "kind": "render",
-            "render_key": key,
-            "source_id": SOURCE_ID,
-            "scope": scope,
-            "semitones": 3,
-            "speed_percent": 100,
-            "gain_db": gain_db,
-            "files": files,
-        },
-    )
+    manifest: dict[str, object] = {
+        "schema_version": 2,
+        "kind": "render",
+        "render_key": key,
+        "source_id": source_id,
+        "scope": scope,
+        "semitones": 3,
+        "speed_percent": 100,
+        "gain_db": gain_db,
+        "files": files,
+    }
+    if duration_s is not None:
+        manifest["duration_s"] = duration_s
+    store.commit_render(staging, key, manifest)
 
 
 def _service(
