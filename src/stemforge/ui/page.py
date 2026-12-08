@@ -719,7 +719,7 @@ SHELL_CSS: Final = (
   justify-content: space-between; gap: 12px; padding-top: 4px; }
 .sf-mixer-error-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .sf-mixer-row { display: flex; align-items: center; gap: 10px; min-height: 40px;
-  border-top: 1px solid var(--line); }
+  padding-left: 10px; border-top: 1px solid var(--line); }
 .sf-mixer-row:first-of-type { border-top: 0; }
 .sf-mixer-stem { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 550; }
 .sf-mixer-ms { display: inline-flex; align-items: center; gap: 2px; flex: none; }

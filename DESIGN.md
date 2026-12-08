@@ -476,7 +476,8 @@ localised and `A`, `1`, `←`, and `?` are not.
 
 The Mixer row for the Selected Stem carries `is-selected`: a 2 px `accent` bar
 pinned to the row's left edge with an inset box shadow, leaving the row
-background and the `is-muted`/`is-soloed` text colours untouched. It is a
+background and the `is-muted`/`is-soloed` text colours untouched. The row carries
+a 10 px leading inset so the bar does not touch the Stem name. It is a
 selection, not a playing-row highlight and not keyboard focus.
 
 **States.** Space is Play/Pause even when a button has focus; Enter activates the

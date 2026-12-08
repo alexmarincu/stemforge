@@ -179,6 +179,15 @@ def test_output_row_css_has_no_dormant_active_state() -> None:
     assert ".sf-output-row.is-active" not in page.SHELL_CSS
 
 
+def test_the_selected_mixer_row_keeps_the_accent_bar_off_the_stem_name() -> None:
+    """The 2 px inset bar sits in the row's leading padding, not under the text."""
+    row = _rule(page.SHELL_CSS, ".sf-mixer-row")
+    selected = _rule(page.SHELL_CSS, ".sf-mixer-row.is-selected")
+
+    assert "padding-left: 10px" in row
+    assert "inset 2px 0 0 var(--accent)" in selected
+
+
 def test_brand_assets_are_available_as_data_urls() -> None:
     logo = theme.asset_data_url(theme.LOGO_SVG)
     about = theme.asset_data_url(theme.ABOUT_PNG)
