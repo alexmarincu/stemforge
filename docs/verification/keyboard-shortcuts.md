@@ -127,8 +127,15 @@ as read through the inspector; the off-switch sentence is the page's copy.
 | --- | --- |
 | Digits, collapsed Stems Render set | In `verify-stems4`, the collapsed rows were Vocals and Instrumental. Digit 2 played `instrumental_preview.mp3`; digit 2 again left it playing. |
 | Digits, expanded Stems Render set | The expanded rows were Vocals, Instrumental, Drums, Bass, Other. Digit 3 played `drums_preview.mp3`. |
-| Numeric keypad | `xdotool key KP_2` played the second visible row, `instrumental_preview.mp3`. |
+| Numeric keypad (Num Lock off) | With the X server's Num Lock off (`xset q` read `Num Lock: off`), `xdotool key KP_2` produced a keydown with `key="2"` and `code="Numpad2"`, `defaultPrevented=true`, and played the second visible row, `instrumental_preview.mp3`. |
 | Master Render, position 1 | `verify-master3` showed one row, Master. The version switch had already loaded it, so digit 1 was the documented idempotent no-op; digit 2 had no row and was a no-op. |
+
+The live keypad check ran with Num Lock off on the X server, and WebKitGTK still
+reported `key="2"` / `code="Numpad2"`, so the shortcut followed the reported character
+and played the second visible row. The listener's `NumpadN` code fallback is gated on
+`event.getModifierState('NumLock')`; a platform that reports End, PageDown, or another
+navigation key with Num Lock off leaves those keys native. The End/PageDown path is
+covered by the listener unit test, not observed on this host.
 
 ### A/B
 
@@ -210,8 +217,9 @@ claim.
    arrows keep their native steps and do not seek.
 4. Settings, About, the Export sheet and the YouTube modal make transport keys inert;
    `?` opens/toggles the Keyboard shortcuts dialog and Escape closes it.
-5. Digits 1–9 follow the visible Output rows with the number row and the keypad; a
-   repeated digit does not pause.
+5. Digits 1–9 follow the visible Output rows with the number row and the keypad with
+   Num Lock on and off. A keypad key must play only when the platform reports the digit
+   character; End/PageDown must stay native. A repeated digit does not pause.
 6. A and B select the two sides; the active side and a missing 100% Render are no-ops;
    switching still stops the Mixer and clears the Section.
 7. M and S act on the Selected Stem with and without the Mixer source on; selection

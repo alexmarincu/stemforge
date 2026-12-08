@@ -223,6 +223,24 @@ class Harness:
         ]
         artifact.manifest_path.write_text(json.dumps(payload), encoding="utf-8")
 
+    def drop_master_preview(self, key: str) -> None:
+        """Keep a master Render valid while removing its only preview."""
+        artifact = self.artifacts.find_render(key, require_files=False)
+        assert artifact is not None
+        data = b"render master bytes"
+        (artifact.directory / "master.wav").write_bytes(data)
+        payload = json.loads(artifact.manifest_path.read_text(encoding="utf-8"))
+        payload["files"].append(
+            {
+                "path": "master.wav",
+                "role": "original",
+                "size": len(data),
+                "sha256": hashlib.sha256(data).hexdigest(),
+            }
+        )
+        artifact.manifest_path.write_text(json.dumps(payload), encoding="utf-8")
+        self.drop_output_files(key, "original")
+
 
 @pytest.fixture
 def harness(tmp_path: Path) -> Iterator[Harness]:
@@ -548,6 +566,35 @@ async def test_degraded_playback_makes_the_transport_shortcuts_no_ops(
             assert workspace_page._active_key[track_id] == "original"
     finally:
         harness.runner.stop(timeout=10)
+
+
+async def test_an_unavailable_master_row_makes_space_and_seek_no_ops(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        source_id = harness.service.snapshot().tracks[0].source_id
+        master = harness.add_render(source_id)
+        harness.drop_master_preview(master)
+        await _poll(user, workspace_page)
+        await _refresh(user, track_id)
+        user.find(marker=f"output-tab-{master}").click()
+        await asyncio.sleep(0)
+
+        assert _visible_rows(workspace_page) == ["master"]
+        assert _only(user, "transport-play").enabled is False
+        source = _player(user).props["src"]
+        position = workspace_page._position_s
+        elapsed = _only(user, "elapsed").text
+        mixer_on = set(workspace_page._mixer_on)
+
+        _dispatch(user, workspace_page, PLAY_PAUSE)
+        _dispatch(user, workspace_page, SEEK, position_s=position, delta_s=5.0)
+
+        assert _player(user).props["src"] == source
+        assert workspace_page._position_s == position
+        assert _only(user, "elapsed").text == elapsed
+        assert workspace_page._mixer_on == mixer_on
 
 
 async def test_no_track_makes_every_transport_shortcut_a_no_op(harness: Harness) -> None:
@@ -1233,6 +1280,26 @@ async def test_escape_closes_the_shortcuts_dialog(harness: Harness) -> None:
         await user.should_see(marker="shortcuts-dialog")
 
         _dispatch(user, workspace_page, CLOSE_SHORTCUTS)
+        assert workspace_page._shortcuts_dialog is not None
+        assert workspace_page._shortcuts_dialog.is_open is False
+
+
+async def test_an_open_shortcuts_dialog_makes_transport_dispatch_inert(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        await _import(harness, user, workspace_page)
+        _dispatch(user, workspace_page, SHOW_SHORTCUTS)
+        await user.should_see(marker="shortcuts-dialog")
+        source = _player(user).props["src"]
+
+        _dispatch(user, workspace_page, PLAY_PAUSE)
+
+        assert workspace_page._is_playing is False
+        assert _player(user).props["src"] == source
+
+        _dispatch(user, workspace_page, SHOW_SHORTCUTS)
+
         assert workspace_page._shortcuts_dialog is not None
         assert workspace_page._shortcuts_dialog.is_open is False
 

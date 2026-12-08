@@ -107,6 +107,7 @@ def test_the_digits_map_each_visible_output_position_on_both_keyboards() -> None
     assert [combo.event_code for combo in play_output.combos] == [
         f"Numpad{index}" for index in range(1, 10)
     ]
+    assert [combo.shift for combo in play_output.combos] == [None] * len(digits)
 
 
 def test_the_digit_hint_names_the_visible_row_and_stays_canonical_in_romanian() -> None:
@@ -253,6 +254,7 @@ def test_the_listener_is_generated_from_the_table() -> None:
     assert '"action":"solo"' in shortcuts.SHORTCUTS_JS
     assert '"key":"ArrowLeft"' in shortcuts.SHORTCUTS_JS
     assert '"code":"Numpad1"' in shortcuts.SHORTCUTS_JS
+    assert "event.getModifierState && event.getModifierState('NumLock')" in (shortcuts.SHORTCUTS_JS)
     assert '"output_index":1' in shortcuts.SHORTCUTS_JS
     assert '"output_index":9' in shortcuts.SHORTCUTS_JS
     assert '"delta":-5.0' in shortcuts.SHORTCUTS_JS

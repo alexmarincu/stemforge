@@ -566,7 +566,6 @@
   "separation.title": "Separare",
   "separation.worker_note": "Rulează într-un proces separat · poți anula în siguranță",
   "settings.behaviour": "Comportament",
-  "settings.keyboard_shortcuts_hint": "Spațiu pornește și pune pe pauză; săgețile derulează; A și B schimbă părțile.",
   "settings.keyboard_shortcuts_label": "Scurtături de tastatură",
   "settings.cache.clear": "Golește cache-ul audio",
   "settings.cache_label": "Audio în cache",
