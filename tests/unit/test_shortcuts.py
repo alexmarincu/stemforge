@@ -1,0 +1,203 @@
+"""The one shortcut table: keys, labels, ARIA, repeat policy, and listener source."""
+
+from __future__ import annotations
+
+import json
+import math
+import re
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Self
+
+import pytest
+
+from stemforge import i18n
+from stemforge.ui import shortcuts
+
+pytestmark = pytest.mark.unit
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+CATALOGS = {
+    locale: json.loads(
+        (REPO_ROOT / "src" / "stemforge" / "i18n" / "catalogs" / f"{locale}.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    for locale in ("en", "ro")
+}
+ARIA_TOKEN = r"^(?:Shift\+)?(?:Space|Arrow(?:Left|Right|Up|Down)|[A-Z]|[0-9]|\?)$"
+
+
+class RecordingTarget:
+    """The two calls ``apply_hint`` is allowed to make on a control."""
+
+    def __init__(self) -> None:
+        self.prop_calls: list[str] = []
+        self.tooltips: list[str] = []
+
+    def props(self, add: str) -> Self:
+        self.prop_calls.append(add)
+        return self
+
+    def tooltip(self, text: str) -> Self:
+        self.tooltips.append(text)
+        return self
+
+
+def test_the_shortcut_table_maps_every_key_combination_once() -> None:
+    identities = [
+        (combo.event_key, combo.event_code, combo.shift)
+        for shortcut in shortcuts.SHORTCUTS
+        for combo in shortcut.combos
+    ]
+
+    assert identities
+    assert len(identities) == len(set(identities))
+
+
+def test_every_action_names_its_label_and_key_names_in_both_catalogues() -> None:
+    message_ids = {shortcut.label_key for shortcut in shortcuts.SHORTCUTS} | {
+        combo.label_key
+        for shortcut in shortcuts.SHORTCUTS
+        for combo in shortcut.combos
+        if combo.label_key is not None
+    }
+    message_ids.add("shortcut.hint")
+
+    for locale, catalog in CATALOGS.items():
+        missing = sorted(message_id for message_id in message_ids if message_id not in catalog)
+        assert not missing, f"{locale}.json misses {missing}"
+
+
+def test_every_action_has_a_canonical_aria_value() -> None:
+    for shortcut in shortcuts.SHORTCUTS:
+        aria = shortcuts.aria_keyshortcuts(shortcut)
+        assert aria, shortcut.action
+        assert all(re.fullmatch(ARIA_TOKEN, token) for token in aria.split(" ")), (
+            shortcut.action,
+            aria,
+        )
+
+
+def test_toggles_ignore_auto_repeat_and_seeks_are_throttled() -> None:
+    policies = {shortcut.action: shortcut.repeat for shortcut in shortcuts.SHORTCUTS}
+
+    assert policies == {
+        shortcuts.PLAY_PAUSE: shortcuts.RepeatPolicy.IGNORE,
+        shortcuts.SEEK: shortcuts.RepeatPolicy.THROTTLE,
+        shortcuts.SEEK_FINE: shortcuts.RepeatPolicy.THROTTLE,
+        shortcuts.AB_ORIGINAL: shortcuts.RepeatPolicy.IGNORE,
+        shortcuts.AB_RENDER: shortcuts.RepeatPolicy.IGNORE,
+    }
+
+
+def test_the_seek_combos_carry_their_deltas() -> None:
+    seek = shortcuts.shortcut(shortcuts.SEEK)
+    fine = shortcuts.shortcut(shortcuts.SEEK_FINE)
+
+    assert [combo.delta_s for combo in seek.combos] == [-5.0, 5.0]
+    assert [combo.delta_s for combo in fine.combos] == [-1.0, 1.0]
+
+
+def test_the_hint_names_the_action_and_its_keys() -> None:
+    assert shortcuts.hint_text(shortcuts.shortcut(shortcuts.PLAY_PAUSE)) == "Play/Pause (Space)"
+    assert shortcuts.hint_text(shortcuts.shortcut(shortcuts.AB_ORIGINAL)) == "Original side (A)"
+    assert shortcuts.hint_text(shortcuts.shortcut(shortcuts.AB_RENDER)) == "100% Render side (B)"
+    assert (
+        shortcuts.hint_text(
+            (shortcuts.shortcut(shortcuts.SEEK), shortcuts.shortcut(shortcuts.SEEK_FINE))
+        )
+        == "Seek (←/→) · Fine seek (Shift+←/Shift+→)"
+    )
+
+
+def test_aria_values_stay_canonical_while_the_space_key_name_is_localised() -> None:
+    i18n.set_language("ro")
+    try:
+        assert shortcuts.hint_text(shortcuts.shortcut(shortcuts.PLAY_PAUSE)) == (
+            "Redare/Pauză (Spațiu)"
+        )
+        assert shortcuts.aria_keyshortcuts(shortcuts.shortcut(shortcuts.PLAY_PAUSE)) == "Space"
+    finally:
+        i18n.set_language("en")
+
+
+def test_the_hint_helper_adds_nothing_when_shortcuts_are_off() -> None:
+    target = RecordingTarget()
+
+    shortcuts.apply_hint(target, shortcuts.PLAY_PAUSE, enabled=False)
+
+    assert target.prop_calls == []
+    assert target.tooltips == []
+
+
+def test_the_hint_helper_sets_aria_and_a_tooltip_when_enabled() -> None:
+    target = RecordingTarget()
+
+    shortcuts.apply_hint(target, shortcuts.SEEK, enabled=True)
+
+    assert target.prop_calls == ['aria-keyshortcuts="ArrowLeft ArrowRight"']
+    assert target.tooltips == ["Seek (←/→)"]
+
+
+def test_the_listener_is_generated_from_the_table() -> None:
+    assert shortcuts.SHORTCUTS_JS.startswith("(() =>")
+    assert '"action":"play_pause"' in shortcuts.SHORTCUTS_JS
+    assert '"action":"seek_fine"' in shortcuts.SHORTCUTS_JS
+    assert '"key":"ArrowLeft"' in shortcuts.SHORTCUTS_JS
+    assert '"delta":-5.0' in shortcuts.SHORTCUTS_JS
+    assert "__SEEK_INTERVAL__" not in shortcuts.SHORTCUTS_JS
+    assert f"< {shortcuts.SEEK_REPEAT_INTERVAL_MS}" in shortcuts.SHORTCUTS_JS
+    for hook in (
+        ".sf-shortcut-state",
+        "dataset.enabled",
+        ".sf-shortcut-signal",
+        "preventDefault",
+        "event.repeat",
+        "isTextEntry",
+        "ownsArrows",
+        ".q-dialog",
+        ".q-slider",
+        ".sf-section-input",
+        ".sf-waveform-handle",
+    ):
+        assert hook in shortcuts.SHORTCUTS_JS, hook
+
+
+def test_the_listener_parses_as_javascript() -> None:
+    deno = shutil.which("deno")
+    if deno is None:
+        pytest.skip("the JavaScript syntax check needs Deno")
+    result = subprocess.run(
+        [deno, "eval", f"new Function({json.dumps(shortcuts.SHORTCUTS_JS)});"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_a_dispatch_payload_carries_only_known_actions_and_finite_numbers() -> None:
+    dispatch = shortcuts.ShortcutDispatch.from_payload(
+        json.dumps({"action": "seek", "position_s": 12.5, "delta_s": -5.0})
+    )
+
+    assert dispatch == shortcuts.ShortcutDispatch(
+        action=shortcuts.SEEK, position_s=12.5, delta_s=-5.0
+    )
+    assert shortcuts.ShortcutDispatch.from_payload('{"action":"unknown"}') is None
+    assert shortcuts.ShortcutDispatch.from_payload("[]") is None
+    assert shortcuts.ShortcutDispatch.from_payload("not json") is None
+    assert (
+        shortcuts.ShortcutDispatch.from_payload(
+            {"action": "seek", "position_s": math.inf, "delta_s": 5.0}
+        )
+        is None
+    )
+    assert (
+        shortcuts.ShortcutDispatch.from_payload(
+            {"action": "seek", "position_s": True, "delta_s": 5.0}
+        )
+        is None
+    )

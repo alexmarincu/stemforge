@@ -24,6 +24,7 @@ definition, the definition wins and this table changes.
 | Instrumental | **instrumental** | Kept. An Instrumental is not a Stem. |
 | Interface language | **limba interfeței** | The setting label is **Limbă**. |
 | Job | **sarcină** | UI only. Logs and the diagnostics report keep **job**. |
+| Keyboard shortcut | **scurtătură de tastatură** | One key press that runs a control's action; never **hotkey**, **keybinding**, **key binding**, or **accelerator**. |
 | Local file | **fișier local** | A Source origin, not a Track. |
 | Loop | **buclă** | Playback mode that repeats a Section; never **repetare**, **ciclu**, or **A-B**. |
 | Master | **master** | The Render set's master row; the pair badges carry Pitch and Speed. |

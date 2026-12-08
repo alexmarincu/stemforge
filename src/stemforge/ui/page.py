@@ -114,6 +114,16 @@ from stemforge.ui.components.separation import SeparationCard
 from stemforge.ui.components.settings import SettingsDialog
 from stemforge.ui.components.youtube import YouTubeRow
 from stemforge.ui.failure import JobFailure
+from stemforge.ui.shortcuts import (
+    AB_ORIGINAL,
+    AB_RENDER,
+    PLAY_PAUSE,
+    SEEK,
+    SEEK_FINE,
+    SHORTCUTS_JS,
+    ShortcutDispatch,
+    apply_hint,
+)
 from stemforge.ui.toast import toast
 
 POLL_INTERVAL_S: Final = 0.4
@@ -1056,6 +1066,8 @@ class WorkspacePage:
         self._section_play_out_s: float | None = None
         self._section_play_marker: ui.element | None = None
         self._section_stop_signal: ui.element | None = None
+        self._shortcut_state: ui.element | None = None
+        self._shortcut_signal: ui.element | None = None
         self._pitch = PitchCard(
             self.service,
             on_select=self._select_version,
@@ -1099,6 +1111,7 @@ class WorkspacePage:
         self._set_window_title(i18n.t("app.name"))
         ui.add_css(SHELL_CSS)
         ui.add_body_html(f"<script>{WAVEFORM_DRAW_JS}</script>")
+        ui.add_body_html(f"<script>{SHORTCUTS_JS}</script>")
         theme.apply().mark("theme-colors")
         ui.dark_mode(True)
         with ui.element("div").classes("sf-shell"):
@@ -1146,6 +1159,29 @@ class WorkspacePage:
                         .style("display:none")
                         .on("click", self._on_section_play_stopped)
                         .mark("section-stop-signal")
+                    )
+                    self._shortcut_state = (
+                        ui.element("div")
+                        .classes("sf-shortcut-state")
+                        .props(
+                            'data-enabled="'
+                            + ("true" if self.service.keyboard_shortcuts_enabled() else "false")
+                            + '"'
+                        )
+                        .style("display:none")
+                        .mark("shortcut-state")
+                    )
+                    self._shortcut_signal = (
+                        ui.element("button")
+                        .classes("sf-shortcut-signal")
+                        .props("type=button aria-hidden=true tabindex=-1")
+                        .style("display:none")
+                        .on(
+                            "click",
+                            self._on_shortcut_signal,
+                            js_handler=("(e) => emit(e.currentTarget.dataset.payload || '{}')"),
+                        )
+                        .mark("shortcut-signal")
                     )
                 # A host outside every refreshable region so Settings or About
                 # stays open when a Job finishes and refreshes the rail footer.
@@ -2150,6 +2186,7 @@ class WorkspacePage:
             i18n.t("page.ab_needs_100_speed") if latest is not None and ab_version is None else None
         )
         active_key = view.active.key
+        shortcuts_on = self.service.keyboard_shortcuts_enabled()
         version_label = formatting.label_text(view.active.label)
         mixer_roles = self._mixer_roles(track, view)
         mixer_available = bool(mixer_roles) and self.service.mix_preview_version_available(
@@ -2223,6 +2260,11 @@ class WorkspacePage:
                 .mark("transport-play")
             )
             self._apply_play_enabled(play, available=playable)
+            apply_hint(
+                play,
+                PLAY_PAUSE,
+                enabled=shortcuts_on and playable and self._playback_allowed(),
+            )
             with ui.element("div").classes("sf-transport-main"):
                 with ui.element("div").classes("sf-transport-line"):
                     ui.label(now_text).classes("sf-now-title").mark("now-playing")
@@ -2306,10 +2348,15 @@ class WorkspacePage:
                         .mark("seek")
                     )
                     seek.on("input", self._seek, js_handler=SEEK_PROGRESS_JS)
-                    if not (
-                        self._playback_allowed()
-                        and (mixer_source is not None if mixer_on else current is not None)
-                    ):
+                    seek_ready = self._playback_allowed() and (
+                        mixer_source is not None if mixer_on else current is not None
+                    )
+                    apply_hint(
+                        seek,
+                        (SEEK, SEEK_FINE),
+                        enabled=shortcuts_on and seek_ready,
+                    )
+                    if not seek_ready:
                         seek.props("disabled")
                     self._seek_input = seek
                     self._section_handle(
@@ -2361,7 +2408,7 @@ class WorkspacePage:
             with ui.element("div").classes("sf-transport-right"):
                 with ui.element("div").classes("sf-ab"):
                     ui.label(i18n.t("page.ab_label")).classes("sf-ab-label").mark("ab-label")
-                    (
+                    original = (
                         ui.button(
                             i18n.t("common.original"),
                             on_click=lambda _=None: self._select_ab(track, "original"),
@@ -2370,7 +2417,13 @@ class WorkspacePage:
                         .props("flat dense no-caps")
                         .classes("sf-control" + (" is-active" if active_key == "original" else ""))
                         .mark("ab-original")
-                        .set_enabled(self._playback_allowed())
+                    )
+                    original_enabled = self._playback_allowed()
+                    original.set_enabled(original_enabled)
+                    apply_hint(
+                        original,
+                        AB_ORIGINAL,
+                        enabled=shortcuts_on and original_enabled,
                     )
                     ab = (
                         ui.button(
@@ -2396,7 +2449,9 @@ class WorkspacePage:
                     )
                     if ab_reason is not None:
                         ab.props(f"aria-describedby={AB_REASON_ID}")
-                    ab.set_enabled(ab_version is not None and self._playback_allowed())
+                    ab_enabled = ab_version is not None and self._playback_allowed()
+                    ab.set_enabled(ab_enabled)
+                    apply_hint(ab, AB_RENDER, enabled=shortcuts_on and ab_enabled)
                 if mixer_roles and self._playback_allowed():
                     toggle_label = (
                         i18n.t("page.mixer_toggle")
@@ -2813,6 +2868,70 @@ class WorkspacePage:
             track.track_id,
             ab_version.key if ab_version is not None else "original",
         )
+
+    def _on_shortcut_signal(self, event: events.GenericEventArguments) -> None:
+        """Adopt one validated dispatch from the document listener."""
+        dispatch = ShortcutDispatch.from_payload(event.args)
+        if dispatch is not None:
+            self._dispatch_shortcut(dispatch)
+
+    def _dispatch_shortcut(self, dispatch: ShortcutDispatch) -> None:
+        """Run a shortcut through the same page methods the visible control calls."""
+        if not self.service.keyboard_shortcuts_enabled():
+            return
+        track = self._selected_track()
+        if dispatch.action == AB_ORIGINAL:
+            self._dispatch_ab(track, "original")
+            return
+        if dispatch.action == AB_RENDER:
+            self._dispatch_ab(track, "render")
+            return
+        if track is None or not self._playback_allowed():
+            return
+        if dispatch.action == PLAY_PAUSE:
+            self._toggle_transport(track.track_id)
+            return
+        if dispatch.action in {SEEK, SEEK_FINE}:
+            self._dispatch_seek(track, dispatch)
+
+    def _dispatch_ab(self, track: Track | None, side: str) -> None:
+        """The active side is a no-op; the visible buttons keep their old behaviour."""
+        if track is None or not self._playback_allowed():
+            return
+        view = self._effective_view(track)
+        if side == "original":
+            if view.active.key == "original":
+                return
+        else:
+            ab_version = view.ab_version
+            if ab_version is None or view.active.key == ab_version.key:
+                return
+        self._select_ab(track, side)
+
+    def _dispatch_seek(self, track: Track, dispatch: ShortcutDispatch) -> None:
+        """Seek from the browser's media clock and clamp to the active duration."""
+        position = dispatch.position_s
+        delta = dispatch.delta_s
+        if position is None or delta is None:
+            return
+        view = self._effective_view(track)
+        duration = duration_or(view.active.duration_s, track.duration_s) or 0.0
+        if duration <= 0.0:
+            return
+        target = min(max(position + delta, 0.0), duration)
+        self._position_s = target
+        source = self._loaded_source
+        if (
+            self._player is not None
+            and source is not None
+            and source.track_id == self._selected_id
+            and self._loaded_track_id == self._selected_id
+        ):
+            self._player.seek(target)
+        if self._elapsed_label is not None:
+            self._elapsed_label.set_text(formatting.format_duration(target))
+        if self._seek_input is not None:
+            self._seek_input.props(f"value={min(target, self._seek_max)}")
 
     def _select_version(self, track_id: str, key: str) -> None:
         """Switch one Track's active version; position never carries over."""
@@ -4480,6 +4599,7 @@ class WorkspacePage:
                 self.service,
                 on_language_change=self.context.on_language_change or self._reload_page,
                 on_youtube_toggle=self._on_youtube_toggle,
+                on_keyboard_shortcuts_toggle=self._on_shortcuts_toggle,
                 open_path=self.context.open_path,
                 diagnostics=self.context.diagnostics,
                 clipboard=self.context.clipboard,
@@ -4505,6 +4625,13 @@ class WorkspacePage:
         self._detail.refresh()
         self._recent.refresh()
         self._sync_actions()
+
+    def _on_shortcuts_toggle(self) -> None:
+        """Update the listener and redraw the transport hints in place."""
+        enabled = self.service.keyboard_shortcuts_enabled()
+        if self._shortcut_state is not None:
+            self._shortcut_state.props(f'data-enabled="{"true" if enabled else "false"}"')
+        self._detail.refresh()
 
     # -- small state --------------------------------------------------------
 

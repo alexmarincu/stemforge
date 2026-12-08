@@ -13,7 +13,7 @@ import pytest
 from stemforge import errors, i18n
 from stemforge.domain import display, progress
 from stemforge.domain.roles import ALL_STEM_ROLES, INSTRUMENTAL_ROLE
-from stemforge.ui import formatting
+from stemforge.ui import formatting, shortcuts
 
 pytestmark = pytest.mark.unit
 
@@ -239,6 +239,21 @@ def test_the_ab_fallback_names_the_100_speed_render() -> None:
     translator = _roman_translator()
 
     assert translator.t("page.ab_render_fallback") == "Randare 100%"
+
+
+def test_the_shortcut_copy_uses_the_approved_romanian_terms(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    translator = _roman_translator()
+    monkeypatch.setattr(shortcuts, "i18n", translator)
+
+    assert translator.t("settings.keyboard_shortcuts_label") == "Scurtături de tastatură"
+    assert translator.t("settings.keyboard_shortcuts_hint") == (
+        "Spațiu pornește și pune pe pauză; săgețile derulează; A și B schimbă părțile."
+    )
+    assert shortcuts.hint_text(shortcuts.PLAY_PAUSE) == "Redare/Pauză (Spațiu)"
+    assert shortcuts.hint_text(shortcuts.AB_RENDER) == "Partea de randare 100% (B)"
+    assert shortcuts.aria_keyshortcuts(shortcuts.SEEK) == "ArrowLeft ArrowRight"
 
 
 def test_the_mixer_controls_name_the_stem_and_the_action_in_romanian(
