@@ -275,6 +275,30 @@ async def test_storage_clears_are_disabled_while_a_job_runs(harness: Harness) ->
         harness.runner.wait_idle(10)
 
 
+async def test_the_keyboard_shortcuts_switch_defaults_on_and_persists_off(
+    harness: Harness,
+) -> None:
+    async for user, _workspace_page in open_page(harness):
+        await open_settings(user)
+        await user.should_see(marker="shortcuts-toggle")
+        await user.should_see("Keyboard shortcuts")
+        await user.should_not_see("Space plays and pauses")
+        assert only_element(user, "shortcuts-toggle").value is True
+        assert only_element(user, "shortcut-state").props["data-enabled"] == "true"
+
+        user.find(marker="shortcuts-toggle").click()
+
+        assert harness.service.keyboard_shortcuts_enabled() is False
+        assert harness.settings.keyboard_shortcuts is False
+        assert only_element(user, "shortcut-state").props["data-enabled"] == "false"
+
+        user.find(marker="settings-close").click()
+        await asyncio.sleep(0)
+        user.find(marker="open-settings").click()
+        await user.should_see(marker="settings-dialog")
+        assert only_element(user, "shortcuts-toggle").value is False
+
+
 async def test_the_youtube_toggle_still_works_from_settings(harness: Harness) -> None:
     async for user, _workspace_page in open_page(harness):
         await open_settings(user)

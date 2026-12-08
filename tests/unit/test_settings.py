@@ -38,6 +38,59 @@ def test_defaults_are_used_when_no_settings_file_exists(paths: AppPaths) -> None
 
 
 @pytest.mark.unit
+def test_keyboard_shortcuts_default_on_without_a_settings_file(paths: AppPaths) -> None:
+    store = SettingsStore(paths)
+
+    assert store.keyboard_shortcuts is True
+    assert store.settings.keyboard_shortcuts is True
+
+
+@pytest.mark.unit
+def test_keyboard_shortcuts_round_trip_and_keep_the_schema_version(paths: AppPaths) -> None:
+    store = SettingsStore(paths)
+
+    store.set_keyboard_shortcuts(False)
+
+    assert store.keyboard_shortcuts is False
+    reloaded = SettingsStore(paths)
+    assert reloaded.keyboard_shortcuts is False
+    assert reloaded.settings.schema_version == 1
+    payload = json.loads(store.path.read_text(encoding="utf-8"))
+    assert payload["keyboard_shortcuts"] is False
+    assert payload["schema_version"] == 1
+
+
+@pytest.mark.unit
+def test_an_older_document_keeps_keyboard_shortcuts_on(paths: AppPaths) -> None:
+    (paths.config / "settings.json").write_text(
+        json.dumps({"schema_version": 1, "first_run": False}),
+        encoding="utf-8",
+    )
+
+    store = SettingsStore(paths)
+
+    assert store.keyboard_shortcuts is True
+    assert store.first_run is False
+    assert not list(paths.config.glob("settings.corrupt-*.json"))
+
+
+@pytest.mark.unit
+def test_a_non_boolean_keyboard_shortcuts_falls_back_to_on_without_corrupt_recovery(
+    paths: AppPaths,
+) -> None:
+    (paths.config / "settings.json").write_text(
+        json.dumps({"schema_version": 1, "keyboard_shortcuts": "off"}),
+        encoding="utf-8",
+    )
+
+    store = SettingsStore(paths)
+
+    assert store.keyboard_shortcuts is True
+    assert store.path.is_file()
+    assert not list(paths.config.glob("settings.corrupt-*.json"))
+
+
+@pytest.mark.unit
 def test_record_recent_persists_the_full_entry(paths: AppPaths) -> None:
     store = SettingsStore(paths)
     opened_at = datetime(2026, 11, 16, 12, 30, tzinfo=UTC)
@@ -244,6 +297,7 @@ def test_save_writes_valid_json(paths: AppPaths) -> None:
         "export_dir": None,
         "first_run": True,
         "language": "system",
+        "keyboard_shortcuts": True,
         "cache_cap_bytes": 8 * 1024**3,
         "models": {"consent": None, "separation_model": "htdemucs"},
         "youtube_enabled": True,

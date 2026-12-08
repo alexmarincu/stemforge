@@ -22,6 +22,7 @@ from stemforge.application import (
 )
 from stemforge.domain.models import Track
 from stemforge.ui import formatting
+from stemforge.ui.shortcuts import MUTE, SOLO, apply_hint
 
 if TYPE_CHECKING:
     from stemforge.application import MixerState
@@ -42,6 +43,7 @@ class MixerCard:
     def __init__(self) -> None:
         self._current_track_id: str | None = None
         self._readouts: dict[str, ui.label] = {}
+        self._rows: dict[str, ui.element] = {}
 
     @ui.refreshable_method
     def build(
@@ -65,9 +67,13 @@ class MixerCard:
         repair_label: str | None = None,
         repair_action: str | None = None,
         on_repair: Callable[[], None] | None = None,
+        selected_role: str | None = None,
+        on_select_stem: Callable[[str], None] | None = None,
+        shortcuts_enabled: bool = False,
     ) -> None:
         self._current_track_id = track.track_id
         self._readouts = {}
+        self._rows = {}
         classes = "sf-card sf-mixer"
         if source_on:
             classes += " is-active"
@@ -109,7 +115,16 @@ class MixerCard:
                 if error_code is not None:
                     self._error(error_code, on_retry)
             for role in roles:
-                self._row(role, state, on_gain, on_mute, on_solo)
+                self._row(
+                    role,
+                    state,
+                    on_gain,
+                    on_mute,
+                    on_solo,
+                    selected=role == selected_role,
+                    on_select_stem=on_select_stem,
+                    shortcuts_enabled=shortcuts_enabled,
+                )
             if unavailable:
                 self._unavailable(repair_label, repair_action, on_repair)
 
@@ -158,17 +173,41 @@ class MixerCard:
         on_gain: GainCallback,
         on_mute: ToggleCallback,
         on_solo: ToggleCallback,
+        *,
+        selected: bool,
+        on_select_stem: Callable[[str], None] | None,
+        shortcuts_enabled: bool,
     ) -> None:
         channel = state.channel(role)
         gain_db = channel.gain_db
         classes = "sf-mixer-row"
+        if selected:
+            classes += " is-selected"
         if channel.muted:
             classes += " is-muted"
         elif channel.soloed:
             classes += " is-soloed"
-        with ui.element("div").classes(classes).mark("mixer-row", f"mixer-row-{role}"):
-            stem = formatting.role_label(role)
-            gain_label = i18n.t("page.mixer_gain", stem=stem)
+        row = (
+            ui.element("div")
+            .classes(classes)
+            .mark("mixer-row", f"mixer-row-{role}")
+            .on(
+                "click",
+                lambda _=None, item=role: (
+                    on_select_stem(item) if on_select_stem is not None else None
+                ),
+            )
+            .on(
+                "focusin",
+                lambda _=None, item=role: (
+                    on_select_stem(item) if on_select_stem is not None else None
+                ),
+            )
+        )
+        self._rows[role] = row
+        stem = formatting.role_label(role)
+        gain_label = i18n.t("page.mixer_gain", stem=stem)
+        with row:
             ui.label(stem).classes("sf-mixer-stem").mark("mixer-stem", f"mixer-stem-{role}")
             with ui.element("div").classes("sf-mixer-ms"):
                 self._toggle(
@@ -177,8 +216,10 @@ class MixerCard:
                     short_key="page.mixer_mute_short",
                     label_key="page.mixer_mute",
                     marker="mixer-mute",
+                    action=MUTE,
                     on_toggle=on_mute,
                     toggled=not channel.muted,
+                    shortcuts_enabled=shortcuts_enabled,
                 )
                 self._toggle(
                     role,
@@ -186,8 +227,10 @@ class MixerCard:
                     short_key="page.mixer_solo_short",
                     label_key="page.mixer_solo",
                     marker="mixer-solo",
+                    action=SOLO,
                     on_toggle=on_solo,
                     toggled=not channel.soloed,
+                    shortcuts_enabled=shortcuts_enabled,
                 )
             (
                 ui.slider(
@@ -208,6 +251,18 @@ class MixerCard:
                 .mark("mixer-db", f"mixer-db-{role}")
             )
 
+    def set_selected(self, role: str) -> None:
+        """Move the selection bar without rebuilding the card or its focus.
+
+        A rebuild would drop focus from the row or slider the user is working in,
+        so a click or a moved selection only rewrites the existing row classes.
+        """
+        for item, element in self._rows.items():
+            element.classes(
+                add="is-selected" if item == role else None,
+                remove=None if item == role else "is-selected",
+            )
+
     def _toggle(
         self,
         role: str,
@@ -216,11 +271,13 @@ class MixerCard:
         short_key: str,
         label_key: str,
         marker: str,
+        action: str,
         on_toggle: ToggleCallback,
         toggled: bool,
+        shortcuts_enabled: bool,
     ) -> None:
         label = i18n.t(label_key, stem=formatting.role_label(role))
-        (
+        button = (
             ui.button(
                 i18n.t(short_key), on_click=lambda _=None: on_toggle(role, toggled), color=None
             )
@@ -231,6 +288,7 @@ class MixerCard:
             .classes("sf-control sf-control--icon")
             .mark(marker, f"{marker}-{role}")
         )
+        apply_hint(button, action, enabled=shortcuts_enabled)
 
     def _gain_changed(
         self,

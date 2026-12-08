@@ -55,6 +55,8 @@ class Settings:
     first_run: bool = True
     # ``system`` resolves the OS locale at each launch; ``en``/``ro`` override it.
     language: str = i18n.SYSTEM_PREFERENCE
+    # Off releases every key the shortcut listener would otherwise claim.
+    keyboard_shortcuts: bool = True
     # The audio cache cap, counted over sources/ and renders/ only.
     cache_cap_bytes: int = DEFAULT_CACHE_CAP_BYTES
     # Explicit consent for the Separation model download.
@@ -156,6 +158,20 @@ class SettingsStore:
             if name == self._settings.separation_model:
                 return
             self._write_locked(replace(self._settings, separation_model=name))
+
+    # -- Keyboard shortcuts ------------------------------------------------
+
+    @property
+    def keyboard_shortcuts(self) -> bool:
+        with self._lock:
+            return self._settings.keyboard_shortcuts
+
+    def set_keyboard_shortcuts(self, enabled: bool) -> None:
+        """Persist the Behaviour → Keyboard shortcuts switch."""
+        with self._lock:
+            if enabled == self._settings.keyboard_shortcuts:
+                return
+            self._write_locked(replace(self._settings, keyboard_shortcuts=enabled))
 
     # -- YouTube -----------------------------------------------------------
 
@@ -312,6 +328,12 @@ class SettingsStore:
         ):
             return self._recover_corrupt(raw, reason="invalid cache_cap_bytes")
 
+        keyboard_shortcuts = payload.get("keyboard_shortcuts", True)
+        if not isinstance(keyboard_shortcuts, bool):
+            # The field is additive; a damaged value must not move an otherwise
+            # valid document aside, and the compliant default is on.
+            keyboard_shortcuts = True
+
         youtube_enabled = payload.get("youtube_enabled", True)
         if not isinstance(youtube_enabled, bool):
             return self._recover_corrupt(raw, reason="invalid youtube_enabled")
@@ -322,6 +344,7 @@ class SettingsStore:
             export_dir=export_dir,
             first_run=first_run,
             language=i18n.normalize_preference(payload.get("language", i18n.SYSTEM_PREFERENCE)),
+            keyboard_shortcuts=keyboard_shortcuts,
             cache_cap_bytes=cache_cap_bytes,
             model_consent=_parse_model_consent(payload),
             separation_model=_parse_separation_model(payload),
@@ -414,6 +437,7 @@ def _to_payload(settings: Settings) -> dict[str, object]:
         "export_dir": str(settings.export_dir) if settings.export_dir is not None else None,
         "first_run": settings.first_run,
         "language": settings.language,
+        "keyboard_shortcuts": settings.keyboard_shortcuts,
         "cache_cap_bytes": settings.cache_cap_bytes,
         "models": {
             "consent": (

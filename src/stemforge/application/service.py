@@ -676,6 +676,14 @@ class WorkspaceService:
         """Persist the Behaviour → Language choice."""
         self._settings.set_language(preference)
 
+    def keyboard_shortcuts_enabled(self) -> bool:
+        """Whether the key-claiming shortcut listener is active."""
+        return self._settings.keyboard_shortcuts
+
+    def set_keyboard_shortcuts_enabled(self, enabled: bool) -> None:
+        """Persist the Behaviour → Keyboard shortcuts switch."""
+        self._settings.set_keyboard_shortcuts(enabled)
+
     def youtube_enabled(self) -> bool:
         """Whether the empty-state YouTube row is enabled."""
         return self._youtube.youtube_enabled()

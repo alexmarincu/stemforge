@@ -88,7 +88,8 @@ ENGLISH_AVOIDED = re.compile(
     r"|\bplayback\s+speed\b"
     r"|\bvolume\b"
     r"|\bfader\b"
-    r"|\bmix\b",
+    r"|\bmix\b"
+    r"|\b(?:hotkeys?|keybindings?|key\s+bindings?|accelerators?)\b",
     re.IGNORECASE,
 )
 
@@ -109,6 +110,7 @@ ROMANIAN_AVOIDED = re.compile(
     r"|\bfader\w*"
     r"|\bmixaj\w*"
     r"|\bmix\b"
+    r"|\b(?:hotkeys?|keybindings?|key\s+bindings?|accelerators?)\b"
     r")",
     re.IGNORECASE,
 )
@@ -163,6 +165,10 @@ DOCUMENTED_AVOIDED = (
     "volum",
     "fader",
     "mixaj",
+    "hotkey",
+    "keybinding",
+    "key binding",
+    "accelerator",
     "trim",
     "selection",
     "region",
@@ -618,6 +624,28 @@ def test_the_romanian_scan_rejects_mixer_synonyms() -> None:
     assert ROMANIAN_AVOIDED.search("fader")
     assert ROMANIAN_AVOIDED.search("mixaj")
     assert ROMANIAN_AVOIDED.search("mix")
+
+
+def test_the_catalog_synonym_scan_rejects_accelerator() -> None:
+    assert _catalog_synonyms({"shortcut.title": "Accelerator list"}) == [
+        ("shortcut.title", "Accelerator")
+    ]
+    assert _catalog_synonyms({"shortcut.title": "Keyboard shortcuts"}) == []
+    assert ROMANIAN_AVOIDED.search("accelerator")
+
+
+def test_the_catalog_synonym_scan_rejects_shortcut_synonyms() -> None:
+    assert _catalog_synonyms({"shortcut.title": "Hotkey list"}) == [("shortcut.title", "Hotkey")]
+    assert _catalog_synonyms({"shortcut.title": "Keybinding list"}) == [
+        ("shortcut.title", "Keybinding")
+    ]
+    assert _catalog_synonyms({"shortcut.title": "Key binding list"}) == [
+        ("shortcut.title", "Key binding")
+    ]
+    assert _catalog_synonyms({"shortcut.title": "Keyboard shortcuts"}) == []
+    assert ROMANIAN_AVOIDED.search("hotkey")
+    assert ROMANIAN_AVOIDED.search("keybinding")
+    assert ROMANIAN_AVOIDED.search("key binding")
     assert ROMANIAN_AVOIDED.search("Mixer") is None
 
 

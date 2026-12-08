@@ -112,8 +112,24 @@ from stemforge.ui.components.pitch import PitchCard
 from stemforge.ui.components.section import SectionRow
 from stemforge.ui.components.separation import SeparationCard
 from stemforge.ui.components.settings import SettingsDialog
+from stemforge.ui.components.shortcuts import ShortcutsDialog
 from stemforge.ui.components.youtube import YouTubeRow
 from stemforge.ui.failure import JobFailure
+from stemforge.ui.shortcuts import (
+    AB_ORIGINAL,
+    AB_RENDER,
+    CLOSE_SHORTCUTS,
+    MUTE,
+    PLAY_OUTPUT,
+    PLAY_PAUSE,
+    SEEK,
+    SEEK_FINE,
+    SHORTCUTS_JS,
+    SHOW_SHORTCUTS,
+    SOLO,
+    ShortcutDispatch,
+    apply_hint,
+)
 from stemforge.ui.toast import toast
 
 POLL_INTERVAL_S: Final = 0.4
@@ -567,6 +583,17 @@ SHELL_CSS: Final = (
 .sf-youtube-modal { width: min(560px, 94vw); }
 .sf-card-title { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em;
   color: var(--dim); font-weight: 600; margin-bottom: 10px; }
+.sf-kbd { display: inline-flex; align-items: center; justify-content: center;
+  box-sizing: border-box; min-width: 18px; height: 20px; padding: 0 5px;
+  border: 1px solid var(--line); border-radius: 4px; background: var(--well);
+  color: var(--text); font-family: var(--mono); font-size: 10.5px; line-height: 1; }
+.sf-shortcuts { width: min(520px, 92vw); }
+.sf-shortcuts .sf-card-title { margin-top: 12px; margin-bottom: 4px; }
+.sf-shortcut-row { display: flex; align-items: center; justify-content: space-between;
+  gap: 7px; padding: 4px 0; }
+.sf-shortcut-action { font-size: 12px; color: var(--text); }
+.sf-shortcut-keys { display: flex; align-items: center; justify-content: flex-end;
+  flex-wrap: wrap; gap: 4px; }
 .sf-card-head { display: flex; align-items: center; justify-content: space-between;
   gap: 12px; margin-bottom: 10px; }
 .sf-card-head .sf-card-title { margin-bottom: 0; }
@@ -692,7 +719,7 @@ SHELL_CSS: Final = (
   justify-content: space-between; gap: 12px; padding-top: 4px; }
 .sf-mixer-error-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .sf-mixer-row { display: flex; align-items: center; gap: 10px; min-height: 40px;
-  border-top: 1px solid var(--line); }
+  padding-left: 10px; border-top: 1px solid var(--line); }
 .sf-mixer-row:first-of-type { border-top: 0; }
 .sf-mixer-stem { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 550; }
 .sf-mixer-ms { display: inline-flex; align-items: center; gap: 2px; flex: none; }
@@ -707,6 +734,7 @@ SHELL_CSS: Final = (
 .sf-mixer.is-clipping .sf-mixer-badge { color: var(--bad-text); }
 .sf-mixer-row.is-muted .sf-mixer-stem { color: var(--dim); }
 .sf-mixer-row.is-soloed .sf-mixer-stem { color: var(--accent); }
+.sf-mixer-row.is-selected { box-shadow: inset 2px 0 0 var(--accent); }
 .sf-stepper { display: inline-flex; align-items: center; gap: 8px; }
 .sf-semi { min-width: 86px; text-align: center; display: flex; flex-direction: column;
   gap: 1px; padding: 4px 10px; border: 1px solid var(--line2); border-radius: 10px;
@@ -1044,6 +1072,7 @@ class WorkspacePage:
         )
         self._unavailable_previews: set[tuple[str, str]] = set()
         self._mixer_states: dict[str, MixerState] = {}
+        self._selected_stem: dict[str, str] = {}
         self._mixer_on: set[str] = set()
         self._mixer_dry_sources: dict[str, TransportSource] = {}
         self._mixer_statuses: dict[str, MixerStatusSignature] = {}
@@ -1056,6 +1085,9 @@ class WorkspacePage:
         self._section_play_out_s: float | None = None
         self._section_play_marker: ui.element | None = None
         self._section_stop_signal: ui.element | None = None
+        self._shortcut_state: ui.element | None = None
+        self._shortcut_signal: ui.element | None = None
+        self._shortcuts_dialog: ShortcutsDialog | None = None
         self._pitch = PitchCard(
             self.service,
             on_select=self._select_version,
@@ -1099,6 +1131,7 @@ class WorkspacePage:
         self._set_window_title(i18n.t("app.name"))
         ui.add_css(SHELL_CSS)
         ui.add_body_html(f"<script>{WAVEFORM_DRAW_JS}</script>")
+        ui.add_body_html(f"<script>{SHORTCUTS_JS}</script>")
         theme.apply().mark("theme-colors")
         ui.dark_mode(True)
         with ui.element("div").classes("sf-shell"):
@@ -1146,6 +1179,29 @@ class WorkspacePage:
                         .style("display:none")
                         .on("click", self._on_section_play_stopped)
                         .mark("section-stop-signal")
+                    )
+                    self._shortcut_state = (
+                        ui.element("div")
+                        .classes("sf-shortcut-state")
+                        .props(
+                            'data-enabled="'
+                            + ("true" if self.service.keyboard_shortcuts_enabled() else "false")
+                            + '"'
+                        )
+                        .style("display:none")
+                        .mark("shortcut-state")
+                    )
+                    self._shortcut_signal = (
+                        ui.element("button")
+                        .classes("sf-shortcut-signal")
+                        .props("type=button aria-hidden=true tabindex=-1")
+                        .style("display:none")
+                        .on(
+                            "click",
+                            self._on_shortcut_signal,
+                            js_handler=("(e) => emit(e.currentTarget.dataset.payload || '{}')"),
+                        )
+                        .mark("shortcut-signal")
                     )
                 # A host outside every refreshable region so Settings or About
                 # stays open when a Job finishes and refreshes the rail footer.
@@ -1334,6 +1390,17 @@ class WorkspacePage:
             ui.element("i").style(f"width:{percent}%")
         with ui.element("div").classes("sf-foot-line"):
             with ui.row().classes("items-center gap-2"):
+                entry = (
+                    ui.button(icon="keyboard", on_click=self._open_shortcuts, color=None)
+                    .props("flat dense round")
+                    .classes("sf-control sf-control--icon")
+                    .props(f'aria-label="{i18n.t("shortcut.title")}"')
+                    .mark("open-shortcuts")
+                )
+                if self.service.keyboard_shortcuts_enabled():
+                    apply_hint(entry, SHOW_SHORTCUTS, enabled=True)
+                else:
+                    entry.tooltip(i18n.t("shortcut.title"))
                 (
                     ui.button(i18n.t("settings.title"), on_click=self._open_settings, color=None)
                     .props("flat dense no-caps size=sm")
@@ -1608,6 +1675,29 @@ class WorkspacePage:
             self._mixer_states[track_id] = state
         return state
 
+    def _selected_stem_role(self, track_id: str, roles: Sequence[str]) -> str | None:
+        """The M/S target, defaulting to the first Stem and following role changes.
+
+        The selection is page state rather than the card's, because a detail
+        refresh rebuilds the card after every toggle and transport action. A
+        version change keeps a role that still exists and falls back to the
+        first Stem otherwise.
+        """
+        if not roles:
+            return None
+        current = self._selected_stem.get(track_id)
+        if current not in roles:
+            current = roles[0]
+            self._selected_stem[track_id] = current
+        return current
+
+    def _select_stem(self, track_id: str, role: str) -> None:
+        """Adopt a Mixer row as the M/S target without rebuilding the card."""
+        if self._selected_stem.get(track_id) == role:
+            return
+        self._selected_stem[track_id] = role
+        self._mixer_card.set_selected(role)
+
     def _mixer(self, track: Track, view: TrackOutputView) -> None:
         """The Mixer card, editable even when Preview playback is degraded.
 
@@ -1618,6 +1708,8 @@ class WorkspacePage:
         roles = self._mixer_roles(track, view)
         if not roles:
             return
+        selected_role = self._selected_stem_role(track.track_id, roles)
+        shortcuts_on = self.service.keyboard_shortcuts_enabled()
         available = self.service.mix_preview_version_available(track, view.active.key)
         mixdown_enabled = (
             available
@@ -1648,6 +1740,9 @@ class WorkspacePage:
             repair_label=repair_label if not available else None,
             repair_action=repair_action if not available else None,
             on_repair=on_repair if not available else None,
+            selected_role=selected_role,
+            on_select_stem=lambda role: self._select_stem(track.track_id, role),
+            shortcuts_enabled=shortcuts_on,
         )
 
     def _mixer_repair(
@@ -2136,6 +2231,34 @@ class WorkspacePage:
             busy=False,
         )
 
+    def _mixer_source_active(self, track: Track, view: TrackOutputView) -> bool:
+        """Whether the Mixer owns this version's transport source."""
+        mixer_available = bool(self._mixer_roles(track, view)) and (
+            self.service.mix_preview_version_available(track, view.active.key)
+        )
+        return track.track_id in self._mixer_on and mixer_available
+
+    def _transport_playable(self, track: Track, view: TrackOutputView) -> bool:
+        """Whether the visible Play control and Space may start this source."""
+        if not self._playback_allowed():
+            return False
+        if self._mixer_source_active(track, view):
+            return self._mixer_source(track.track_id) is not None
+        current = self._current_row(track, view.active.outputs)
+        return (
+            current is not None
+            and current.preview is not None
+            and not self._preview_unavailable(track.track_id, current.preview)
+        )
+
+    def _seek_ready(self, track: Track, view: TrackOutputView) -> bool:
+        """Whether the visible seek range and the arrow keys may move the clock."""
+        if not self._playback_allowed():
+            return False
+        if self._mixer_source_active(track, view):
+            return self._mixer_source(track.track_id) is not None
+        return self._current_row(track, view.active.outputs) is not None
+
     def _transport(self, track: Track, view: TrackOutputView) -> None:
         rows = view.active.outputs
         current = self._current_row(track, rows)
@@ -2150,12 +2273,13 @@ class WorkspacePage:
             i18n.t("page.ab_needs_100_speed") if latest is not None and ab_version is None else None
         )
         active_key = view.active.key
+        shortcuts_on = self.service.keyboard_shortcuts_enabled()
         version_label = formatting.label_text(view.active.label)
         mixer_roles = self._mixer_roles(track, view)
         mixer_available = bool(mixer_roles) and self.service.mix_preview_version_available(
             track, view.active.key
         )
-        mixer_on = track.track_id in self._mixer_on and mixer_available
+        mixer_on = self._mixer_source_active(track, view)
         mixer_source = self._mixer_source(track.track_id) if mixer_on else None
         mixer_target = self.service.mix_preview_target(track.track_id) if mixer_on else None
         waveform_key = self._waveform_key(track, current, mixer_on)
@@ -2183,11 +2307,7 @@ class WorkspacePage:
         unavailable = self._preview_unavailable(
             track.track_id, current.preview if current is not None else None
         )
-        playable = (
-            mixer_source is not None
-            if mixer_on
-            else current is not None and current.preview is not None and not unavailable
-        )
+        playable = self._transport_playable(track, view)
         if mixer_on:
             # A first render has no source yet; naming it as the mix would make
             # an empty player look ready to play.
@@ -2223,6 +2343,11 @@ class WorkspacePage:
                 .mark("transport-play")
             )
             self._apply_play_enabled(play, available=playable)
+            apply_hint(
+                play,
+                PLAY_PAUSE,
+                enabled=shortcuts_on and playable and self._playback_allowed(),
+            )
             with ui.element("div").classes("sf-transport-main"):
                 with ui.element("div").classes("sf-transport-line"):
                     ui.label(now_text).classes("sf-now-title").mark("now-playing")
@@ -2306,10 +2431,13 @@ class WorkspacePage:
                         .mark("seek")
                     )
                     seek.on("input", self._seek, js_handler=SEEK_PROGRESS_JS)
-                    if not (
-                        self._playback_allowed()
-                        and (mixer_source is not None if mixer_on else current is not None)
-                    ):
+                    seek_ready = self._seek_ready(track, view)
+                    apply_hint(
+                        seek,
+                        (SEEK, SEEK_FINE),
+                        enabled=shortcuts_on and seek_ready,
+                    )
+                    if not seek_ready:
                         seek.props("disabled")
                     self._seek_input = seek
                     self._section_handle(
@@ -2361,7 +2489,7 @@ class WorkspacePage:
             with ui.element("div").classes("sf-transport-right"):
                 with ui.element("div").classes("sf-ab"):
                     ui.label(i18n.t("page.ab_label")).classes("sf-ab-label").mark("ab-label")
-                    (
+                    original = (
                         ui.button(
                             i18n.t("common.original"),
                             on_click=lambda _=None: self._select_ab(track, "original"),
@@ -2370,7 +2498,13 @@ class WorkspacePage:
                         .props("flat dense no-caps")
                         .classes("sf-control" + (" is-active" if active_key == "original" else ""))
                         .mark("ab-original")
-                        .set_enabled(self._playback_allowed())
+                    )
+                    original_enabled = self._playback_allowed()
+                    original.set_enabled(original_enabled)
+                    apply_hint(
+                        original,
+                        AB_ORIGINAL,
+                        enabled=shortcuts_on and original_enabled,
                     )
                     ab = (
                         ui.button(
@@ -2396,7 +2530,9 @@ class WorkspacePage:
                     )
                     if ab_reason is not None:
                         ab.props(f"aria-describedby={AB_REASON_ID}")
-                    ab.set_enabled(ab_version is not None and self._playback_allowed())
+                    ab_enabled = ab_version is not None and self._playback_allowed()
+                    ab.set_enabled(ab_enabled)
+                    apply_hint(ab, AB_RENDER, enabled=shortcuts_on and ab_enabled)
                 if mixer_roles and self._playback_allowed():
                     toggle_label = (
                         i18n.t("page.mixer_toggle")
@@ -2517,6 +2653,15 @@ class WorkspacePage:
             "",
         )
 
+    def _visible_output_rows(self, track: Track, view: TrackOutputView) -> list[OutputRowView]:
+        """The Output rows the card shows, in the order the digits name them."""
+        expanded = track.track_id in self._show_all_stems
+        return [
+            row
+            for row in view.active.outputs
+            if row.key in ("original", "master") or expanded or row.primary
+        ]
+
     def _outputs(self, track: Track, view: TrackOutputView) -> None:
         rows = view.active.outputs
         with ui.element("section").classes("sf-card").mark("outputs"):
@@ -2551,16 +2696,13 @@ class WorkspacePage:
                     clipboard=self.context.clipboard,
                     open_path=self.context.open_path,
                 )
-            expanded = track.track_id in self._show_all_stems
-            for row in rows:
-                if row.key not in ("original", "master") and not expanded and not row.primary:
-                    continue
-                self._output_row(track, row, view.active)
+            for index, row in enumerate(self._visible_output_rows(track, view), start=1):
+                self._output_row(track, row, view.active, index=index)
             secondary_count = sum(
                 1 for row in rows if row.key not in ("original", "master") and not row.primary
             )
             if secondary_count:
-                if expanded:
+                if track.track_id in self._show_all_stems:
                     (
                         ui.button(
                             i18n.t("page.outputs_show_less"),
@@ -2627,7 +2769,14 @@ class WorkspacePage:
         """Whether the browser already failed to load this artifact."""
         return preview is not None and (track_id, preview.key) in self._unavailable_previews
 
-    def _output_row(self, track: Track, row: OutputRowView, version: OutputVersion) -> None:
+    def _output_row(
+        self,
+        track: Track,
+        row: OutputRowView,
+        version: OutputVersion,
+        *,
+        index: int,
+    ) -> None:
         source = self._loaded_source
         playing = (
             self._loaded_track_id == track.track_id
@@ -2638,6 +2787,7 @@ class WorkspacePage:
             and self._is_playing
         )
         unavailable = row.preview is None or self._preview_unavailable(track.track_id, row.preview)
+        shortcuts_on = self.service.keyboard_shortcuts_enabled()
         classes = "sf-output-row"
         if playing:
             classes += " is-playing"
@@ -2654,7 +2804,17 @@ class WorkspacePage:
                 .classes("sf-control sf-control--icon")
                 .mark("output-play", f"output-play-{row.key}")
             )
-            self._apply_play_enabled(play, available=not unavailable)
+            reason = self._apply_play_enabled(
+                play, available=not unavailable, attach_tooltip=not shortcuts_on
+            )
+            apply_hint(
+                play,
+                PLAY_OUTPUT,
+                enabled=shortcuts_on,
+                keys=str(index),
+                aria=str(index),
+                reason=reason,
+            )
             with ui.element("div").classes("sf-output-main"):
                 ui.label(formatting.label_text(row.label)).classes("sf-output-name").mark(
                     "output-label", f"output-label-{row.key}"
@@ -2814,6 +2974,126 @@ class WorkspacePage:
             ab_version.key if ab_version is not None else "original",
         )
 
+    def _on_shortcut_signal(self, event: events.GenericEventArguments) -> None:
+        """Adopt one validated dispatch from the document listener."""
+        dispatch = ShortcutDispatch.from_payload(event.args)
+        if dispatch is not None:
+            self._dispatch_shortcut(dispatch)
+
+    def _dispatch_shortcut(self, dispatch: ShortcutDispatch) -> None:
+        """Run a shortcut through the same page methods the visible control calls."""
+        if not self.service.keyboard_shortcuts_enabled():
+            return
+        # The open dialog owns the window, except its own help key and Escape.
+        dialog = self._shortcuts_dialog
+        if (
+            dialog is not None
+            and dialog.is_open
+            and dispatch.action not in {SHOW_SHORTCUTS, CLOSE_SHORTCUTS}
+        ):
+            return
+        if dispatch.action == SHOW_SHORTCUTS:
+            self._toggle_shortcuts()
+            return
+        if dispatch.action == CLOSE_SHORTCUTS:
+            self._close_shortcuts()
+            return
+        track = self._selected_track()
+        if dispatch.action == AB_ORIGINAL:
+            self._dispatch_ab(track, AB_ORIGINAL)
+            return
+        if dispatch.action == AB_RENDER:
+            self._dispatch_ab(track, AB_RENDER)
+            return
+        if dispatch.action in {MUTE, SOLO}:
+            self._dispatch_mixer(track, dispatch.action)
+            return
+        if track is None or not self._playback_allowed():
+            return
+        if dispatch.action == PLAY_OUTPUT:
+            self._dispatch_output(track, dispatch)
+            return
+        if dispatch.action == PLAY_PAUSE:
+            view = self._effective_view(track)
+            if self._transport_playable(track, view):
+                self._toggle_transport(track.track_id)
+            return
+        if dispatch.action in {SEEK, SEEK_FINE}:
+            view = self._effective_view(track)
+            if self._seek_ready(track, view):
+                self._dispatch_seek(track, dispatch)
+
+    def _dispatch_output(self, track: Track, dispatch: ShortcutDispatch) -> None:
+        """A digit names one visible row; the Output already loaded is left alone."""
+        index = dispatch.output_index
+        if index is None:
+            return
+        rows = self._visible_output_rows(track, self._effective_view(track))
+        if index < 1 or index > len(rows):
+            return
+        row = rows[index - 1]
+        preview = row.preview
+        if preview is None or self._preview_unavailable(track.track_id, preview):
+            return
+        if self._loaded_row_is(track.track_id, preview):
+            return
+        self._toggle_row(track, row)
+
+    def _dispatch_mixer(self, track: Track | None, action: str) -> None:
+        """Toggle the Selected Stem's Mute or Solo through the card's own methods.
+
+        The Mixer card stays editable while Preview is degraded, so M and S must
+        not be gated on playback. With the source off the methods still write
+        the stored state and skip the render.
+        """
+        if track is None:
+            return
+        view = self._effective_view(track)
+        roles = self._mixer_roles(track, view)
+        role = self._selected_stem_role(track.track_id, roles)
+        if role is None:
+            return
+        channel = self._mixer_state(track.track_id, roles).channel(role)
+        if action == MUTE:
+            self._set_mixer_mute(track, view, role, not channel.muted)
+        elif action == SOLO:
+            self._set_mixer_solo(track, view, role, not channel.soloed)
+
+    def _dispatch_ab(self, track: Track | None, action: str) -> None:
+        """The active side is a no-op; the visible buttons keep their old behaviour."""
+        if track is None or not self._playback_allowed():
+            return
+        view = self._effective_view(track)
+        side = "original" if action == AB_ORIGINAL else "render"
+        if side == "original":
+            if view.active.key == "original":
+                return
+        else:
+            ab_version = view.ab_version
+            if ab_version is None or view.active.key == ab_version.key:
+                return
+        self._select_ab(track, side)
+
+    def _dispatch_seek(self, track: Track, dispatch: ShortcutDispatch) -> None:
+        """Seek from the browser's media clock and clamp to the active duration."""
+        position = dispatch.position_s
+        delta = dispatch.delta_s
+        if position is None or delta is None:
+            return
+        view = self._effective_view(track)
+        duration = duration_or(view.active.duration_s, track.duration_s) or 0.0
+        if duration <= 0.0:
+            return
+        target = min(max(position + delta, 0.0), duration)
+        self._position_s = target
+        player = self._player
+        if player is not None and self._player_on_track(track.track_id):
+            player.seek(target)
+        if self._elapsed_label is not None:
+            self._elapsed_label.set_text(formatting.format_duration(target))
+        if self._seek_input is not None:
+            self._seek_input.props(f"value={min(target, self._seek_max)}")
+
     def _select_version(self, track_id: str, key: str) -> None:
         """Switch one Track's active version; position never carries over."""
         track = next(
@@ -2828,6 +3108,8 @@ class WorkspacePage:
         view = self._effective_view(track, key)
         self._active_key[track_id] = view.active.key
         roles = self._mixer_roles(track, view)
+        if roles:
+            self._selected_stem_role(track_id, roles)
         manages_player = self._loaded_track_id == track_id or (
             self._loaded_track_id is None and self._selected_id == track_id
         )
@@ -3140,21 +3422,30 @@ class WorkspacePage:
             else:
                 self._refresh_playback()
 
+    def _loaded_row_is(self, track_id: str, preview: PreviewTarget) -> bool:
+        """Whether the player already carries this Track's Output Preview."""
+        source = self._loaded_source
+        return (
+            self._loaded_track_id == track_id
+            and source is not None
+            and source.is_row
+            and source.key == preview.key
+        )
+
     def _toggle_row(self, track: Track, row: OutputRowView) -> None:
         preview = row.preview
         if preview is None:
             return
+        if row.role in ALL_STEM_ROLES:
+            # A row play names the Stem the next M or S should act on; the
+            # Original and Instrumental are playable but have no Mixer row.
+            self._select_stem(track.track_id, row.role)
         self._remember_section_export(track.track_id, row)
         # A row play is a dry source: leaving the Mixer on would let the next
         # poll reclaim the player, so turn it off while keeping the gains.
         if track.track_id in self._mixer_on:
             self._stop_mixer_for(track.track_id)
-        same = (
-            self._loaded_track_id == track.track_id
-            and self._loaded_source is not None
-            and self._loaded_source.is_row
-            and self._loaded_source.key == preview.key
-        )
+        same = self._loaded_row_is(track.track_id, preview)
         if same and self._is_playing:
             self._pause()
             return
@@ -3334,34 +3625,53 @@ class WorkspacePage:
                 return version.key, TransportSource.for_row(track_id, row.preview)
         return None
 
+    def _player_on_track(self, track_id: str | None) -> bool:
+        """Whether the one player is carrying this Track's loaded source."""
+        source = self._loaded_source
+        return (
+            self._player is not None
+            and source is not None
+            and source.track_id == track_id
+            and self._loaded_track_id == track_id
+        )
+
     def _seek(self, event: events.GenericEventArguments) -> None:
         value = event.args
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             return
         self._position_s = float(value)
-        source = self._loaded_source
-        if (
-            self._player is not None
-            and source is not None
-            and source.track_id == self._selected_id
-            and self._loaded_track_id == self._selected_id
-        ):
-            self._player.seek(self._position_s)
+        player = self._player
+        if player is not None and self._player_on_track(self._selected_id):
+            player.seek(self._position_s)
 
     def _playback_allowed(self) -> bool:
         """Playback is independent of Jobs; only a degraded host blocks it."""
         return self.context.playback_available
 
-    def _apply_play_enabled(self, button: ui.button, *, available: bool = True) -> None:
+    def _apply_play_enabled(
+        self,
+        button: ui.button,
+        *,
+        available: bool = True,
+        attach_tooltip: bool = True,
+    ) -> str | None:
+        """Enable the control and report why it is unavailable, if it is.
+
+        A caller that owns a shortcut hint passes ``attach_tooltip=False`` so the
+        reason and the hint can share one tooltip instead of competing.
+        """
         enabled = available and self._playback_allowed()
         button.set_enabled(enabled)
-        if not enabled:
-            reason = (
-                i18n.t("page.playback_unavailable_tooltip")
-                if not self.context.playback_available
-                else i18n.t("page.outputs_no_preview")
-            )
+        if enabled:
+            return None
+        reason = (
+            i18n.t("page.playback_unavailable_tooltip")
+            if not self.context.playback_available
+            else i18n.t("page.outputs_no_preview")
+        )
+        if attach_tooltip:
             button.tooltip(reason)
+        return reason
 
     def _refresh_playback(self) -> None:
         self._tracks.refresh()
@@ -4424,6 +4734,7 @@ class WorkspacePage:
     def _remove_track(self, track: Track, dialog: ui.dialog) -> None:
         dialog.close()
         self._reset_mixer_for(track.track_id)
+        self._selected_stem.pop(track.track_id, None)
         self._section_export_keys.pop(track.track_id, None)
         self.service.clear_section(track.track_id)
         if self._loaded_track_id == track.track_id:
@@ -4480,6 +4791,7 @@ class WorkspacePage:
                 self.service,
                 on_language_change=self.context.on_language_change or self._reload_page,
                 on_youtube_toggle=self._on_youtube_toggle,
+                on_keyboard_shortcuts_toggle=self._on_shortcuts_toggle,
                 open_path=self.context.open_path,
                 diagnostics=self.context.diagnostics,
                 clipboard=self.context.clipboard,
@@ -4491,8 +4803,29 @@ class WorkspacePage:
             lambda: AboutDialog(self.service, open_path=self.context.open_path).open()
         )
 
+    def _open_shortcuts(self) -> None:
+        self._open_in_dialog_host(self._build_shortcuts_dialog)
+
+    def _build_shortcuts_dialog(self) -> None:
+        dialog = ShortcutsDialog(enabled=self.service.keyboard_shortcuts_enabled())
+        self._shortcuts_dialog = dialog
+        dialog.open()
+
+    def _toggle_shortcuts(self) -> None:
+        dialog = self._shortcuts_dialog
+        if dialog is not None and dialog.is_open:
+            dialog.close()
+            return
+        self._open_shortcuts()
+
+    def _close_shortcuts(self) -> None:
+        dialog = self._shortcuts_dialog
+        if dialog is not None and dialog.is_open:
+            dialog.close()
+
     def _open_in_dialog_host(self, build: Callable[[], None]) -> None:
         """Clear the shared host so at most one app dialog is open at a time."""
+        self._shortcuts_dialog = None
         if self._dialog_host is not None:
             self._dialog_host.clear()
         with self._dialog_host if self._dialog_host is not None else contextlib.nullcontext():
@@ -4505,6 +4838,14 @@ class WorkspacePage:
         self._detail.refresh()
         self._recent.refresh()
         self._sync_actions()
+
+    def _on_shortcuts_toggle(self) -> None:
+        """Update the listener and redraw the transport hints in place."""
+        enabled = self.service.keyboard_shortcuts_enabled()
+        if self._shortcut_state is not None:
+            self._shortcut_state.props(f'data-enabled="{"true" if enabled else "false"}"')
+        self._detail.refresh()
+        self._footer.refresh()
 
     # -- small state --------------------------------------------------------
 

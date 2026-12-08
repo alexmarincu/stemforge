@@ -13,6 +13,7 @@ definition, the definition wins and this table changes.
 
 | English | Romanian | Notes |
 |---|---|---|
+| A/B | **A/B** | Literal feature name. Never **A-B**. |
 | Artifact | **rezultat** | Never **artefact**, which in Romanian also names a spurious signal or defect. |
 | Batch export | **export în lot** | The UI action is **Exportă toate rezultatele**; never **export masiv**. |
 | Cache | **cache** | Kept. Write **cache-ul** with the hyphen. |
@@ -24,6 +25,7 @@ definition, the definition wins and this table changes.
 | Instrumental | **instrumental** | Kept. An Instrumental is not a Stem. |
 | Interface language | **limba interfeței** | The setting label is **Limbă**. |
 | Job | **sarcină** | UI only. Logs and the diagnostics report keep **job**. |
+| Keyboard shortcut | **scurtătură de tastatură** | One key press that runs a control's action; never **hotkey**, **keybinding**, **key binding**, or **accelerator**. |
 | Local file | **fișier local** | A Source origin, not a Track. |
 | Loop | **buclă** | Playback mode that repeats a Section; never **repetare**, **ciclu**, or **A-B**. |
 | Master | **master** | The Render set's master row; the pair badges carry Pitch and Speed. |
@@ -32,6 +34,7 @@ definition, the definition wins and this table changes.
 | Mixer gain | **câștig Mixer** | Applied to Preview and a Mixdown, per Stem, in dB; never **volum** or **fader**. **Nivel** names the Artifact set's presentation gain, not a Mixer gain. |
 | Native file | **fișier importat** | The UI calls it the Imported file; never **fișier brut** or **fișier sursă**. |
 | Original | **original** | The unshifted master in Outputs and A/B. Not the Native file. |
+| Output | **rezultat** | One playable row in the Outputs card; the card is **Rezultate**. Never **piesă** or **canal**. |
 | Outputs | **Rezultate** | The Outputs card. |
 | Partial | **parțial** | Only if a partial file is named. |
 | Pitch shift | **transpunere** | The Pitch & Speed card is **Transpunere și viteză**; the engine is **motor de transpunere**. |
@@ -43,6 +46,7 @@ definition, the definition wins and this table changes.
 | Save original | **Salvează fișierul importat…** | Translated by its object, never **Salvează originalul**, which collides with Original. |
 | Section | **secțiune** | An in/out pair inside one Output version. Never **selecție**, **regiune**, **decupare**, **interval**, or **marker**. |
 | Section export | **export secțiune** | Never **export decupat**, **export regiune**, or **export interval**. |
+| Selected Stem | **Stem-ul selectat** | The one Mixer row the M/S shortcuts act on. Never **Stem focusat**, **Stem activ**, or **focused Stem**. |
 | Semitone | **semiton** | Plural **seminotonuri**. |
 | Separation | **separare** | Verb **Separă**. |
 | Separation model | **model de separare** | Chosen per Separation and recorded with it. The user labels are **Standard**, **Fine-tuned**, and **Șase stemuri**; the technical name (`htdemucs`, `htdemucs_ft`, `htdemucs_6s`) is secondary text. Never **motor**, **algoritm**, or **separator**. |
@@ -201,3 +205,8 @@ The copy policy may test for these forms in the Romanian catalogue:
   **cycle**, and **A-B repeat**.
 - **export decupat**, **export regiune**, or **export interval** for Section export; the English
   equivalents are **trimmed export**, **region export**, **range export**, and **clip export**.
+- **A-B** for the A/B feature; the literal name is **A/B**.
+- **piesă** or **canal** for an Output; **piesă** names a Track.
+- **focused Stem**, **Stem focusat**, or **Stem activ** for the Selected Stem; "focused"
+  already means keyboard focus.
+- **accelerator** for a Keyboard shortcut; the UI term is **scurtătură de tastatură**.

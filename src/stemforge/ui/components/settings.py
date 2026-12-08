@@ -41,6 +41,7 @@ class SettingsDialog:
         *,
         on_language_change: Callable[[str], None] | None = None,
         on_youtube_toggle: Callable[[], None] | None = None,
+        on_keyboard_shortcuts_toggle: Callable[[], None] | None = None,
         open_path: PathOpener | None = None,
         diagnostics: DiagnosticsProvider | None = None,
         clipboard: ClipboardWriter | None = None,
@@ -48,6 +49,7 @@ class SettingsDialog:
         self._service = service
         self._on_language_change = on_language_change
         self._on_youtube_toggle = on_youtube_toggle
+        self._on_keyboard_shortcuts_toggle = on_keyboard_shortcuts_toggle
         self._open_path = open_path
         self._diagnostics = diagnostics
         self._clipboard = clipboard
@@ -199,6 +201,15 @@ class SettingsDialog:
         self._language_row()
         with ui.element("div").classes("sf-setting-row"):
             with ui.element("div").classes("sf-setting-main"):
+                ui.label(i18n.t("settings.keyboard_shortcuts_label")).classes("sf-setting-label")
+            toggle = (
+                ui.switch(value=self._service.keyboard_shortcuts_enabled())
+                .mark("shortcuts-toggle")
+                .props("dense")
+            )
+            toggle.on_value_change(self._apply_keyboard_shortcuts_toggle)
+        with ui.element("div").classes("sf-setting-row"):
+            with ui.element("div").classes("sf-setting-main"):
                 ui.label(i18n.t("settings.youtube_label")).classes("sf-setting-label")
                 ui.label(i18n.t("settings.youtube_hint")).classes("sf-fineprint")
             toggle = (
@@ -255,6 +266,13 @@ class SettingsDialog:
         self._service.set_youtube_enabled(bool(event.value))
         if self._on_youtube_toggle is not None:
             self._on_youtube_toggle()
+
+    def _apply_keyboard_shortcuts_toggle(
+        self, event: ValueChangeEventArguments[bool | None]
+    ) -> None:
+        self._service.set_keyboard_shortcuts_enabled(bool(event.value))
+        if self._on_keyboard_shortcuts_toggle is not None:
+            self._on_keyboard_shortcuts_toggle()
 
     # -- Support -----------------------------------------------------------
 

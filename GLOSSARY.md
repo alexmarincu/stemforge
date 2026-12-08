@@ -2,6 +2,10 @@
 
 The shared vocabulary for StemForge. Definitions are conceptual; implementation details belong in ADRs and tickets.
 
+## A/B
+
+The comparison between a Track's Original and its newest Render at 100% Speed. Switching sides changes the active Output version, so a Section and the Mixer source do not carry across.
+
 ## Artifact
 
 A rendered audio output derived from a Track: a version shifted in pitch, Speed, or both, a Stem, or an export candidate. An Artifact never overwrites the Track's original audio.
@@ -60,6 +64,12 @@ _Avoid_: UI language, language pack.
 
 A long-running local operation with observable progress and cancellation: import, download, decode, Render, Separation, or Export.
 
+## Keyboard shortcut
+
+A key press that invokes a control's action without focusing or clicking that control. A Keyboard shortcut repeats an action the control already offers, creates no state of its own, and yields any key a focused field, slider, Section handle, or open dialog already owns.
+
+_Avoid_: hotkey, keybinding, key binding, accelerator.
+
 ## Loop
 
 A playback mode that repeats a Section instead of continuing past its out point. Loop is not part of a Section and does not affect Section export.
@@ -99,6 +109,12 @@ _Avoid_: Raw file, source file; "original" alone, which names the Outputs card's
 The unshifted master Artifact of a Track, presented first in Outputs. It is the canonical audio at 0 semitones and 100% Speed, not the Native file.
 
 _Avoid_: Source file, raw file.
+
+## Output
+
+One playable row in the Outputs card: the Original or a shifted master, a Stem, or the Instrumental. Outputs are grouped under one Output version; the Instrumental is an Output but not a Stem.
+
+_Avoid_: track, channel.
 
 ## Output version
 
@@ -169,6 +185,12 @@ _Avoid_: trim, selection, region, clip, range, marker.
 An Export of the audio inside a Section, either from one output or from every output that version exports in a batch. It applies the Artifact set's presentation gain and ignores the Mixer; it is never cached and never overwrites.
 
 _Avoid_: trimmed export, clip export, range export, region export.
+
+## Selected Stem
+
+The one Mixer row that the Mute and Solo Keyboard shortcuts act on for a Track. It is a session-only selection, defaults to the first Stem, and changes with the Mixer row the user works in; it is not keyboard focus.
+
+_Avoid_: focused Stem, active Stem.
 
 ## Separation
 
