@@ -292,6 +292,13 @@ def test_the_listener_gives_the_shortcuts_dialog_its_own_keys() -> None:
     assert "__CLOSE_ACTION__" not in js
 
 
+def test_the_listener_claims_keys_in_the_capture_phase() -> None:
+    js = shortcuts.SHORTCUTS_JS
+
+    assert "document.addEventListener('keydown', (event) => {" in js
+    assert "  }, true);\n})();" in js
+
+
 def test_the_listener_parses_as_javascript() -> None:
     deno = shutil.which("deno")
     if deno is None:

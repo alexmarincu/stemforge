@@ -425,6 +425,8 @@ _LISTENER_JS: Final = """
     signal.click();
   };
 
+  // Capture phase: a focused Quasar button handles Space on its own keydown
+  // and stops propagation, so a bubble listener would never claim the key.
   document.addEventListener('keydown', (event) => {
     if (event.ctrlKey || event.altKey || event.metaKey) return;
     const state = document.querySelector('.sf-shortcut-state');
@@ -466,7 +468,7 @@ _LISTENER_JS: Final = """
     }
     lastFire.set(matched.action, now);
     dispatch(matched.action, matched);
-  });
+  }, true);
 })();
 """
 
