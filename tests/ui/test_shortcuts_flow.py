@@ -24,6 +24,7 @@ from media_fake import FakeMedia
 from nicegui import ui
 from nicegui.testing.user_simulation import user_simulation
 
+from stemforge import i18n
 from stemforge.application import ServiceEngines, WorkspaceService
 from stemforge.artifacts import ArtifactStore
 from stemforge.jobs.runner import JobRunner
@@ -34,13 +35,18 @@ from stemforge.ui import page
 from stemforge.ui.shortcuts import (
     AB_ORIGINAL,
     AB_RENDER,
+    CLOSE_SHORTCUTS,
     MUTE,
     PLAY_OUTPUT,
     PLAY_PAUSE,
     SEEK,
     SEEK_FINE,
+    SHORTCUTS,
+    SHOW_SHORTCUTS,
     SOLO,
     ShortcutDispatch,
+    ShortcutGroup,
+    display_caps,
 )
 
 pytestmark = pytest.mark.ui
@@ -1190,3 +1196,145 @@ async def test_the_signal_accepts_the_listener_payload_and_ignores_a_bad_one(
             )
 
         assert workspace_page._is_playing is True
+
+
+async def test_the_footer_keyboard_entry_opens_the_dialog_with_and_without_a_track(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        user.find(marker="open-shortcuts").click()
+        await user.should_see(marker="shortcuts-dialog")
+        user.find(marker="shortcuts-dismiss").click()
+        await asyncio.sleep(0)
+        assert workspace_page._shortcuts_dialog is not None
+        assert workspace_page._shortcuts_dialog.is_open is False
+
+        track_id = await _import(harness, user, workspace_page)
+        user.find(marker=f"track-row-{track_id}").click()
+        await asyncio.sleep(0)
+
+        user.find(marker="open-shortcuts").click()
+        await user.should_see(marker="shortcuts-dialog")
+
+
+async def test_the_help_dispatch_opens_and_toggles_the_dialog(harness: Harness) -> None:
+    async for user, workspace_page in _open_page(harness):
+        _dispatch(user, workspace_page, SHOW_SHORTCUTS)
+        await user.should_see(marker="shortcuts-dialog")
+
+        _dispatch(user, workspace_page, SHOW_SHORTCUTS)
+        assert workspace_page._shortcuts_dialog is not None
+        assert workspace_page._shortcuts_dialog.is_open is False
+
+
+async def test_escape_closes_the_shortcuts_dialog(harness: Harness) -> None:
+    async for user, workspace_page in _open_page(harness):
+        _dispatch(user, workspace_page, SHOW_SHORTCUTS)
+        await user.should_see(marker="shortcuts-dialog")
+
+        _dispatch(user, workspace_page, CLOSE_SHORTCUTS)
+        assert workspace_page._shortcuts_dialog is not None
+        assert workspace_page._shortcuts_dialog.is_open is False
+
+
+async def test_the_dialog_groups_the_full_map_in_table_order(harness: Harness) -> None:
+    async for user, workspace_page in _open_page(harness):
+        _dispatch(user, workspace_page, SHOW_SHORTCUTS)
+        await user.should_see(marker="shortcuts-dialog")
+
+        headings = [
+            element.text
+            for element in sorted(user.find(kind=ui.label).elements, key=lambda item: item.id)
+            if "sf-card-title" in element.classes
+        ]
+        assert headings == [i18n.t(f"shortcut.group.{group.value}") for group in ShortcutGroup]
+
+        for item in SHORTCUTS:
+            assert _only(user, f"shortcut-row-{item.action}") is not None
+            assert _only(user, f"shortcut-action-{item.action}").text == i18n.t(item.label_key)
+            for index, cap in enumerate(display_caps(item)):
+                assert _only(user, f"shortcut-key-{item.action}-{index}").text == cap
+
+        assert _only(user, "shortcut-key-play_pause-0").text == "Space"
+        assert [_only(user, f"shortcut-key-seek-{index}").text for index in range(2)] == ["←", "→"]
+        assert [_only(user, f"shortcut-key-seek_fine-{index}").text for index in range(2)] == [
+            "Shift+←",
+            "Shift+→",
+        ]
+
+
+async def test_the_output_row_reads_as_a_digit_range_with_one_cap(harness: Harness) -> None:
+    async for user, workspace_page in _open_page(harness):
+        _dispatch(user, workspace_page, SHOW_SHORTCUTS)
+        await user.should_see(marker="shortcuts-dialog")
+
+        assert _only(user, "shortcut-key-play_output-0").text == "1–9"  # noqa: RUF001
+        await user.should_not_see(marker="shortcut-key-play_output-1")
+        assert _only(user, "shortcut-key-show_shortcuts-0").text == "?"
+
+
+async def test_the_off_note_keeps_the_map_and_the_footer_entry(harness: Harness) -> None:
+    async for user, workspace_page in _open_page(harness):
+        with user:
+            harness.service.set_keyboard_shortcuts_enabled(False)
+            workspace_page._on_shortcuts_toggle()
+        await asyncio.sleep(0)
+
+        _dispatch(user, workspace_page, SHOW_SHORTCUTS)
+        assert workspace_page._shortcuts_dialog is None
+
+        entry = _only(user, "open-shortcuts")
+        assert bool(entry.enabled) is True
+        assert "aria-keyshortcuts" not in entry.props
+        assert _tooltips(user, entry) == [i18n.t("shortcut.title")]
+
+        user.find(marker="open-shortcuts").click()
+        await user.should_see(marker="shortcuts-dialog")
+        await user.should_see(i18n.t("shortcut.off_note"))
+        await user.should_see(marker="shortcuts-off-note")
+        await user.should_see(marker="shortcut-row-play_pause")
+        await user.should_see(marker="shortcut-row-show_shortcuts")
+
+
+async def test_the_footer_entry_carries_the_help_key_only_while_shortcuts_are_on(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        entry = _only(user, "open-shortcuts")
+        assert entry.props["aria-keyshortcuts"] == "?"
+        assert _tooltips(user, entry) == ["Keyboard shortcuts (?)"]
+
+        with user:
+            harness.service.set_keyboard_shortcuts_enabled(False)
+            workspace_page._on_shortcuts_toggle()
+        await asyncio.sleep(0)
+
+        entry = _only(user, "open-shortcuts")
+        assert "aria-keyshortcuts" not in entry.props
+        assert _tooltips(user, entry) == [i18n.t("shortcut.title")]
+
+
+async def test_settings_and_about_replace_the_shortcuts_dialog(harness: Harness) -> None:
+    async for user, workspace_page in _open_page(harness):
+        _dispatch(user, workspace_page, SHOW_SHORTCUTS)
+        await user.should_see(marker="shortcuts-dialog")
+
+        with user:
+            workspace_page._open_settings()
+        await user.should_see(marker="settings-dialog")
+        assert workspace_page._shortcuts_dialog is None
+
+        with user:
+            workspace_page._open_shortcuts()
+        await user.should_see(marker="shortcuts-dialog")
+        await user.should_not_see(marker="settings-dialog")
+
+        with user:
+            workspace_page._open_about()
+        await user.should_see(marker="about-dialog")
+        assert workspace_page._shortcuts_dialog is None
+
+        with user:
+            workspace_page._open_shortcuts()
+        await user.should_see(marker="shortcuts-dialog")
+        await user.should_not_see(marker="about-dialog")
