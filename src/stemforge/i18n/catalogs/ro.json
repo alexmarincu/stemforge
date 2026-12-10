@@ -491,6 +491,20 @@
   "preflight.fatal_title": "StemForge nu poate porni",
   "preflight.logs_unavailable": "Jurnalele nu sunt disponibile.",
   "preflight.ok": "OK",
+  "restore.body": "Redeschide piesele deschise ultima dată, cu versiunea rezultatului selectată.",
+  "restore.not_now": "Nu acum",
+  "restore.partial_failure": {
+    "one": "{count} piesă nu a putut fi restabilită.",
+    "few": "{count} piese nu au putut fi restabilite.",
+    "other": "{count} de piese nu au putut fi restabilite."
+  },
+  "restore.pruned": {
+    "one": "{count} piesă lipsește din cache.",
+    "few": "{count} piese lipsesc din cache.",
+    "other": "{count} de piese lipsesc din cache."
+  },
+  "restore.restore_selected": "Restabilește selecția",
+  "restore.title": "Restabilește piesele deschise",
   "role.bass": "Bas",
   "role.drums": "Tobe",
   "role.guitar": "Chitară",
