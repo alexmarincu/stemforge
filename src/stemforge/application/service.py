@@ -10,7 +10,7 @@ and injectable placeholders for the ArtifactStore, JobRunner, and engine adapter
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
@@ -40,7 +40,7 @@ from stemforge.pipeline.mixdown_job import MixdownSnapshot
 from stemforge.pipeline.model_job import Transport
 from stemforge.platform import resources
 from stemforge.platform.paths import AppPaths
-from stemforge.settings import RecentFile, SettingsStore
+from stemforge.settings import RecentFile, RestoreEntry, SettingsStore
 
 from .collaborators.cache import CacheService
 from .collaborators.export import ExportService
@@ -50,6 +50,7 @@ from .collaborators.model import ModelService
 from .collaborators.pitch import PitchService
 from .collaborators.preview import PreviewService
 from .collaborators.recent import RecentService
+from .collaborators.restore import RestoreService
 from .collaborators.section import SectionService
 from .collaborators.separation import SeparationService
 from .collaborators.youtube import YouTubeService
@@ -65,6 +66,8 @@ from .views import (
     PitchSet,
     PreviewTarget,
     RemoveOutcome,
+    RestoreOfferView,
+    RestoreOutcome,
     SavedOriginal,
     SectionView,
     SeparationModelView,
@@ -119,12 +122,14 @@ class WorkspaceService:
         self._ledger = JobLedger(self._runner, self._state.lock)
         self._cache = CacheService(self._artifacts)
         self._model = ModelService(self._settings, self._catalog, self._ledger, model_transport)
+        self._restore = RestoreService(self._settings, self._artifacts, self._state)
         self._imports = ImportService(
             self._settings,
             self._artifacts,
             self._ledger,
             self._state,
             self._engines.media,
+            on_track_added=self._restore.project,
         )
         self._youtube = YouTubeService(
             self._settings,
@@ -269,6 +274,7 @@ class WorkspaceService:
             self._cache.release_reference(track.source_id)
             still_live = self._cache.is_live(track.source_id)
             self._ledger.forget(owned)
+        self._restore.forget(track.track_id)
         if still_live:
             return RemoveOutcome(track=track, cache_removed=False)
         report = self._cache.remove_source(track.source_id)
@@ -305,11 +311,50 @@ class WorkspaceService:
 
     def clear_cache(self) -> ClearReport:
         """Delete every non-live cached artifact plus the tool caches."""
-        return self._cache.clear_cache()
+        report = self._cache.clear_cache()
+        self._restore.prune_after_clear()
+        return report
 
     def clear_recent(self) -> None:
         """Clear the recent-files list; cached audio is untouched."""
         self._recent.clear_recent()
+
+    # -- Restore -----------------------------------------------------------
+
+    def restore_offer(self) -> RestoreOfferView:
+        """The validated launch offer, newest first, with invalid entries pruned.
+
+        Validation reads committed manifests metadata-only, so it belongs after
+        the startup ``sweep_stale`` and ``enforce_cache_cap`` passes; computing
+        it lazily when the page builds naturally runs after both. An absent
+        cache root makes the offer unavailable and leaves the record intact.
+        """
+        return self._restore.offer()
+
+    def restore_tracks(self, source_ids: Collection[str]) -> RestoreOutcome:
+        """Reopen the selected recorded Tracks from committed cache manifests.
+
+        No Job, origin read, network request, or Recent write happens here. The
+        record is re-projected from the resulting Workspace, so a partial
+        Restore keeps only the Tracks that opened and drops unselected entries.
+        """
+        return self._restore.restore(source_ids)
+
+    def clear_restore(self) -> None:
+        """Forget the Restore record; Recent files and cached audio are untouched."""
+        self._restore.clear()
+
+    def remember_output_version(self, track_id: str, version_key: str) -> None:
+        """Record one Track's selected Output version and re-project the record."""
+        self._restore.remember(track_id, version_key)
+
+    def restore_count(self) -> int:
+        """The recorded entry count, without validating or scanning the cache."""
+        return self._restore.count()
+
+    def restore_entries(self) -> tuple[RestoreEntry, ...]:
+        """The recorded entries in rail order, without validating them."""
+        return self._restore.entries()
 
     # -- Outputs -----------------------------------------------------------
 

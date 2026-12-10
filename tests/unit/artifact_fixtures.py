@@ -6,7 +6,7 @@ import hashlib
 import json
 from collections.abc import Mapping
 
-from stemforge.artifacts import ArtifactStore, SourceArtifact
+from stemforge.artifacts import ArtifactStore, RenderArtifact, SourceArtifact
 from stemforge.domain.waveform import (
     WAVEFORM_BUCKET_COUNT,
     Waveform,
@@ -25,8 +25,20 @@ def file_entry(name: str, role: str, data: bytes) -> Mapping[str, object]:
     }
 
 
-def commit_source(store: ArtifactStore, source_id: str) -> SourceArtifact:
-    """Commit one source with a canonical WAV, a preview, and its Waveform."""
+def commit_source(
+    store: ArtifactStore,
+    source_id: str,
+    *,
+    title: str = "Song",
+    artist: str = "Artist",
+    origin: str = "/music/song.wav",
+    origin_kind: str = "file",
+) -> SourceArtifact:
+    """Commit one source with a canonical WAV, a preview, and its Waveform.
+
+    The manifest records the supplied origin and origin kind, so a rebuilt Source
+    can be asserted against what the import fixture wrote.
+    """
     staging = store.stage(f"job-source-{source_id}")
     canonical = b"canonical-audio"
     preview = b"original-preview"
@@ -43,11 +55,49 @@ def commit_source(store: ArtifactStore, source_id: str) -> SourceArtifact:
             "schema_version": 1,
             "kind": "source",
             "source_id": source_id,
-            "metadata": {"title": "Song", "artist": "Artist"},
+            "origin": origin,
+            "origin_kind": origin_kind,
+            "content_hash": source_id,
+            "metadata": {"title": title, "artist": artist},
             "files": [
                 file_entry("canonical.wav", "canonical", canonical),
                 file_entry("original_preview.mp3", "preview", preview),
                 file_entry("original_waveform.json", waveform_role("original"), waveform),
             ],
+        },
+    )
+
+
+def commit_render_set(
+    store: ArtifactStore,
+    source_id: str,
+    *,
+    render_key: str = "render-restore",
+    preview: bool = False,
+) -> RenderArtifact:
+    """Commit one minimal original-scope Render set for another Source.
+
+    ``preview`` adds the shifted master's preview so a restored Track can be
+    played through its Render.
+    """
+    staging = store.stage(f"job-render-{render_key}")
+    data = f"render-{render_key}".encode()
+    (staging / "original.wav").write_bytes(data)
+    files = [file_entry("original.wav", "original", data)]
+    if preview:
+        preview_data = f"render-{render_key}-preview".encode()
+        (staging / "original_preview.mp3").write_bytes(preview_data)
+        files.append(file_entry("original_preview.mp3", "original_preview", preview_data))
+    return store.commit_render(
+        staging,
+        render_key,
+        {
+            "schema_version": 2,
+            "kind": "render",
+            "render_key": render_key,
+            "source_id": source_id,
+            "scope": "original",
+            "semitones": 3,
+            "files": files,
         },
     )

@@ -217,15 +217,15 @@ contract.
 
 | Unit | Responsibility | Key modules | Allowed dependencies |
 |---|---|---|---|
-| `ui` (package) | The NiceGUI page, theme tokens, formatting helpers, the error-code-to-catalogue mapping, failure view, feature cards, and the Export sheet with its Mixdown mode. The Outputs card renders the application's joined Track view; it owns no copy. | `page.py`, `theme.py`, `formatting.py`, `failure.py`, `toast.py`, `components/` | `application`, `integration`, `domain`, `errors`, `i18n` |
-| `application` (package) | The UI's one facade, shared Workspace state, Job ledger, per-feature collaborators including the session Section, temporary-mix Preview, and the Export and Mixdown freeze/submit seam, and the Outputs card's joined read. | `service.py` (`WorkspaceService`), `state.py` (`WorkspaceState`, `JobLedger`), `views.py`, `outputs.py`, `collaborators/` (including `section.py`, `mix.py`, `export.py`) | `pipeline`, `jobs`, `engines`, `artifacts`, `models`, `settings`, `domain`, `platform`, `errors` |
+| `ui` (package) | The NiceGUI page, theme tokens, formatting helpers, the error-code-to-catalogue mapping, failure view, feature cards, the Restore offer modal, and the Export sheet with its Mixdown mode. The Outputs card renders the application's joined Track view; it owns no copy. | `page.py`, `theme.py`, `formatting.py`, `failure.py`, `toast.py`, `components/` | `application`, `integration`, `domain`, `errors`, `i18n` |
+| `application` (package) | The UI's one facade, shared Workspace state, Job ledger, per-feature collaborators including the Restore projection and cache-only reopen, the session Section, temporary-mix Preview, and the Export and Mixdown freeze/submit seam, and the Outputs card's joined read. | `service.py` (`WorkspaceService`), `state.py` (`WorkspaceState`, `JobLedger`), `views.py`, `outputs.py`, `collaborators/` (including `restore.py`, `section.py`, `mix.py`, `export.py`) | `pipeline`, `jobs`, `engines`, `artifacts`, `models`, `settings`, `domain`, `platform`, `errors` |
 | `integration` (package) | The OS edge: native dialogs, the media route, window configuration, path opener, diagnostics. | `dialogs.py`, `media.py`, `window.py`, `shell.py`, `diagnostics.py`, `assets.py` | `artifacts`, `models`, `settings`, `pipeline.export_names`, `platform`, `errors`, `i18n` |
-| `pipeline` (package) | The Job bodies and pure helpers: import, YouTube import, Separation, Render, Export, Mixdown, Save original, model install, and the shared mix-source resolver. | `import_job.py`, `youtube_job.py`, `separation_job.py`, `pitch_job.py`, `export_job.py`, `export_batch_job.py`, `mix_source.py`, `mixdown_job.py`, `save_original_job.py`, `export_names.py`, `model_job.py`, `gain.py`, `source_manifest.py` | `jobs`, `engines`, `artifacts`, `models`, `settings`, `domain`, `worker_protocol`, `errors` |
+| `pipeline` (package) | The Job bodies and pure helpers: import, YouTube import, Separation, Render, Export, Mixdown, Save original, model install, the shared mix-source resolver, and the shared Source reconstruction from committed manifests. | `import_job.py`, `youtube_job.py`, `separation_job.py`, `pitch_job.py`, `export_job.py`, `export_batch_job.py`, `mix_source.py`, `mixdown_job.py`, `save_original_job.py`, `export_names.py`, `model_job.py`, `gain.py`, `source_manifest.py` (`source_from_artifact`) | `jobs`, `engines`, `artifacts`, `models`, `settings`, `domain`, `worker_protocol`, `errors` |
 | `jobs` (package) | Job values, the runner thread, immutable snapshots, cancellation. | `job.py`, `runner.py`, `models.py` | `domain`, `platform`, `errors` |
 | `engines` (package) | Adapters for FFmpeg/ffprobe, Rubber Band, the Separation worker, and yt-dlp. | `media.py`, `pitch.py`, `separation.py`, `youtube.py` | `domain`, `worker_protocol`, `platform`, `errors` |
 | `artifacts.py` (module) | The cache layout, manifest parsing, staging, promotion, lookup, and LRU eviction. | `ArtifactStore` | `platform`, `errors` |
 | `models` (package) | The pinned model records, the catalog of per-model stores, and the durable weights store. | `spec.py`, `catalog.py`, `store.py`, `models.lock.json` | `domain`, `platform`, `errors` |
-| `settings.py` (module) | The one persisted JSON document: recent files, cache cap, consents, export directory, Interface language, preferred Separation model. | `SettingsStore` | `models`, `domain`, `platform`, `errors`, `i18n` |
+| `settings.py` (module) | The one persisted JSON document: recent files, the Restore record, cache cap, consents, export directory, Interface language, preferred Separation model. | `SettingsStore` | `models`, `domain`, `platform`, `errors`, `i18n` |
 | `domain` (package) | Immutable domain values and pure aggregates: Source, Track, Workspace, roles, the Section boundary model, cancellation. | `models.py`, `workspace.py`, `roles.py`, `section.py`, `cancellation.py` | `errors` |
 | `workers` (package) | The executable worker entry point; the only place torch and Demucs are imported. | `__init__.py` (`dispatch`), `separation.py` | `worker_protocol`, `platform`, `errors` |
 | `worker_protocol.py` (module) | The JSONL event names, parser, exit codes, and block arithmetic shared across the process boundary. | `parse_event`, `format_event` | Standard library only |
@@ -246,14 +246,18 @@ outside the layer contract:
 
 | Type | Location | Contract |
 |---|---|---|
-| `WorkspaceService` | `application/service.py` | The only API the UI may call. It wires the stores, runner, engines, settings, and collaborators, and keeps the cross-feature operations `remove_track` and `open_recent`. |
+| `WorkspaceService` | `application/service.py` | The only API the UI may call. It wires the stores, runner, engines, settings, and collaborators, and keeps the cross-feature operations `remove_track`, `open_recent`, the Restore offer/restore/clear, and `remember_output_version`. |
 | `JobRunner` | `jobs/runner.py` | Owns the FIFO queue, the single active Job, dedupe by `Job.identity`, cancellation, and immutable `JobSnapshot` publication. |
 | `Job`, `JobContext` | `jobs/job.py` | A `Job` is a kind, a non-empty identity tuple, a title, and a callable. `JobContext` is the pipeline-facing seam: progress, cancel token, and a Job-scoped logger. |
 | `ArtifactStore` | `artifacts.py` | The only writer of artifact files. It owns `sources/`, `renders/`, `staging/`, manifests, promotion, lookup, and LRU eviction. |
 | `ModelCatalog` | `models/catalog.py` | Every pinned model in pin order, each with its spec, its own store, and a cheap status. The preferred model resolves against it; the card's selector offers every pinned model. |
 | `Workspace` | `domain/workspace.py` | The ordered, session-scoped set of Tracks; one Track per Source; snapshots are immutable. It is pure: the service owns locking. |
 | `Track`, `Source` | `domain/models.py` | Immutable identity and on-disk locations. `Track` is the session handle; `Source` is the imported audio record. |
-| `SettingsStore` | `settings.py` | Reads and writes one JSON document atomically; recent files, cache cap, export directory, Interface language, preferred Separation model, model consent, and YouTube consent. |
+| `Source` reconstruction | `pipeline/source_manifest.py` | `source_from_artifact` rebuilds a `Source` from one committed manifest, preserving the recorded origin, origin kind, metadata, gain, paths, downmix flag, and content hash. Local import, YouTube import, and Restore share it. |
+| `RestoreEntry` | `settings.py` | One Track's place in the persisted Restore record: Source id, selected Output version key, and rail position. The record is capped at 50 and read leniently. |
+| `RestoreService` | `application/collaborators/restore.py` | Projects the Workspace into the record, validates the metadata-only offer, reopens Tracks from committed manifests without a Job, and owns clear and Clear-cache pruning. |
+| `RestoreOfferView`, `RestoreOutcome` | `application/views.py` | The offer (availability, newest-first candidates, pruned count) and the restore result (opened Tracks with their version keys, skipped count). |
+| `SettingsStore` | `settings.py` | Reads and writes one JSON document atomically; recent files, the Restore record, cache cap, export directory, Interface language, preferred Separation model, model consent, and YouTube consent. |
 | `AppPaths` | `platform/paths.py` | The six writable roots: `data`, `cache`, `logs`, `models`, `config`, `webview`; construction never touches disk. |
 | `PreflightReport` | `platform/preflight.py` | The six startup checks, exit-code mapping, degraded/fatal state, and JSON/human rendering. |
 | `worker_protocol` | `worker_protocol.py` | Event names, `parse_event`/`format_event`, exit codes, output-name validation, and `block_count`. |
@@ -269,9 +273,9 @@ outside the layer contract:
 | `CodedText` | `domain/progress.py` | English text plus a stable stage/detail code and template context. It stays a `str` for logs and the headless CLI; `.text` is the plain form and `.code`/`.context` drive rendering. |
 
 The application facade is also the composition root: it constructs `WorkspaceState`,
-`JobLedger`, `ArtifactStore`, `ModelCatalog`, and the eleven collaborators, including the
-Section state and Mixer preview services. A collaborator receives explicit dependencies
-and never holds the facade.
+`JobLedger`, `ArtifactStore`, `ModelCatalog`, and the twelve collaborators, including the
+Restore service, Section state, and Mixer preview services. A collaborator receives explicit
+dependencies and never holds the facade.
 
 ### 5.4 Where changes belong
 
@@ -283,6 +287,7 @@ and never holds the facade.
 | Add or reorder an Output | `domain/roles.py` (`presentation_roles`, `non_vocal_roles`), `application/outputs.py`, `application/views.py`, and the card's copy. | The card and batch Export read the committed or rendered artifact's own Stem roles through `presentation_roles`; the page renders the joined view and never re-derives preview or export keys. |
 | Add a UI card | `ui/components/<name>.py`, composition in `ui/page.py`, matching copy keys in `i18n/catalogs/en.json` and `ro.json`, formatting in `ui/formatting.py`, and calls on `WorkspaceService`. | The UI may import only `application`, `integration`, `domain`, `errors`, and `i18n`; it must render from snapshots and never mutate a store directly. |
 | Change the cache policy | `platform/storage.py` (`DEFAULT_CACHE_CAP_BYTES`), `artifacts.py` (`plan_evictions`, `enforce_cap`, `sweep_stale`), `settings.py` (`cache_cap_bytes`), and Settings copy. | Eviction is whole-set, oldest-first, and never touches a live Source or its renders. Only Remove, LRU under the cap, and Clear cache delete cached audio. |
+| Change the Restore offer or record | `settings.py` (`RestoreEntry`, `RESTORE_MAX_ENTRIES`), `application/collaborators/restore.py`, `application/service.py`, `application/views.py`, `ui/page.py`, `ui/components/settings.py`, and the catalogues. | The record is an additive projection of the Workspace, capped at 50. Validation is metadata-only after the startup sweep and cache cap. Restore opens from committed manifests with no Job, origin read, network call, or Recent write; Remove keeps its deletion and Clear cache prunes the record. |
 | Add a platform check | `platform/preflight.py` (`CHECK_*`, `CheckResult`, `run_preflight`, `_exit_code_for`), `platform/binaries.py` or `resources.py` if it tests a file, `run.sh` fallback if it is non-fatal, and packaging notes. | Resource warnings never block launch; a fatal check maps to a stable exit code and a fatal message; a degraded capability is announced. |
 
 ## 6. Runtime View
@@ -321,6 +326,8 @@ sequenceDiagram
     Main->>UI: configure page, window, media route
     Main->>UI: ui.run(native=true)
     UI->>App: on_startup -> runner.start()
+    UI->>App: page build -> restore_offer
+    App-->>UI: validated offer or unavailable
     Note over UI,App: poll snapshots every 400 ms
     UI->>App: on_shutdown -> runner.stop(), settings.save()
 ```
@@ -331,6 +338,10 @@ the application facade, the engine adapters, integration modules, logging, setti
 `ui.page`; `workers/separation.py` imports torch and Demucs inside `run()`. The frozen
 contract adds `multiprocessing.freeze_support()` first in the main guard, so the
 re-invoked worker does not re-run the app.
+
+The page asks `WorkspaceService.restore_offer` while it builds, which is after
+`sweep_stale()` and `enforce_cache_cap()` have returned. The offer reads committed
+manifests metadata-only and starts no Job; the modal is the only user-visible result.
 
 ### 6.2 Headless modes
 
@@ -768,8 +779,8 @@ Startup recovery is a sweep, not a resume.
 | `*.partial*` under `sources/` and `renders/` | Deleted. Partials are never playable or exported. |
 | `.*.old-*` replacement residue | Deleted. A crashed replacement leaves the aside directory behind. |
 | Committed Sources, Separations, and Renders | Kept. Manifests are the source of truth; a set with an invalid manifest is treated as absent, not deleted. |
-| Settings, recent list, model weights | Kept. The model download's own `.partial` is kept and resumed, not swept. |
-| Open Workspace | Empty. The Workspace is session-scoped; the cache is not. |
+| Settings, recent list, Restore record, model weights | Kept. The model download's own `.partial` is kept and resumed, not swept. |
+| Open Workspace | Empty. The Workspace is session-scoped; the cache is not. The Restore offer may re-add the Tracks most recently open after the sweep and cap. |
 | Job history | Empty. The runner's in-memory history is gone. |
 | Job logs | Pruned to the newest 20 and seven days by the runner's retention sweep. |
 
@@ -777,6 +788,52 @@ If the sweep deleted anything, the page shows a recovery banner; otherwise the l
 silent. A crash cannot leave a stale instance lock because the OS drops the advisory lock
 when the process exits. The cache is never treated as garbage just because no Track
 references it.
+
+### 6.10 Restore
+
+Restore is an offer, not automatic persistence. The Workspace still starts empty, and the
+Tracks most recently open are described by one additive record in `settings.json`: per
+Track a Source id, the selected Output version key (`original` or a Render key), and its
+rail position, capped at 50. The record is a projection of the Workspace and is rewritten
+as a whole on every add, Remove, Output-version change, and fallback to Original. It stores
+no audio, names, folders, tags, search, or Mixer state, and it is never a live cache
+reference.
+
+At page build, when the Workspace is empty and the process has not dismissed the offer,
+the page calls `WorkspaceService.restore_offer`. Validation is metadata-only and runs
+after `sweep_stale()` and `enforce_cache_cap()`, so an entry evicted by the cap is already
+gone. Each entry is checked with `ArtifactStore.find_source`; a missing or corrupt Source
+is pruned, the survivors are renumbered and written back, and the offer lists them newest
+first with the Track title, origin kind, and selected version key; the modal itself shows
+only the checkbox, title, and origin icon. A missing cache root
+or `sources/` directory means the cache is unreadable rather than empty: the offer is
+unavailable and the record is left intact. A malformed record field or entry reads as
+absent without corrupt-settings recovery. A selected Render is not validated at offer
+time.
+
+The launch modal lists one checkbox per Track, all checked. **Restore selected** opens the
+chosen Tracks in recorded rail order through `RestoreService`; each Source is rebuilt with
+`source_from_artifact` from its committed `source.json` and each selected Render is resolved
+from its committed manifest. A restored Track is retained and its Source and selected
+Render `.used` markers are touched. No Job is submitted, no origin file or URL is read, no
+network call is made, and no Recent entry is written, so a moved local file and an offline
+YouTube Source both reopen from the cache. A selected Render whose manifest or Source no
+longer resolves opens Original and the record is healed to `original`; every other version
+switch and fallback also writes the effective key. The record is re-projected from the
+resulting Workspace, so a partial Restore keeps only the Tracks that opened; the page shows
+a warning toast with the skipped count, while a full success shows no toast. The newest
+chosen Track is selected in the detail pane.
+
+**Not now**, the close control, Escape, and the backdrop all dismiss the offer for the
+process and keep the record; a page reload does not re-ask. The modal's quiet **Clear
+list** clears only the record, closes to the normal empty state, and toasts; cached audio,
+Recent files, and user files are untouched. Settings → Storage has the same action in a
+**Restore list** row after Clear recent files: it shows the recorded count and "from last
+time" hint, or "Nothing to restore" with a disabled Clear when empty, and it never
+re-validates or scans manifests. Clear cache deletes every non-live set and then prunes
+the record to the Sources that survived. Remove is unchanged: it deletes the Source
+subtree and its renders when nothing else uses them, and the record never prevents that
+deletion.
 
 ## 7. Deployment View
 
@@ -901,7 +958,7 @@ construction never touches disk.
 | `cache` | `~/.cache/stemforge` | `%LOCALAPPDATA%\StemForge\Cache` | Sources, renders, staging, tmp, yt-dlp cache, eviction journal. |
 | `logs` | `~/.local/state/stemforge/log` | `%LOCALAPPDATA%\StemForge\Logs` | App log and per-Job logs. |
 | `models` | `<data>/models` | `<data>\models` | Downloaded weights and the install marker. |
-| `config` | `~/.config/stemforge` | `%LOCALAPPDATA%\StemForge` | `settings.json`, `instance.lock`, NiceGUI storage secret. |
+| `config` | `~/.config/stemforge` | `%LOCALAPPDATA%\StemForge` | `settings.json` (including the Restore record), `instance.lock`, NiceGUI storage secret. |
 | `webview` | `<data>/webview` | `<data>\webview` | pywebview's persistent storage. |
 
 `STEMFORGE_HOME` replaces every root with one portable layout:
@@ -1004,15 +1061,26 @@ uploads, or writes itself; `--report PATH` is the only writer.
 aside as `settings.corrupt-<stamp>.json` and defaults are recreated. The schema is
 versioned.
 
-The document holds the ten-entry MRU recent list, the last export directory, the
-first-run flag, the Interface language preference, the cache cap, the preferred
-Separation model, the model consent (with its notice version), the YouTube toggle, and the
-YouTube notice acknowledgement. A consent older than the bundled notice version is treated
-as absent. An unknown or wrong-typed language value falls back to `system` without moving
-the document aside; an unknown preferred model falls back to Standard the same way.
+The document holds the ten-entry MRU recent list, the Restore record, the last export
+directory, the first-run flag, the Interface language preference, the cache cap, the
+preferred Separation model, the model consent (with its notice version), the YouTube
+toggle, and the YouTube notice acknowledgement. A consent older than the bundled notice
+version is treated as absent. An unknown or wrong-typed language value falls back to
+`system` without moving the document aside; an unknown preferred model falls back to
+Standard the same way.
+
+The Restore record is an additive list of up to 50 `(source_id, version_key, position)`
+entries. A missing or malformed field reads empty and a malformed entry is skipped, so
+neither moves an otherwise valid document aside; the parser sorts by position and drops
+duplicates, and every write renumbers the positions from zero. It is rewritten as a whole
+whenever the Workspace or a selected Output version changes. It is a projection, not cache
+state: the entries name Source ids and version keys only, and validation prunes an entry
+whose Source no longer resolves.
 
 Settings are separate from the Workspace: the Workspace holds Tracks for this session
-only, while settings, cache, and model store survive restarts.
+only, while settings, cache, and model store survive restarts. The Restore record is the
+one settings field derived from the Workspace, and it reopens Tracks only after the user
+confirms the offer.
 
 ### 8.5 Cache and artifacts
 
@@ -1054,6 +1122,14 @@ oldest-first until `usage + estimate <= cap`, and raises `storage.cache_full` wh
 everything left is live. A live Source protects every Render whose manifest names it.
 Eviction appends to `evictions.jsonl` and never touches the model store or the open
 Workspace.
+
+The Restore record is not part of the cache and never pins it. A record entry holds only a
+Source id and an Output version key; a missing Source is pruned rather than kept alive.
+Remove still releases the session reference and deletes the Source subtree and its renders
+when nothing else uses them, and the record is rewritten without the removed Track.
+Clearing the record deletes no cached audio. Clear cache deletes every non-live Source and
+Render set and then prunes the record to the Sources that survived, so the next launch
+offers none of the deleted Sources.
 
 The Mixer's temporary mix is the one audio file under `tmp/`: a derived Preview with no
 manifest, no cache entry, and no Export. It is deleted when the Mixer state, Output
@@ -1148,8 +1224,9 @@ does the work.
 |---|---|
 | The window opens on a machine without torch or the model | NiceGUI, torch, and Demucs are imported late; `--self-test` proves the runtime without downloading weights. |
 | A 30-minute Separation reports progress and can be cancelled | Eight-minute blocks, monotonic JSONL progress, a cancel token, and the worker's stdin watch plus process-tree termination. |
-| Preview is unavailable but Separation, Export, and Mixdown still work | Preflight marks Preview degraded (exit 4), the page announces it, and no other Job path depends on GStreamer. The Mixer card stays editable, its Mixdown action stays enabled, and the Mixdown Job needs no player. |
+| Preview is unavailable but Separation, Export, and Mixdown still work | Preflight marks Preview degraded (exit 4), the page announces it, and no other Job path depends on GStreamer. The Mixer card stays editable, its Mixdown action stays enabled, and the Mixdown Job needs no player. The Restore offer still opens cached Tracks; only playback is unavailable. |
 | The app works offline after the model is installed | The worker sets `HF_HUB_OFFLINE=1` and reads the verified local weights; local import, Render, Separation, and Export make no network calls. |
+| A restart offers the last open Tracks and reopens them from the cache | The Restore record is projected from the Workspace, validated metadata-only after the startup sweep and cap, and reopened from committed manifests with no Job, origin read, network call, or Recent write; a missing Render falls back to Original. |
 | Cache eviction never closes or corrupts the open Workspace | Live keys protect a Source and its Renders; eviction is whole-set and runs before staging, never over a file a Job holds. |
 | A restart discards only unfinished work | Staging, tmp, partial, and replacement residue are swept; committed manifests, settings, model weights, and recent entries remain. |
 | An import lands completely or not at all | The manifest is written last inside staging and the directory is promoted with one rename. |
@@ -1172,6 +1249,7 @@ does the work.
 | Queued Mixdown after a re-Separation | The frozen fingerprint no longer matches, so the Job fails `export.mixdown_source_changed` and writes nothing. | The action is disabled while a Separation is active or queued; the failure copy tells the user to reopen the sheet and freeze the current Stems. |
 | Clipping warning depends on the Preview | The sheet warns from the last measured post-gain Preview peak; with Preview degraded or never rendered it shows no warning, even when the sum clips. | The Job always measures the sum and records both peaks and `clipping` in the export log; the warning is advisory and never blocks. |
 | MP3 over-scale output | WAV 24 and FLAC 24 saturate at full scale, but the MP3 encoder can preserve a hot sum, so the decoded peak can read above 0 dBFS and players may clamp or distort. | The Clipping warning and the log's post-gain `peak_dbfs` report the condition; no format normalises, so the user lowers the Mixer gain instead. |
+| Restore offer cost on a cold cache | The first page build validates up to 50 Sources before the modal appears. | Validation is metadata-only and runs after the sweep and cap; the measured probe cache took 2.4 ms at 10 Sources and 12.5 ms at 50 on the verification host ([record](docs/verification/restore.md)). |
 
 Known gaps, stated as current limits:
 

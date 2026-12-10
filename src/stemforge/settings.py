@@ -11,7 +11,7 @@ import logging
 import os
 import tempfile
 import threading
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -26,6 +26,7 @@ from stemforge.platform.storage import DEFAULT_CACHE_CAP_BYTES
 
 SCHEMA_VERSION: Final = 1
 MAX_RECENT_FILES: Final = 10
+RESTORE_MAX_ENTRIES: Final = 50
 SETTINGS_FILENAME: Final = "settings.json"
 # The shipped YouTube consent wording has one version.
 YOUTUBE_NOTICE_VERSION: Final = 1
@@ -46,11 +47,21 @@ class RecentFile:
 
 
 @dataclass(frozen=True, slots=True)
+class RestoreEntry:
+    """One Track's place in the persisted Restore record, in rail order."""
+
+    source_id: str
+    version_key: str = "original"
+    position: int = 0
+
+
+@dataclass(frozen=True, slots=True)
 class Settings:
     """The complete persisted settings document."""
 
     schema_version: int = SCHEMA_VERSION
     recent: tuple[RecentFile, ...] = ()
+    restore: tuple[RestoreEntry, ...] = ()
     export_dir: Path | None = None
     first_run: bool = True
     # ``system`` resolves the OS locale at each launch; ``en``/``ro`` override it.
@@ -261,6 +272,31 @@ class SettingsStore:
                 return
             self._write_locked(replace(self._settings, recent=()))
 
+    # -- Restore -----------------------------------------------------------
+
+    def restore_entries(self) -> tuple[RestoreEntry, ...]:
+        with self._lock:
+            return self._settings.restore
+
+    def restore_count(self) -> int:
+        with self._lock:
+            return len(self._settings.restore)
+
+    def set_restore(self, entries: Iterable[RestoreEntry]) -> None:
+        """Replace the whole record, keeping its newest entries in rail order."""
+        normalized = _normalize_restore(entries)
+        with self._lock:
+            if normalized == self._settings.restore:
+                return
+            self._write_locked(replace(self._settings, restore=normalized))
+
+    def clear_restore(self) -> None:
+        """Forget the record; Recent files and cached audio are untouched."""
+        with self._lock:
+            if not self._settings.restore:
+                return
+            self._write_locked(replace(self._settings, restore=()))
+
     def set_export_dir(self, directory: Path | None) -> None:
         target = Path(directory).expanduser() if directory is not None else None
         with self._lock:
@@ -308,6 +344,10 @@ class SettingsStore:
             entry for entry in (_parse_recent(item) for item in raw_recent) if entry is not None
         )[:MAX_RECENT_FILES]
 
+        # The record is additive: a damaged field or entry must not move an
+        # otherwise valid document aside, so anything unreadable reads empty.
+        restore = _parse_restore(payload.get("restore", []))
+
         raw_export_dir = payload.get("export_dir")
         if raw_export_dir is None:
             export_dir = None
@@ -341,6 +381,7 @@ class SettingsStore:
         return Settings(
             schema_version=version,
             recent=recent,
+            restore=restore,
             export_dir=export_dir,
             first_run=first_run,
             language=i18n.normalize_preference(payload.get("language", i18n.SYSTEM_PREFERENCE)),
@@ -433,6 +474,14 @@ def _to_payload(settings: Settings) -> dict[str, object]:
                 "last_opened": entry.last_opened.isoformat(),
             }
             for entry in settings.recent
+        ],
+        "restore": [
+            {
+                "source_id": entry.source_id,
+                "version_key": entry.version_key,
+                "position": entry.position,
+            }
+            for entry in settings.restore
         ],
         "export_dir": str(settings.export_dir) if settings.export_dir is not None else None,
         "first_run": settings.first_run,
@@ -530,6 +579,48 @@ def _parse_separation_model(payload: Mapping[str, object]) -> str:
         )
         return MODEL_NAME
     return record if record in pinned else MODEL_NAME
+
+
+def _normalize_restore(entries: Iterable[RestoreEntry]) -> tuple[RestoreEntry, ...]:
+    """Keep the newest entries and renumber their rail positions from zero."""
+    newest = tuple(entries)[-RESTORE_MAX_ENTRIES:]
+    return tuple(replace(entry, position=index) for index, entry in enumerate(newest))
+
+
+def _parse_restore(value: object) -> tuple[RestoreEntry, ...]:
+    """Read the additive record leniently: unreadable parts are simply absent."""
+    if not isinstance(value, list):
+        return ()
+    parsed = [
+        (entry.position, index, entry)
+        for index, item in enumerate(value)
+        if (entry := _parse_restore_entry(item)) is not None
+    ]
+    parsed.sort(key=lambda item: (item[0], item[1]))
+    seen: set[str] = set()
+    entries: list[RestoreEntry] = []
+    for _, _, entry in parsed:
+        if entry.source_id in seen:
+            continue
+        seen.add(entry.source_id)
+        entries.append(entry)
+    return tuple(entries[-RESTORE_MAX_ENTRIES:])
+
+
+def _parse_restore_entry(item: object) -> RestoreEntry | None:
+    if not isinstance(item, dict):
+        return None
+    entry = cast("Mapping[str, object]", item)
+    source_id = entry.get("source_id")
+    version_key = entry.get("version_key")
+    position = entry.get("position")
+    if not isinstance(source_id, str) or not source_id:
+        return None
+    if not isinstance(version_key, str) or not version_key:
+        return None
+    if not isinstance(position, int) or isinstance(position, bool) or position < 0:
+        return None
+    return RestoreEntry(source_id=source_id, version_key=version_key, position=position)
 
 
 def _parse_recent(item: object) -> RecentFile | None:

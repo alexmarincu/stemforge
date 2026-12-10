@@ -584,7 +584,8 @@ and do not use a modal for a failure that belongs inline.
 
 **Anatomy.** Toasts are Quasar notifications with the shell's semantic colours, an eight-second
 lifetime, and a close button. Dialogs are a `ui.dialog` with a `ui.card().classes("sf-card ...")`:
-`sf-export-modal` is `min(480px, 94vw)`, `sf-youtube-modal` is `min(560px, 94vw)`, `sf-settings`
+`sf-export-modal` is `min(480px, 94vw)`, `sf-youtube-modal` and `sf-restore-modal` are
+`min(560px, 94vw)`, `sf-settings`
 names the Settings card, `sf-about` names the About card, `sf-diagnostics` is `min(720px, 94vw)`, and a remove confirmation
 is the plain `sf-card` with an `sf-title` and `sf-lede`. A document dialog reuses
 `sf-about about-document` and shows the text in `pre.sf-licence-text`: mono 11 px, `bg`, a `line`
@@ -592,10 +593,29 @@ border, an 8 px radius, and a 58vh maximum height. The model gate is inline, not
 is a `well` field with a `line2` border, 10 px radius, 6 px gap, and 12 px padding; its title is 13
 px weight 600, its summary 11.5 px, its metadata 10.5 px mono, and its notice 11 px `warn`.
 
+**Restore offer.** `sf-restore-modal` reuses the dialog card, `sf-title`, `sf-lede`, and
+compact footer actions. Under the title and close control sits an `sf-restore-list` column
+that scrolls inside its own box (`max-height: min(55vh, 440px)`, 2 px row gap) so the
+footer stays visible and the page never scrolls. It holds one `sf-restore-row` per Track:
+a dense checkbox, the origin icon (`music_note` for a local file, `movie` for YouTube),
+and the Track title. Rows are newest first and every checkbox starts checked. An optional
+`sf-fineprint` line reports pruned entries. The footer is a quiet flat **Clear list**, a
+flat **Not now**, and the primary **Restore selected**; the close control, Escape, and the
+backdrop all behave as Not now. The card is `min(560px, 94vw)` and has no second surface,
+elevation, or new token.
+
 **States.** A long document scrolls inside its own `pre`, not in the page. The consent dialog is a
 one-time gate; declining disables the YouTube surfaces for the session rather than showing the
-dialog again. The single-mode Export sheet's Imported file block reuses the summary column and
-places one flat action at its start; it is secondary to the format choice and the Export button.
+dialog again. The Restore offer opens only when the Workspace is empty, the record has at
+least one valid entry, and the run has not dismissed it; a page reload does not re-ask.
+Every row starts checked, and unchecking excludes it from the restore. **Restore selected**
+is disabled while no row is checked, so confirming an empty selection changes nothing.
+Dismissing keeps the record; **Clear list** clears only the record, closes to the normal
+empty state, and toasts. A failed entry after confirmation adds a warning toast with the
+count; a full restore closes without a toast. A record with no valid entries shows neither
+the modal nor a note and is pruned. The single-mode Export sheet's Imported file block reuses
+the summary column and places one flat action at its start; it is secondary to the format choice
+and the Export button.
 Section mode replaces that block with the Section facts (In, Out, Length) and, when the version
 has batch targets, a `sf-export-scope` group of two `sf-control` choices: This output and All
 outputs in this version. The chosen scope carries `is-active` and `aria-pressed`; switching to
@@ -617,7 +637,8 @@ change what it will submit.
 `sf-imported-action`, `sf-export-scope`, `sf-export-section-facts`; `sf-mixdown-balance`,
 `sf-mixdown-row`, `is-muted`, `sf-mixdown-stem`, `sf-mixdown-db`, `sf-mixdown-state`; `sf-settings`,
 `sf-about`, `sf-about-mark`, `sf-licence-text`; `sf-youtube-modal`, `sf-gate`,
-`sf-gate-title`, `sf-gate-summary`, `sf-gate-meta`, `sf-gate-notice`.
+`sf-gate-title`, `sf-gate-summary`, `sf-gate-meta`, `sf-gate-notice`; `sf-restore-modal`,
+`sf-restore-list`, `sf-restore-row`, `sf-restore-icon`, `sf-restore-title`.
 
 **Do.** Use a dialog for a flow that needs confirmation: Export, YouTube consent, remove, licence
 documents, diagnostics. Keep the toast for transient acknowledgement.
@@ -632,7 +653,10 @@ padding. `sf-setting-main` is a 2 px-gap column: a 12.5 px weight-550 label and 
 or hint. There is no divider; the spacing carries the grouping. Settings orders Storage, Behaviour,
 and Support; About holds the app mark, the version rows, and the licence rows. Behaviour opens with
 the Language row: a setting row whose action is a dense select offering System, English, and Română
-in their own names. `sf-format-row` is a `well` field
+in their own names. Storage places the Restore list row after Clear recent files: the label is
+**Restore list**, the value is the recorded count with the "from last time" hint or **Nothing to
+restore**, and the action is a flat **Clear list** that is disabled when the count is zero. It
+reads the recorded count only and never scans manifests. `sf-format-row` is a `well` field
 with a `line2` border, 9 px radius, 7 px by 10 px padding, and a 10 px gap: a 12 px radio, a
 `sf-format-main` column with a 12.5 px name and a 10.5 px `muted` size estimate. `sf-yt` is a 7
 px-gap column; `sf-yt-row` is a stretch flex row with an 8 px gap, a dense outlined input, and a
@@ -642,7 +666,9 @@ disclaimer 11 px `dim` at line-height 1.45.
 **States.** A format row is default, hover (`line-hover` border), and active (`accent-line` border,
 `accent-soft` fill, filled `accent` radio with an `accent-deep` inset). A YouTube field is default,
 busy (input and button disabled), declined (disabled with a status line), and error (inline
-`sf-yt-error` plus Details).
+`sf-yt-error` plus Details). The Restore list row is present with a recorded count and a flat
+enabled Clear, or empty with **Nothing to restore** and the Clear disabled; clearing it toasts
+and leaves cached audio and Recent files untouched.
 
 **Classes.** `sf-setting-row`, `sf-setting-main`, `sf-setting-label`; `sf-format-list`,
 `sf-format-row`, `sf-format-radio`, `sf-format-main`, `sf-format-name`, `sf-format-size`,

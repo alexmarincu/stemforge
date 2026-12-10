@@ -13,10 +13,10 @@ from __future__ import annotations
 import errno
 import hashlib
 import shutil
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final, cast
+from typing import Final
 
 from stemforge import errors
 from stemforge.artifacts import (
@@ -26,7 +26,7 @@ from stemforge.artifacts import (
     free_space_requirement,
     require_free_space,
 )
-from stemforge.domain.models import OriginKind, Source, SourceMetadata, Track
+from stemforge.domain.models import OriginKind, Source, Track
 from stemforge.domain.progress import (
     DETAIL_IMPORT_NATIVE_FILE,
     STAGE_IMPORT_DECODING,
@@ -38,7 +38,7 @@ from stemforge.domain.waveform import waveform_role, waveform_sidecar_name
 from stemforge.engines.media import MAX_DURATION_S, CanonicalMetadata, MediaTool
 from stemforge.errors import StemForgeError
 from stemforge.jobs.job import JobContext
-from stemforge.pipeline.source_manifest import source_manifest
+from stemforge.pipeline.source_manifest import source_from_artifact, source_manifest
 from stemforge.pipeline.waveform import measure_and_write_waveform
 
 __all__ = [
@@ -117,7 +117,11 @@ def run_local_import(
         cached = artifacts.find_source(source_id)
         if cached is not None:
             artifacts.touch_source(source_id)
-            source = _source_from_artifact(cached, source_path, source_id)
+            source = source_from_artifact(
+                cached,
+                fallback_origin=str(source_path),
+                fallback_title=source_path.stem,
+            )
             ctx.progress(0.9, stage=STAGE_SAVING, stage_code=STAGE_IMPORT_SAVING)
             track = finalize(source)
             ctx.progress(1.0, stage=STAGE_SAVING, stage_code=STAGE_IMPORT_SAVING)
@@ -193,7 +197,11 @@ def run_local_import(
         artifact = artifacts.commit_source(staging, source_id, manifest)
         staging = None
 
-        source = _source_from_artifact(artifact, source_path, source_id, fallback_title=title)
+        source = source_from_artifact(
+            artifact,
+            fallback_origin=str(source_path),
+            fallback_title=title,
+        )
         ctx.progress(0.95, stage=STAGE_SAVING, stage_code=STAGE_IMPORT_SAVING)
         track = finalize(source)
         ctx.progress(1.0, stage=STAGE_SAVING, stage_code=STAGE_IMPORT_SAVING)
@@ -367,61 +375,3 @@ def _metadata_record(
         "sample_rate": sample_rate,
         "channels": channels,
     }
-
-
-def _source_from_artifact(
-    artifact: SourceArtifact,
-    source_path: Path,
-    source_id: str,
-    *,
-    fallback_title: str | None = None,
-) -> Source:
-    record = _metadata_mapping(artifact.manifest)
-    title = _as_str(record.get("title")) or fallback_title or source_path.stem
-    metadata = SourceMetadata(
-        title=title,
-        artist=_as_str(record.get("artist")),
-        album=_as_str(record.get("album")),
-        duration_s=_as_float(record.get("duration_s")),
-        sample_rate=_as_int(record.get("sample_rate")),
-        channels=_as_int(record.get("channels")),
-    )
-    return Source(
-        source_id=source_id,
-        origin=str(source_path),
-        origin_kind=OriginKind.FILE,
-        metadata=metadata,
-        downmixed=artifact.manifest.get("downmixed") is True,
-        gain_db=artifact.gain_db,
-        native_path=artifact.path_for("native"),
-        canonical_path=artifact.path_for("canonical"),
-        preview_path=artifact.path_for("preview"),
-        cover_path=artifact.path_for("cover"),
-        content_hash=source_id,
-        created_at=artifact.created_at,
-    )
-
-
-def _metadata_mapping(manifest: Mapping[str, object]) -> Mapping[str, object]:
-    raw = manifest.get("metadata")
-    return cast("Mapping[str, object]", raw) if isinstance(raw, Mapping) else {}
-
-
-def _as_str(value: object) -> str:
-    return value if isinstance(value, str) else ""
-
-
-def _as_float(value: object) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    return float(value)
-
-
-def _as_int(value: object) -> int | None:
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
-        return value
-    if isinstance(value, str) and value.strip().isdigit():
-        return int(value)
-    return None
