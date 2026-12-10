@@ -115,6 +115,18 @@ ROMANIAN_AVOIDED = re.compile(
     re.IGNORECASE,
 )
 
+# Restore copy names the feature, its Tracks, their Output versions, and the
+# Cache; it never borrows the Workspace or Recent files vocabulary.
+RESTORE_KEY_PREFIXES = ("restore.", "settings.restore_")
+RESTORE_AVOIDED_ENGLISH = re.compile(
+    r"\b(?:sessions?|projects?|librar(?:y|ies)|recent\s+files)\b",
+    re.IGNORECASE,
+)
+RESTORE_AVOIDED_ROMANIAN = re.compile(
+    r"\b(?:sesiun\w*|proiect\w*|bibliotec\w*|fi[șs]iere(?:le)?\s+recente)\b",
+    re.IGNORECASE,
+)
+
 MIXDOWN_AVOIDED_ENGLISH = re.compile(
     r"\b(?:bounce|custom\s+mix|render\s+mix|mix|volume|fader|level)\b",
     re.IGNORECASE,
@@ -580,6 +592,37 @@ def test_the_romanian_catalog_uses_no_avoided_rendering() -> None:
         for match in ROMANIAN_AVOIDED.finditer(text)
     ]
     assert not violations, "\n".join(f"ro.json {key}: {word!r}" for key, word in violations)
+
+
+def test_restore_copy_uses_the_glossary_terms_in_both_locales() -> None:
+    english = {
+        key: text
+        for key, text in _catalog_values(_load_catalog(ENGLISH_CATALOG))
+        if key.startswith(RESTORE_KEY_PREFIXES)
+    }
+    romanian = {
+        key: text
+        for key, text in _catalog_values(_load_catalog(ROMANIAN_CATALOG))
+        if key.startswith(RESTORE_KEY_PREFIXES)
+    }
+
+    assert english
+    assert romanian
+    assert {
+        key: match.group(0)
+        for key, text in english.items()
+        for match in RESTORE_AVOIDED_ENGLISH.finditer(text)
+    } == {}
+    assert {
+        key: match.group(0)
+        for key, text in romanian.items()
+        for match in RESTORE_AVOIDED_ROMANIAN.finditer(text)
+    } == {}
+    assert "Restore" in english["restore.title"]
+    assert "track" in english["settings.restore_count.other"].lower()
+    assert "Output version" in english["restore.body"]
+    assert "Restabilește" in romanian["restore.title"]
+    assert "piese" in romanian["settings.restore_count.other"]
 
 
 def test_the_romanian_catalog_has_no_cedilla_diacritics() -> None:

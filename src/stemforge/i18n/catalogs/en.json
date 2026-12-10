@@ -482,6 +482,8 @@
   "preflight.logs_unavailable": "Logs are unavailable.",
   "preflight.ok": "OK",
   "restore.body": "Reopen the tracks you had open last time with their selected Output version.",
+  "restore.clear_list": "Clear list",
+  "restore.cleared": "Restore list cleared. Cached audio is kept.",
   "restore.not_now": "Not now",
   "restore.partial_failure": {
     "one": "{count} track could not be restored.",
@@ -577,6 +579,14 @@
   "settings.partial_note": "If StemForge is force-quit during an export, a file ending in .partial may be left beside the destination.",
   "settings.recent_clear": "Clear recent files",
   "settings.recent_cleared": "Recent files cleared.",
+  "settings.restore_clear": "Clear list",
+  "settings.restore_cleared": "Restore list cleared. Cached audio is kept.",
+  "settings.restore_count": {
+    "one": "{count} track from last time",
+    "other": "{count} tracks from last time"
+  },
+  "settings.restore_empty": "Nothing to restore",
+  "settings.restore_label": "Restore list",
   "settings.storage": "Storage",
   "settings.support": "Support",
   "settings.title": "Settings",

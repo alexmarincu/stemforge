@@ -25,7 +25,9 @@ from settings_about_harness import (
 
 from stemforge import errors, i18n
 from stemforge.jobs import Job, JobKind, JobState
+from stemforge.settings import RestoreEntry
 from stemforge.ui import page
+from stemforge.ui.components import settings as settings_component
 
 pytestmark = pytest.mark.ui
 
@@ -49,6 +51,115 @@ async def _wait_until_enabled(user, marker: str) -> None:
     raise AssertionError(f"{marker} stayed disabled")
 
 
+def _storage_row_labels(user) -> list[str]:
+    """The Storage section's setting-row labels, in the order they render."""
+    labels: list[str] = []
+    for row in only_element(user, "settings-dialog").default_slot.children:
+        if "sf-setting-row" not in set(row.classes):
+            continue
+        main = next(
+            (item for item in row.default_slot.children if "sf-setting-main" in set(item.classes)),
+            None,
+        )
+        if main is None:
+            continue
+        label = next(
+            (
+                item
+                for item in main.default_slot.children
+                if "sf-setting-label" in set(item.classes)
+            ),
+            None,
+        )
+        if label is not None:
+            labels.append(label.text)
+    return labels
+
+
+async def test_the_restore_row_follows_clear_recent_and_shows_the_recorded_count(
+    harness: Harness,
+) -> None:
+    # The Sources are absent; the row must show the record, never re-validate it.
+    harness.settings.set_restore(
+        (
+            RestoreEntry(source_id="src-missing-a", position=0),
+            RestoreEntry(source_id="src-missing-b", version_key="render-b", position=1),
+        )
+    )
+
+    async for user, _workspace_page in open_page(harness):
+        await open_settings(user)
+
+        labels = _storage_row_labels(user)
+        assert labels.index(i18n.t("settings.restore_label")) == (
+            labels.index(i18n.t("settings.recent_clear")) + 1
+        )
+        assert labels.index(i18n.t("settings.restore_label")) < labels.index(
+            i18n.t("settings.youtube_cache_label")
+        )
+        assert only_element(user, "settings-restore-size").text == i18n.t(
+            "settings.restore_count", count=2
+        )
+        assert only_element(user, "clear-restore").text == i18n.t("settings.restore_clear")
+        assert is_enabled(user, "clear-restore") is True
+
+
+async def test_the_empty_restore_row_shows_nothing_to_restore_and_a_disabled_clear(
+    harness: Harness,
+) -> None:
+    async for user, _workspace_page in open_page(harness):
+        await open_settings(user)
+
+        assert only_element(user, "settings-restore-size").text == i18n.t("settings.restore_empty")
+        assert is_enabled(user, "clear-restore") is False
+
+
+async def test_clearing_the_restore_row_keeps_recent_files_and_cached_audio(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    harness.import_local_track()
+    source = next(iter(harness.service.snapshot().tracks)).source
+    cached_source = harness.paths.cache / "sources" / source.source_id
+    user_file = harness.root / "Local Song.wav"
+    toasts: list[tuple[str, str | None]] = []
+    monkeypatch.setattr(
+        settings_component,
+        "toast",
+        lambda message, *, type=None: toasts.append((message, type)),
+    )
+
+    assert harness.service.restore_count() == 1
+    assert [entry.source_id for entry in harness.settings.recent_files()] == [source.source_id]
+
+    async for user, _workspace_page in open_page(harness):
+        await open_settings(user)
+        user.find(marker="clear-restore").click()
+
+        assert harness.service.restore_count() == 0
+        assert harness.settings.restore_entries() == ()
+        assert [entry.source_id for entry in harness.settings.recent_files()] == [source.source_id]
+        assert cached_source.is_dir()
+        assert user_file.is_file()
+        assert toasts == [(i18n.t("settings.restore_cleared"), "positive")]
+        assert only_element(user, "settings-restore-size").text == i18n.t("settings.restore_empty")
+        assert is_enabled(user, "clear-restore") is False
+
+
+async def test_the_row_reads_the_record_each_time_the_dialog_opens(harness: Harness) -> None:
+    async for user, _workspace_page in open_page(harness):
+        await open_settings(user)
+        assert only_element(user, "settings-restore-size").text == i18n.t("settings.restore_empty")
+        user.find(marker="settings-close").click()
+
+        harness.settings.set_restore((RestoreEntry(source_id="src-missing", position=0),))
+        await open_settings(user)
+
+        assert only_element(user, "settings-restore-size").text == i18n.t(
+            "settings.restore_count", count=1
+        )
+        assert is_enabled(user, "clear-restore") is True
+
+
 async def test_settings_shows_storage_behaviour_and_support(harness: Harness) -> None:
     async for user, _workspace_page in open_page(harness):
         await open_settings(user)
@@ -60,9 +171,11 @@ async def test_settings_shows_storage_behaviour_and_support(harness: Harness) ->
         for marker in (
             "settings-cache-size",
             "settings-recent-size",
+            "settings-restore-size",
             "youtube-cache-size",
             "clear-cached-audio",
             "clear-recent",
+            "clear-restore",
             "clear-youtube-cache",
             "open-log-folder",
             "settings-copy-diagnostics",

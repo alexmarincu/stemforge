@@ -3,7 +3,7 @@
 Three sections, in this order:
 
 * **Storage** — the 8 GiB cache meter, Clear cached audio (live tracks stay),
-  Clear recent files, and the YouTube tool cache.
+  Clear recent files, Clear the Restore list, and the YouTube tool cache.
 * **Behaviour** — the Interface language selector, the persisted YouTube import
   toggle, the close/shutdown contract, and the force-quit export-partial note.
 * **Support** — the log folder and Copy diagnostics.
@@ -55,8 +55,10 @@ class SettingsDialog:
         self._clipboard = clipboard
         self._cache_size: ui.label | None = None
         self._recent_size: ui.label | None = None
+        self._restore_size: ui.label | None = None
         self._youtube_cache_size: ui.label | None = None
         self._clear_cache_button: ui.button | None = None
+        self._clear_restore_button: ui.button | None = None
         self._clear_youtube_button: ui.button | None = None
         self._opener: FolderOpener | None = None
         self._dialog: ui.dialog | None = None
@@ -120,6 +122,24 @@ class SettingsDialog:
             )
         with ui.element("div").classes("sf-setting-row"):
             with ui.element("div").classes("sf-setting-main"):
+                ui.label(i18n.t("settings.restore_label")).classes("sf-setting-label")
+                self._restore_size = (
+                    ui.label(self._restore_text())
+                    .classes("sf-fineprint")
+                    .mark("settings-restore-size")
+                )
+            self._clear_restore_button = (
+                ui.button(
+                    i18n.t("settings.restore_clear"),
+                    on_click=self._clear_restore,
+                    color=None,
+                )
+                .props("flat no-caps")
+                .mark("clear-restore")
+            )
+            self._clear_restore_button.set_enabled(self._service.restore_count() > 0)
+        with ui.element("div").classes("sf-setting-row"):
+            with ui.element("div").classes("sf-setting-main"):
                 ui.label(i18n.t("settings.youtube_cache_label")).classes("sf-setting-label")
                 ui.label(i18n.t("settings.youtube_cache_hint")).classes("sf-fineprint")
             with ui.row().classes("items-center gap-3"):
@@ -163,6 +183,14 @@ class SettingsDialog:
         self._refresh_storage()
         toast(i18n.t("settings.recent_cleared"), type="positive")
 
+    def _clear_restore(self) -> None:
+        """Delete only the recorded list; Recent files and cached audio stay."""
+        if self._service.restore_count() == 0:
+            return
+        self._service.clear_restore()
+        self._refresh_storage()
+        toast(i18n.t("settings.restore_cleared"), type="positive")
+
     def _clear_youtube_cache(self) -> None:
         if self._any_job_active():
             return
@@ -178,6 +206,10 @@ class SettingsDialog:
             self._cache_size.set_text(self._size_text())
         if self._recent_size is not None:
             self._recent_size.set_text(self._recent_text())
+        if self._restore_size is not None:
+            self._restore_size.set_text(self._restore_text())
+        if self._clear_restore_button is not None:
+            self._clear_restore_button.set_enabled(self._service.restore_count() > 0)
         if self._youtube_cache_size is not None:
             self._youtube_cache_size.set_text(self._youtube_size_text())
 
@@ -190,6 +222,12 @@ class SettingsDialog:
 
     def _recent_text(self) -> str:
         return formatting.file_count_label(len(self._service.recent_files()))
+
+    def _restore_text(self) -> str:
+        count = self._service.restore_count()
+        if count == 0:
+            return i18n.t("settings.restore_empty")
+        return i18n.t("settings.restore_count", count=count)
 
     def _youtube_size_text(self) -> str:
         return formatting.format_bytes(self._service.youtube_cache_bytes())

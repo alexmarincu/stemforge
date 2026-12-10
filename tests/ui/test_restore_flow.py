@@ -166,7 +166,17 @@ async def test_an_offer_without_survivors_opens_nothing(harness: Harness) -> Non
     async for user, _workspace_page in _open_page(harness):
         await user.should_not_see(marker="restore-modal")
         await user.should_not_see(marker="restore-pruned")
+        await user.should_see(marker="empty-state")
         assert harness.settings.restore_entries() == ()
+
+    harness.context.restore_dismissed = False
+    # A fresh launch builds a new UiContext; the now-empty record alone must
+    # keep both the modal and the note away.
+    async for user, _workspace_page in _open_page(harness):
+        await user.should_not_see(marker="restore-modal")
+        await user.should_not_see(marker="restore-pruned")
+        await user.should_see(marker="empty-state")
+        assert harness.settings.restore_count() == 0
 
 
 async def test_an_unreadable_cache_leaves_the_record_and_opens_nothing(harness: Harness) -> None:
@@ -382,6 +392,58 @@ async def test_a_partial_failure_shows_one_warning_toast_with_the_count(
         assert harness.runner.jobs() == []
 
 
+async def test_clear_list_clears_only_the_record_and_shows_the_empty_state(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    harness.commit_source("src-a", title="Alpha")
+    harness.seed(RestoreEntry(source_id="src-a", position=0))
+    harness.settings.record_recent(
+        source_id="src-a",
+        title="Alpha",
+        origin="/music/a.wav",
+    )
+    cached_source = harness.paths.cache / "sources" / "src-a"
+    user_file = harness.root / "user-owned.wav"
+    user_file.write_bytes(b"the user's own audio")
+    toasts: list[tuple[str, str | None]] = []
+    monkeypatch.setattr(page, "toast", lambda message, *, type=None: toasts.append((message, type)))
+
+    async for user, _workspace_page in _open_page(harness):
+        await user.should_see(marker="restore-modal")
+        user.find(marker="restore-clear-list").click()
+
+        await user.should_not_see(marker="restore-modal")
+        await user.should_see(marker="empty-state")
+        await user.should_not_see(marker="track-detail")
+        assert harness.service.restore_count() == 0
+        assert harness.settings.restore_entries() == ()
+        assert [entry.source_id for entry in harness.settings.recent_files()] == ["src-a"]
+        assert cached_source.is_dir()
+        assert user_file.read_bytes() == b"the user's own audio"
+        assert toasts == [(i18n.t("restore.cleared"), "positive")]
+        assert harness.service.snapshot().tracks == ()
+        assert harness.runner.jobs() == []
+
+
+async def test_clear_list_keeps_the_shell_quiet_when_the_page_is_rebuilt(
+    harness: Harness,
+) -> None:
+    harness.commit_source("src-a", title="Alpha")
+    harness.seed(RestoreEntry(source_id="src-a", position=0))
+
+    async for user, _workspace_page in _open_page(harness):
+        await user.should_see(marker="restore-modal")
+        user.find(marker="restore-clear-list").click()
+        await user.should_not_see(marker="restore-modal")
+
+    harness.context.restore_dismissed = False
+    # A fresh launch builds a new UiContext; clearing the flag models it while
+    # the empty record alone must keep the offer away.
+    async for user, _workspace_page in _open_page(harness):
+        await user.should_not_see(marker="restore-modal")
+        await user.should_see(marker="empty-state")
+
+
 async def test_the_modal_renders_its_copy_in_romanian(harness: Harness) -> None:
     harness.commit_source("src-a", title="Alpha")
     harness.seed(
@@ -397,4 +459,5 @@ async def test_the_modal_renders_its_copy_in_romanian(harness: Harness) -> None:
         )
         await user.should_see("Restabilește selecția")
         await user.should_see("Nu acum")
+        await user.should_see("Golește lista")
         assert _only(user, "restore-pruned").text == "1 piesă lipsește din cache."
