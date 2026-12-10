@@ -33,7 +33,7 @@ from stemforge.artifacts import (
     free_space_requirement,
     require_free_space,
 )
-from stemforge.domain.models import OriginKind, Source, SourceMetadata, Track
+from stemforge.domain.models import OriginKind, Source, Track
 from stemforge.domain.progress import (
     DETAIL_YOUTUBE_DOWNLOAD_COMPLETE,
     DETAIL_YOUTUBE_ENCODING_PREVIEW,
@@ -66,7 +66,7 @@ from stemforge.pipeline.import_job import (
     ORIGINAL_WAVEFORM_ROLE,
     PREVIEW_NAME,
 )
-from stemforge.pipeline.source_manifest import source_manifest
+from stemforge.pipeline.source_manifest import source_from_artifact, source_manifest
 from stemforge.pipeline.waveform import measure_and_write_waveform
 
 __all__ = [
@@ -262,7 +262,11 @@ def run_youtube_import(
         artifact = artifacts.commit_source(staging, source_id, manifest)
         staging = None
 
-        source = _source_from_artifact(artifact, fallback_origin=metadata.canonical_url)
+        source = source_from_artifact(
+            artifact,
+            fallback_origin=metadata.canonical_url,
+            fallback_title=_youtube_title(artifact.source_id),
+        )
         ctx.progress(
             0.99,
             stage=STAGE_FINISHING,
@@ -309,7 +313,11 @@ def _finish_cached(
         detail_code=DETAIL_YOUTUBE_OPENING_CACHED,
     )
     artifacts.touch_source(artifact.source_id)
-    source = _source_from_artifact(artifact, fallback_origin=origin or video.canonical_url)
+    source = source_from_artifact(
+        artifact,
+        fallback_origin=origin or video.canonical_url,
+        fallback_title=_youtube_title(artifact.source_id),
+    )
     track = finalize(source)
     ctx.progress(1.0, stage=STAGE_FINISHING, stage_code=STAGE_YOUTUBE_FINISHING)
     return YouTubeImportResult(
@@ -462,7 +470,11 @@ def _recover_from_native(
         artifacts.discard_staging(ctx.job_id)
         raise
 
-    source = _source_from_artifact(artifact, fallback_origin=metadata.canonical_url)
+    source = source_from_artifact(
+        artifact,
+        fallback_origin=metadata.canonical_url,
+        fallback_title=_youtube_title(artifact.source_id),
+    )
     ctx.progress(
         0.99,
         stage=STAGE_FINISHING,
@@ -480,6 +492,10 @@ def _recover_from_native(
     )
 
 
+def _youtube_title(source_id: str) -> str:
+    return f"YouTube {source_id.removeprefix('yt-')}"
+
+
 def _metadata_from_manifest(
     manifest: Mapping[str, object], source_id: str, video: YouTubeVideo
 ) -> YouTubeMetadata:
@@ -487,7 +503,7 @@ def _metadata_from_manifest(
     origin = _as_str(manifest.get("origin_url")) or _as_str(manifest.get("origin"))
     return YouTubeMetadata(
         video_id=_as_str(manifest.get("video_id")) or video.video_id,
-        title=_as_str(record.get("title")) or f"YouTube {source_id.removeprefix('yt-')}",
+        title=_as_str(record.get("title")) or _youtube_title(source_id),
         artist=_as_str(record.get("artist")),
         canonical_url=origin or video.canonical_url,
         duration_s=_as_float(record.get("duration_s")),
@@ -704,35 +720,6 @@ def _source_manifest(
     )
 
 
-def _source_from_artifact(artifact: SourceArtifact, *, fallback_origin: str) -> Source:
-    record = _metadata_mapping(artifact.manifest)
-    origin_value = artifact.manifest.get("origin")
-    origin = origin_value if isinstance(origin_value, str) and origin_value else fallback_origin
-    metadata = SourceMetadata(
-        title=_as_str(record.get("title")) or f"YouTube {artifact.source_id.removeprefix('yt-')}",
-        artist=_as_str(record.get("artist")),
-        album=_as_str(record.get("album")),
-        duration_s=_as_float(record.get("duration_s")),
-        sample_rate=_as_int(record.get("sample_rate")),
-        channels=_as_int(record.get("channels")),
-    )
-    content_hash = artifact.manifest.get("content_hash")
-    return Source(
-        source_id=artifact.source_id,
-        origin=origin,
-        origin_kind=OriginKind.YOUTUBE,
-        metadata=metadata,
-        downmixed=artifact.manifest.get("downmixed") is True,
-        gain_db=artifact.gain_db,
-        native_path=artifact.path_for("native"),
-        canonical_path=artifact.path_for("canonical"),
-        preview_path=artifact.path_for("preview"),
-        cover_path=None,
-        content_hash=content_hash if isinstance(content_hash, str) else None,
-        created_at=artifact.created_at,
-    )
-
-
 def _metadata_mapping(manifest: Mapping[str, object]) -> Mapping[str, object]:
     raw = manifest.get("metadata")
     return cast("Mapping[str, object]", raw) if isinstance(raw, Mapping) else {}
@@ -746,13 +733,3 @@ def _as_float(value: object) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     return float(value)
-
-
-def _as_int(value: object) -> int | None:
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
-        return value
-    if isinstance(value, str) and value.strip().isdigit():
-        return int(value)
-    return None
