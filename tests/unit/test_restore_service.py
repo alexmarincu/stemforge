@@ -387,6 +387,9 @@ def test_clear_cache_prunes_the_record_to_the_sources_that_survived(tmp_path: Pa
     assert settings.restore_entries() == (
         RestoreEntry(source_id="src-live", version_key="render-live", position=0),
     )
+    offer = service.restore_offer()
+    assert [entry.source_id for entry in offer.entries] == ["src-live"]
+    assert offer.pruned == 0
 
 
 def test_restore_count_and_entries_are_recorded_values_without_a_scan(tmp_path: Path) -> None:

@@ -492,6 +492,8 @@
   "preflight.logs_unavailable": "Jurnalele nu sunt disponibile.",
   "preflight.ok": "OK",
   "restore.body": "Redeschide piesele deschise ultima dată, cu versiunea rezultatului selectată.",
+  "restore.clear_list": "Golește lista",
+  "restore.cleared": "Lista a fost golită. Cache-ul audio este păstrat.",
   "restore.not_now": "Nu acum",
   "restore.partial_failure": {
     "one": "{count} piesă nu a putut fi restabilită.",
@@ -598,6 +600,15 @@
   "settings.partial_note": "Dacă StemForge este închis forțat în timpul unui export, un fișier care se termină în .partial poate rămâne lângă destinație.",
   "settings.recent_clear": "Șterge fișierele recente",
   "settings.recent_cleared": "Fișierele recente au fost șterse.",
+  "settings.restore_clear": "Golește lista",
+  "settings.restore_cleared": "Lista de restabilire a fost golită. Cache-ul audio este păstrat.",
+  "settings.restore_count": {
+    "few": "{count} piese de la ultima dată",
+    "one": "{count} piesă de la ultima dată",
+    "other": "{count} de piese de la ultima dată"
+  },
+  "settings.restore_empty": "Nimic de restabilit",
+  "settings.restore_label": "Lista de restabilire",
   "settings.storage": "Stocare",
   "settings.support": "Asistență",
   "settings.title": "Setări",

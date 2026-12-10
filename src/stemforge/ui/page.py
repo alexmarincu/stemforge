@@ -3952,6 +3952,15 @@ class WorkspacePage:
                 )
             with ui.row().classes("w-full justify-end gap-2"):
                 (
+                    ui.button(
+                        i18n.t("restore.clear_list"),
+                        on_click=self._clear_restore_list,
+                        color=None,
+                    )
+                    .props("flat no-caps")
+                    .mark("restore-clear-list")
+                )
+                (
                     ui.button(i18n.t("restore.not_now"), on_click=dialog.close, color=None)
                     .props("flat no-caps")
                     .mark("restore-not-now")
@@ -3974,6 +3983,14 @@ class WorkspacePage:
         self._restore_dialog = None
         self._restore_checks = {}
         dialog.delete()
+
+    def _clear_restore_list(self) -> None:
+        """Delete only the record, then reveal the normal empty state."""
+        if self._restore_dialog is None:
+            return
+        self.service.clear_restore()
+        toast(i18n.t("restore.cleared"), type="positive")
+        self._restore_dialog.close()
 
     def _restore_selected(self) -> None:
         """Reopen the checked Tracks from the cache and show the newest one."""
