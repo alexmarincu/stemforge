@@ -135,6 +135,50 @@ def test_remembering_a_version_rewrites_the_record_and_empty_keys_are_original(
     )
 
 
+def test_a_version_switch_round_trips_the_effective_key_through_the_settings_file(
+    tmp_path: Path,
+) -> None:
+    service, settings, store, paths = _service(tmp_path)
+    _commit_source(store, SOURCE_ID)
+    _commit_render_set(store, SOURCE_ID, render_key="render-restore")
+    track = _adopt(service, SOURCE_ID)
+
+    service.remember_output_version(track.track_id, "render-restore")
+
+    assert SettingsStore(paths).restore_entries() == (
+        RestoreEntry(source_id=SOURCE_ID, version_key="render-restore", position=0),
+    )
+
+    service.remember_output_version(track.track_id, "original")
+
+    assert SettingsStore(paths).restore_entries() == (
+        RestoreEntry(source_id=SOURCE_ID, version_key="original", position=0),
+    )
+    assert settings.restore_entries() == (
+        RestoreEntry(source_id=SOURCE_ID, version_key="original", position=0),
+    )
+
+
+def test_an_unresolved_render_key_normalizes_to_original(tmp_path: Path) -> None:
+    service, settings, store, _paths = _service(tmp_path)
+    _commit_source(store, SOURCE_ID)
+    _commit_source(store, "src-other", title="Other")
+    _commit_render_set(store, "src-other", render_key="render-other")
+    track = _adopt(service, SOURCE_ID)
+
+    service.remember_output_version(track.track_id, "render-not-committed")
+    assert settings.restore_entries() == (
+        RestoreEntry(source_id=SOURCE_ID, version_key="original", position=0),
+    )
+
+    # A committed Render key still belongs to its Source; another Source's
+    # key is not a version this Track can select.
+    service.remember_output_version(track.track_id, "render-other")
+    assert settings.restore_entries() == (
+        RestoreEntry(source_id=SOURCE_ID, version_key="original", position=0),
+    )
+
+
 def test_the_offer_validates_prunes_corrupt_entries_and_lists_the_newest_first(
     tmp_path: Path,
 ) -> None:
@@ -289,7 +333,7 @@ def test_a_partial_restore_keeps_only_the_opened_tracks_in_rail_order(
 def test_an_unresolved_version_restores_original_and_heals_the_record(
     tmp_path: Path, case: str
 ) -> None:
-    service, settings, store, _paths = _service(tmp_path)
+    service, settings, store, paths = _service(tmp_path)
     _commit_source(store, SOURCE_ID, title="Song")
     if case == "other-source":
         _commit_source(store, "src-other", title="Other")
@@ -303,9 +347,9 @@ def test_an_unresolved_version_restores_original_and_heals_the_record(
     outcome = service.restore_tracks([SOURCE_ID])
 
     assert outcome.restored[0].version_key == "original"
-    assert settings.restore_entries() == (
-        RestoreEntry(source_id=SOURCE_ID, version_key="original", position=0),
-    )
+    healed = (RestoreEntry(source_id=SOURCE_ID, version_key="original", position=0),)
+    assert settings.restore_entries() == healed
+    assert SettingsStore(paths).restore_entries() == healed
     assert not (service.paths.cache / "renders" / version_key / ".used").exists()
 
 

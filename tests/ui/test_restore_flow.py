@@ -122,6 +122,13 @@ def _classes(user, marker: str) -> set[str]:
     return set(_only(user, marker).classes)
 
 
+def _enabled(user, marker: str) -> bool:
+    element = _only(user, marker)
+    if hasattr(element, "enabled"):
+        return bool(element.enabled)
+    return "disabled" not in element.props
+
+
 async def test_the_modal_opens_with_the_record_newest_first_and_all_checked(
     harness: Harness,
 ) -> None:
@@ -259,6 +266,176 @@ async def test_restore_opens_in_rail_order_and_selects_the_newest_chosen_track(
         assert harness.runner.jobs() == []
         assert harness.settings.recent_files() == ()
         assert toasts == []
+
+
+async def test_a_track_restored_on_a_saved_render_opens_that_version(
+    harness: Harness,
+) -> None:
+    harness.commit_source("src-a", title="Alpha")
+    render_key = commit_render_set(
+        harness.artifacts,
+        "src-a",
+        render_key="render-a",
+        preview=True,
+    ).render_key
+    harness.seed(RestoreEntry(source_id="src-a", version_key=render_key, position=0))
+
+    async for user, _workspace_page in _open_page(harness):
+        await user.should_see(marker="restore-modal")
+        user.find(marker="restore-confirm").click()
+
+        await user.should_see(marker=f"output-tab-{render_key}")
+        assert "is-active" in _classes(user, f"output-tab-{render_key}")
+        assert "is-active" not in _classes(user, "output-tab-original")
+        await user.should_see(marker="output-row-master")
+        await user.should_not_see(marker="output-row-original")
+        assert _enabled(user, "transport-play") is True
+        assert _enabled(user, "seek") is True
+        assert _enabled(user, "ab-preview") is True
+        assert "is-active" in _classes(user, "ab-preview")
+        assert harness.settings.restore_entries() == (
+            RestoreEntry(source_id="src-a", version_key=render_key, position=0),
+        )
+
+        # A restored Render is the same selection the user could make by hand.
+        restored_now = _only(user, "now-playing").text
+        restored_duration = _only(user, "transport-duration").text
+        user.find(marker="output-tab-original").click()
+        await user.should_see(marker="output-tab-original")
+        user.find(marker=f"output-tab-{render_key}").click()
+        await user.should_see(marker=f"output-tab-{render_key}")
+        assert _only(user, "now-playing").text == restored_now
+        assert _only(user, "transport-duration").text == restored_duration
+        assert _enabled(user, "transport-play") is True
+
+
+async def test_a_track_restored_on_original_opens_original(harness: Harness) -> None:
+    harness.commit_source("src-a", title="Alpha")
+    harness.seed(RestoreEntry(source_id="src-a", version_key="original", position=0))
+
+    async for user, workspace_page in _open_page(harness):
+        await user.should_see(marker="restore-modal")
+        user.find(marker="restore-confirm").click()
+
+        await user.should_see(marker="output-row-original")
+        assert _enabled(user, "transport-play") is True
+        track = harness.service.snapshot().tracks[0]
+        assert workspace_page._active_key[track.track_id] == "original"
+        assert harness.settings.restore_entries() == (
+            RestoreEntry(source_id="src-a", version_key="original", position=0),
+        )
+
+
+async def test_switching_tabs_after_restore_updates_the_record(harness: Harness) -> None:
+    harness.commit_source("src-a", title="Alpha")
+    render_key = commit_render_set(harness.artifacts, "src-a", render_key="render-a").render_key
+    harness.seed(RestoreEntry(source_id="src-a", version_key=render_key, position=0))
+
+    async for user, _workspace_page in _open_page(harness):
+        await user.should_see(marker="restore-modal")
+        user.find(marker="restore-confirm").click()
+        await user.should_see(marker=f"output-tab-{render_key}")
+
+        user.find(marker="output-tab-original").click()
+        await user.should_see(marker="output-tab-original")
+        assert harness.settings.restore_entries() == (
+            RestoreEntry(source_id="src-a", version_key="original", position=0),
+        )
+
+        user.find(marker=f"output-tab-{render_key}").click()
+        await user.should_see(marker=f"output-tab-{render_key}")
+        assert harness.settings.restore_entries() == (
+            RestoreEntry(source_id="src-a", version_key=render_key, position=0),
+        )
+
+
+async def test_ab_selection_after_restore_updates_the_record(harness: Harness) -> None:
+    harness.commit_source("src-a", title="Alpha")
+    render_key = commit_render_set(
+        harness.artifacts,
+        "src-a",
+        render_key="render-a",
+        preview=True,
+    ).render_key
+    harness.seed(RestoreEntry(source_id="src-a", version_key="original", position=0))
+
+    async for user, _workspace_page in _open_page(harness):
+        await user.should_see(marker="restore-modal")
+        user.find(marker="restore-confirm").click()
+        await user.should_see(marker="output-tab-original")
+
+        user.find(marker="ab-preview").click()
+        await user.should_see(marker=f"output-tab-{render_key}")
+        assert harness.settings.restore_entries() == (
+            RestoreEntry(source_id="src-a", version_key=render_key, position=0),
+        )
+
+        user.find(marker="ab-original").click()
+        await user.should_see(marker="output-tab-original")
+        assert harness.settings.restore_entries() == (
+            RestoreEntry(source_id="src-a", version_key="original", position=0),
+        )
+
+
+@pytest.mark.parametrize("missing", ["manifest", "files"])
+async def test_a_saved_render_whose_manifest_or_files_are_gone_restores_on_original(
+    harness: Harness, missing: str
+) -> None:
+    harness.commit_source("src-a", title="Alpha")
+    render_key = commit_render_set(
+        harness.artifacts,
+        "src-a",
+        render_key="render-a",
+        preview=True,
+    ).render_key
+    directory = harness.artifacts.renders_dir / render_key
+    (directory / ("manifest.json" if missing == "manifest" else "original.wav")).unlink()
+    harness.seed(RestoreEntry(source_id="src-a", version_key=render_key, position=0))
+
+    async for user, workspace_page in _open_page(harness):
+        await user.should_see(marker="restore-modal")
+        user.find(marker="restore-confirm").click()
+
+        await user.should_see(marker="output-row-original")
+        await user.should_not_see(marker=f"output-tab-{render_key}")
+        assert _enabled(user, "transport-play") is True
+        track = harness.service.snapshot().tracks[0]
+        assert workspace_page._active_key[track.track_id] == "original"
+        assert harness.settings.restore_entries() == (
+            RestoreEntry(source_id="src-a", version_key="original", position=0),
+        )
+
+
+async def test_a_render_that_disappears_after_restore_heals_the_record(
+    harness: Harness,
+) -> None:
+    harness.commit_source("src-a", title="Alpha")
+    render_key = commit_render_set(
+        harness.artifacts,
+        "src-a",
+        render_key="render-a",
+        preview=True,
+    ).render_key
+    harness.seed(RestoreEntry(source_id="src-a", version_key=render_key, position=0))
+
+    async for user, workspace_page in _open_page(harness):
+        await user.should_see(marker="restore-modal")
+        user.find(marker="restore-confirm").click()
+        await user.should_see(marker=f"output-tab-{render_key}")
+        assert harness.settings.restore_entries() == (
+            RestoreEntry(source_id="src-a", version_key=render_key, position=0),
+        )
+
+        (harness.artifacts.renders_dir / render_key / "manifest.json").unlink()
+        track = harness.service.snapshot().tracks[0]
+        user.find(marker=f"track-row-{track.track_id}").click()
+
+        await user.should_not_see(marker=f"output-tab-{render_key}")
+        await user.should_see(marker="output-row-original")
+        assert workspace_page._active_key[track.track_id] == "original"
+        assert harness.settings.restore_entries() == (
+            RestoreEntry(source_id="src-a", version_key="original", position=0),
+        )
 
 
 async def test_a_moved_local_origin_and_an_offline_youtube_origin_still_restore(

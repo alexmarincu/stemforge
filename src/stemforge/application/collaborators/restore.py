@@ -68,9 +68,10 @@ class RestoreService:
 
     def remember(self, track_id: str, version_key: str) -> None:
         """Record one Track's effective Output version and re-project the record."""
-        if self._workspace.find(track_id) is None:
+        track = self._workspace.find(track_id)
+        if track is None:
             return
-        self._versions[track_id] = _normalize_version(version_key)
+        self._versions[track_id] = self._normalize(track, version_key)
         self.project()
 
     def offer(self) -> RestoreOfferView:
@@ -161,6 +162,16 @@ class RestoreService:
             return ORIGINAL_VERSION_KEY
         self._artifacts.touch_render(entry.version_key)
         return entry.version_key
+
+    def _normalize(self, track: Track, version_key: object) -> str:
+        """Keep only a key this Track can actually select as its version."""
+        key = _normalize_version(version_key)
+        if key == ORIGINAL_VERSION_KEY:
+            return key
+        render = self._artifacts.find_render(key)
+        if render is None or render.source_id != track.source_id:
+            return ORIGINAL_VERSION_KEY
+        return key
 
 
 def _renumber(entries: tuple[RestoreEntry, ...]) -> tuple[RestoreEntry, ...]:
