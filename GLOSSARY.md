@@ -154,6 +154,12 @@ The startup checks that decide whether StemForge can open, and with which capabi
 
 In-app playback of a Track or Artifact before Export.
 
+## Recent files
+
+The persisted MRU list of Sources, shown in the rail and reopened by re-importing from the Source's origin. Recent files keeps Sources and their origins; Restore keeps the Tracks most recently open and reads the cache.
+
+_Avoid_: recent tracks, recent projects.
+
 ## Render
 
 The explicit action that produces one Render set from a Track's original audio or from all of its Stems, for one pitch and Speed pair. A Render never modifies its inputs, does not imply a Separation, and leaves earlier sets cached as independent Artifacts.
@@ -167,6 +173,12 @@ The Artifact set one Render produces for one pitch and Speed pair: the master, o
 A launch-time environment override that keeps the native window's web view on a renderer path known to paint correctly on a given host. It protects against a blank view; it is not a performance setting and does not change the page.
 
 _Avoid_: workaround, fix
+
+## Restore
+
+The one-time offer, made when the Workspace is empty at launch, to reopen the Tracks most recently open from their committed cache manifests and with each Track's selected Output version. Restore is not a library: it keeps no names, folders, tags, search, or Mixer state, and clearing it never deletes cached audio.
+
+_Avoid_: session, project, library; Recent files (when Restore is meant).
 
 ## Save original
 
@@ -244,7 +256,7 @@ _Avoid_: spectrum, spectrogram, visualizer, waveform editor, scrubber, progress 
 
 ## Workspace
 
-The session-scoped collection of Tracks and their Artifacts. It is ephemeral and is not a persistent project library.
+The collection of Tracks and their Artifacts for the current run of StemForge. It starts empty on every launch; a Restore may re-add the Tracks most recently open, but the Workspace keeps no names, folders, tags, search, or Mixer state of its own and is not a persistent project library.
 
 ## YouTube import
 
