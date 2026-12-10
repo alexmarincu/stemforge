@@ -73,11 +73,21 @@ def commit_render_set(
     source_id: str,
     *,
     render_key: str = "render-restore",
+    preview: bool = False,
 ) -> RenderArtifact:
-    """Commit one minimal original-scope Render set for another Source."""
+    """Commit one minimal original-scope Render set for another Source.
+
+    ``preview`` adds the shifted master's preview so a restored Track can be
+    played through its Render; the default keeps every #197 caller unchanged.
+    """
     staging = store.stage(f"job-render-{render_key}")
     data = f"render-{render_key}".encode()
     (staging / "original.wav").write_bytes(data)
+    files = [file_entry("original.wav", "original", data)]
+    if preview:
+        preview_data = f"render-{render_key}-preview".encode()
+        (staging / "original_preview.mp3").write_bytes(preview_data)
+        files.append(file_entry("original_preview.mp3", "original_preview", preview_data))
     return store.commit_render(
         staging,
         render_key,
@@ -88,6 +98,6 @@ def commit_render_set(
             "source_id": source_id,
             "scope": "original",
             "semitones": 3,
-            "files": [file_entry("original.wav", "original", data)],
+            "files": files,
         },
     )
