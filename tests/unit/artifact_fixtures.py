@@ -36,8 +36,8 @@ def commit_source(
 ) -> SourceArtifact:
     """Commit one source with a canonical WAV, a preview, and its Waveform.
 
-    The origin fields let Restore tests read the title and kind the manifest
-    records; older callers keep the same defaults.
+    The manifest records the supplied origin and origin kind, so a rebuilt Source
+    can be asserted against what the import fixture wrote.
     """
     staging = store.stage(f"job-source-{source_id}")
     canonical = b"canonical-audio"
@@ -78,7 +78,7 @@ def commit_render_set(
     """Commit one minimal original-scope Render set for another Source.
 
     ``preview`` adds the shifted master's preview so a restored Track can be
-    played through its Render; the default keeps every #197 caller unchanged.
+    played through its Render.
     """
     staging = store.stage(f"job-render-{render_key}")
     data = f"render-{render_key}".encode()

@@ -804,7 +804,8 @@ the page calls `WorkspaceService.restore_offer`. Validation is metadata-only and
 after `sweep_stale()` and `enforce_cache_cap()`, so an entry evicted by the cap is already
 gone. Each entry is checked with `ArtifactStore.find_source`; a missing or corrupt Source
 is pruned, the survivors are renumbered and written back, and the offer lists them newest
-first with the Track title, origin kind, and selected version key. A missing cache root
+first with the Track title, origin kind, and selected version key; the modal itself shows
+only the checkbox, title, and origin icon. A missing cache root
 or `sources/` directory means the cache is unreadable rather than empty: the offer is
 unavailable and the record is left intact. A malformed record field or entry reads as
 absent without corrupt-settings recovery. A selected Render is not validated at offer

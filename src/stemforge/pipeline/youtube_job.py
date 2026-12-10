@@ -66,6 +66,7 @@ from stemforge.pipeline.import_job import (
     ORIGINAL_WAVEFORM_ROLE,
     PREVIEW_NAME,
 )
+from stemforge.pipeline.manifest_values import metadata_mapping, number_or_none, text_or_empty
 from stemforge.pipeline.source_manifest import source_from_artifact, source_manifest
 from stemforge.pipeline.waveform import measure_and_write_waveform
 
@@ -371,9 +372,9 @@ def _recover_from_native(
     tools = _tools_from_manifest(manifest)
     downloaded = DownloadedAudio(
         path=native_path,
-        format_id=_as_str(manifest.get("format_id")) or None,
-        extractor=_as_str(manifest.get("extractor")) or None,
-        extractor_version=_as_str(manifest.get("extractor_version")) or None,
+        format_id=text_or_empty(manifest.get("format_id")) or None,
+        extractor=text_or_empty(manifest.get("extractor")) or None,
+        extractor_version=text_or_empty(manifest.get("extractor_version")) or None,
     )
 
     ctx.progress(
@@ -383,7 +384,7 @@ def _recover_from_native(
         detail="Repairing cached audio",
         detail_code=DETAIL_YOUTUBE_REPAIRING_CACHED,
     )
-    duration_s = _as_float(_metadata_mapping(manifest).get("duration_s")) or 0.0
+    duration_s = number_or_none(metadata_mapping(manifest).get("duration_s")) or 0.0
     artifacts.enforce_cap(estimate_import_bytes(duration_s, youtube=True))
     staging = artifacts.stage(ctx.job_id)
     try:
@@ -499,15 +500,15 @@ def _youtube_title(source_id: str) -> str:
 def _metadata_from_manifest(
     manifest: Mapping[str, object], source_id: str, video: YouTubeVideo
 ) -> YouTubeMetadata:
-    record = _metadata_mapping(manifest)
-    origin = _as_str(manifest.get("origin_url")) or _as_str(manifest.get("origin"))
+    record = metadata_mapping(manifest)
+    origin = text_or_empty(manifest.get("origin_url")) or text_or_empty(manifest.get("origin"))
     return YouTubeMetadata(
-        video_id=_as_str(manifest.get("video_id")) or video.video_id,
-        title=_as_str(record.get("title")) or _youtube_title(source_id),
-        artist=_as_str(record.get("artist")),
+        video_id=text_or_empty(manifest.get("video_id")) or video.video_id,
+        title=text_or_empty(record.get("title")) or _youtube_title(source_id),
+        artist=text_or_empty(record.get("artist")),
         canonical_url=origin or video.canonical_url,
-        duration_s=_as_float(record.get("duration_s")),
-        upload_date=_as_str(record.get("date")),
+        duration_s=number_or_none(record.get("duration_s")),
+        upload_date=text_or_empty(record.get("date")),
     )
 
 
@@ -718,18 +719,3 @@ def _source_manifest(
             "tools": {name: str(version) for name, version in tools.items()},
         },
     )
-
-
-def _metadata_mapping(manifest: Mapping[str, object]) -> Mapping[str, object]:
-    raw = manifest.get("metadata")
-    return cast("Mapping[str, object]", raw) if isinstance(raw, Mapping) else {}
-
-
-def _as_str(value: object) -> str:
-    return value if isinstance(value, str) else ""
-
-
-def _as_float(value: object) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    return float(value)

@@ -231,6 +231,59 @@ async def test_unchecking_a_row_excludes_that_track_from_the_restore(
         assert harness.runner.jobs() == []
 
 
+async def test_confirm_is_disabled_while_no_row_is_checked_and_does_nothing(
+    harness: Harness,
+) -> None:
+    harness.commit_source("src-a", title="Alpha")
+    harness.commit_source("src-b", title="Beta")
+    harness.seed(
+        RestoreEntry(source_id="src-a", position=0),
+        RestoreEntry(source_id="src-b", position=1),
+    )
+
+    async for user, _workspace_page in _open_page(harness):
+        await user.should_see(marker="restore-modal")
+        assert _enabled(user, "restore-confirm") is True
+
+        user.find(marker="restore-check-src-a").click()
+        user.find(marker="restore-check-src-b").click()
+        assert _enabled(user, "restore-confirm") is False
+
+        user.find(marker="restore-confirm").click()
+        await user.should_see(marker="restore-modal")
+        assert harness.service.snapshot().tracks == ()
+        assert harness.settings.restore_entries() == (
+            RestoreEntry(source_id="src-a", position=0),
+            RestoreEntry(source_id="src-b", position=1),
+        )
+
+        user.find(marker="restore-check-src-b").click()
+        assert _enabled(user, "restore-confirm") is True
+        user.find(marker="restore-confirm").click()
+
+        await user.should_not_see(marker="restore-modal")
+        assert [track.source_id for track in harness.service.snapshot().tracks] == ["src-b"]
+
+
+async def test_the_modal_scrolls_fifty_rows_and_keeps_its_footer(harness: Harness) -> None:
+    entries = []
+    for index in range(50):
+        source_id = f"src-{index:02d}"
+        harness.commit_source(source_id, title=f"Track {index:02d}")
+        entries.append(RestoreEntry(source_id=source_id, position=index))
+    harness.seed(*entries)
+
+    async for user, _workspace_page in _open_page(harness):
+        await user.should_see(marker="restore-modal")
+
+        assert len(list(user.find(marker="restore-row").elements)) == 50
+        assert "sf-restore-list" in _classes(user, "restore-list")
+        assert _enabled(user, "restore-confirm") is True
+        await user.should_see(marker="restore-clear-list")
+        await user.should_see(marker="restore-not-now")
+        await user.should_see(marker="restore-confirm")
+
+
 async def test_restore_opens_in_rail_order_and_selects_the_newest_chosen_track(
     harness: Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:

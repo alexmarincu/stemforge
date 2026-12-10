@@ -594,20 +594,23 @@ is a `well` field with a `line2` border, 10 px radius, 6 px gap, and 12 px paddi
 px weight 600, its summary 11.5 px, its metadata 10.5 px mono, and its notice 11 px `warn`.
 
 **Restore offer.** `sf-restore-modal` reuses the dialog card, `sf-title`, `sf-lede`, and
-compact footer actions. Under the title and close control sits one `sf-restore-row` per
-Track: a dense checkbox, the origin icon (`music_note` for a local file, `movie` for
-YouTube), and the Track title. Rows are newest first and every checkbox starts checked.
-An optional `sf-fineprint` line reports pruned entries. The footer is a quiet flat **Clear
-list**, a flat **Not now**, and the primary **Restore selected**; the close control, Escape,
-and the backdrop all behave as Not now. The card is `min(560px, 94vw)` and has no second
-surface, elevation, or new token.
+compact footer actions. Under the title and close control sits an `sf-restore-list` column
+that scrolls inside its own box (`max-height: min(55vh, 440px)`, 2 px row gap) so the
+footer stays visible and the page never scrolls. It holds one `sf-restore-row` per Track:
+a dense checkbox, the origin icon (`music_note` for a local file, `movie` for YouTube),
+and the Track title. Rows are newest first and every checkbox starts checked. An optional
+`sf-fineprint` line reports pruned entries. The footer is a quiet flat **Clear list**, a
+flat **Not now**, and the primary **Restore selected**; the close control, Escape, and the
+backdrop all behave as Not now. The card is `min(560px, 94vw)` and has no second surface,
+elevation, or new token.
 
 **States.** A long document scrolls inside its own `pre`, not in the page. The consent dialog is a
 one-time gate; declining disables the YouTube surfaces for the session rather than showing the
 dialog again. The Restore offer opens only when the Workspace is empty, the record has at
 least one valid entry, and the run has not dismissed it; a page reload does not re-ask.
-Every row starts checked, and unchecking excludes it from the restore. Dismissing keeps
-the record; **Clear list** clears only the record, closes to the normal
+Every row starts checked, and unchecking excludes it from the restore. **Restore selected**
+is disabled while no row is checked, so confirming an empty selection changes nothing.
+Dismissing keeps the record; **Clear list** clears only the record, closes to the normal
 empty state, and toasts. A failed entry after confirmation adds a warning toast with the
 count; a full restore closes without a toast. A record with no valid entries shows neither
 the modal nor a note and is pruned. The single-mode Export sheet's Imported file block reuses
@@ -635,7 +638,7 @@ change what it will submit.
 `sf-mixdown-row`, `is-muted`, `sf-mixdown-stem`, `sf-mixdown-db`, `sf-mixdown-state`; `sf-settings`,
 `sf-about`, `sf-about-mark`, `sf-licence-text`; `sf-youtube-modal`, `sf-gate`,
 `sf-gate-title`, `sf-gate-summary`, `sf-gate-meta`, `sf-gate-notice`; `sf-restore-modal`,
-`sf-restore-row`, `sf-restore-icon`, `sf-restore-title`.
+`sf-restore-list`, `sf-restore-row`, `sf-restore-icon`, `sf-restore-title`.
 
 **Do.** Use a dialog for a flow that needs confirmation: Export, YouTube consent, remove, licence
 documents, diagnostics. Keep the toast for transient acknowledgement.
