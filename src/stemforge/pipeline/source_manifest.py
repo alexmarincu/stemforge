@@ -9,11 +9,17 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
-from typing import Final, cast
+from typing import Final
 
 from stemforge import __version__
 from stemforge.artifacts import SCHEMA_VERSION, SourceArtifact
 from stemforge.domain.models import OriginKind, Source, SourceMetadata
+from stemforge.pipeline.manifest_values import (
+    integer_or_none,
+    metadata_mapping,
+    number_or_none,
+    text_or_empty,
+)
 
 __all__ = ["source_from_artifact", "source_manifest"]
 
@@ -72,8 +78,8 @@ def source_from_artifact(
     the facts the import recorded. Callers supply the fallbacks a manifest may
     omit. A YouTube Source never carries a cover.
     """
-    record = _metadata_mapping(artifact.manifest)
-    origin = _as_str(artifact.manifest.get("origin")) or fallback_origin
+    record = metadata_mapping(artifact.manifest)
+    origin = text_or_empty(artifact.manifest.get("origin")) or fallback_origin
     origin_kind = _origin_kind(artifact.manifest, origin)
     content_hash = artifact.manifest.get("content_hash")
     return Source(
@@ -81,12 +87,12 @@ def source_from_artifact(
         origin=origin,
         origin_kind=origin_kind,
         metadata=SourceMetadata(
-            title=_as_str(record.get("title")) or fallback_title,
-            artist=_as_str(record.get("artist")),
-            album=_as_str(record.get("album")),
-            duration_s=_as_float(record.get("duration_s")),
-            sample_rate=_as_int(record.get("sample_rate")),
-            channels=_as_int(record.get("channels")),
+            title=text_or_empty(record.get("title")) or fallback_title,
+            artist=text_or_empty(record.get("artist")),
+            album=text_or_empty(record.get("album")),
+            duration_s=number_or_none(record.get("duration_s")),
+            sample_rate=integer_or_none(record.get("sample_rate")),
+            channels=integer_or_none(record.get("channels")),
         ),
         downmixed=artifact.manifest.get("downmixed") is True,
         gain_db=artifact.gain_db,
@@ -107,28 +113,3 @@ def _origin_kind(manifest: Mapping[str, object], origin: str) -> OriginKind:
         except ValueError:
             pass
     return OriginKind.YOUTUBE if origin.startswith(("http://", "https://")) else OriginKind.FILE
-
-
-def _metadata_mapping(manifest: Mapping[str, object]) -> Mapping[str, object]:
-    raw = manifest.get("metadata")
-    return cast("Mapping[str, object]", raw) if isinstance(raw, Mapping) else {}
-
-
-def _as_str(value: object) -> str:
-    return value if isinstance(value, str) else ""
-
-
-def _as_float(value: object) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    return float(value)
-
-
-def _as_int(value: object) -> int | None:
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
-        return value
-    if isinstance(value, str) and value.strip().isdigit():
-        return int(value)
-    return None

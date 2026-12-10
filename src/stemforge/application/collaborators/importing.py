@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from uuid import uuid4
 
 from stemforge import errors
+from stemforge.application.adoption import adopt_source
 from stemforge.application.state import JobLedger, WorkspaceState
 from stemforge.artifacts import ArtifactStore
 from stemforge.domain.models import JobKind, Source, Track
@@ -55,20 +55,9 @@ class ImportService:
 
     def accept_source(self, source: Source) -> Track:
         """Create (or focus) the Track and refresh the recent-files entry."""
-        with self._workspace.lock:
-            existing = self._workspace.find_by_source(source.source_id)
-            if existing is not None:
-                track = existing
-                self._artifacts.touch_source(source.source_id)
-            else:
-                title = source.title or source.source_id
-                track = Track(
-                    track_id=uuid4().hex,
-                    source=source,
-                    title=title,
-                )
-                self._workspace.add_track(track)
-                self._artifacts.retain(source.source_id)
+        track, created = adopt_source(self._workspace, self._artifacts, source)
+        if not created:
+            self._artifacts.touch_source(source.source_id)
 
         self._settings.record_recent(
             source_id=source.source_id,

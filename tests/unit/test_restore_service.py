@@ -179,6 +179,21 @@ def test_an_unresolved_render_key_normalizes_to_original(tmp_path: Path) -> None
     )
 
 
+def test_restoring_no_selected_sources_is_a_no_op_for_the_record(tmp_path: Path) -> None:
+    service, settings, store, _paths = _service(tmp_path)
+    _commit_source(store, SOURCE_ID)
+    settings.set_restore((RestoreEntry(source_id=SOURCE_ID, version_key="original", position=0),))
+
+    outcome = service.restore_tracks(set())
+
+    assert outcome.restored == ()
+    assert outcome.skipped == 0
+    assert settings.restore_entries() == (
+        RestoreEntry(source_id=SOURCE_ID, version_key="original", position=0),
+    )
+    assert service.snapshot().tracks == ()
+
+
 def test_the_offer_validates_prunes_corrupt_entries_and_lists_the_newest_first(
     tmp_path: Path,
 ) -> None:

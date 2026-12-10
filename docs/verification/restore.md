@@ -18,6 +18,9 @@ YouTube rows**. It answers seven questions about the shipped code:
 6. Does the offer still work with Preview degraded?
 7. What is the exact Windows WebView2 release gate?
 
+A review follow-up additionally rechecked the modal's 50-entry cap and the
+zero-checkbox confirmation; those results are in section 9.
+
 The probe harness is not committed: it is a local probe home under
 `/tmp/opencode/sf-restore-200`, a WebKit remote-inspector driver, and real X key and
 pointer events through `xdotool`. There is no browser-mode run in this record; the
@@ -37,7 +40,7 @@ native window is the surface that matters for this feature.
 | NiceGUI | 4.0.0 |
 | pytest | 9.2.0 |
 | Tools | `xdotool` 4.20260303.1, `setxkbmap`, `xdpyinfo`, system FFmpeg n9.1 |
-| App code | integration tip `b2de60e`; the tree differs from it only by this documentation change |
+| App code | integration tip `edfd072`; the tree differs from it only by the Restore review fixes and this documentation change |
 | App home | `/tmp/opencode/sf-restore-200/home` |
 
 The `uv` venv does not contain PyGObject, so the native runs added the system `gi`
@@ -240,6 +243,45 @@ This is a service-level check, not a window run: the native Settings Clear cache
 action was not repeated, because the UI path calls the same `WorkspaceService.clear_cache`
 and the unit suite covers it.
 
+### 9. Review follow-up: the 50-entry cap and the zero-checkbox confirmation
+
+The review found that a full 50-entry record grew the modal past the card and that confirming
+with no row checked re-projected an empty record. The rows now sit in an `sf-restore-list`
+scroll container (`max-height: min(55vh, 440px)`), **Restore selected** is disabled while no
+row is checked, and the service returns an empty outcome before any mutation when the
+selection is empty.
+
+Headless results from this worktree:
+
+| Check | Command | Result |
+| --- | --- | --- |
+| Fifty rows, scroll container, footer | `uv run pytest tests/ui/test_restore_flow.py::test_the_modal_scrolls_fifty_rows_and_keeps_its_footer -q` | 1 passed. Fifty `sf-restore-row` elements inside `sf-restore-list`; Clear list, Not now, and Restore selected present; Restore selected enabled. |
+| Empty selection disabled and inert | `uv run pytest tests/ui/test_restore_flow.py::test_confirm_is_disabled_while_no_row_is_checked_and_does_nothing -q` | 1 passed. After unchecking both rows the confirm is disabled; a click leaves the modal open and the two-entry record unchanged; rechecking one enables it and restores only that Track. |
+| Service no-op | `uv run pytest tests/unit/test_restore_service.py::test_restoring_no_selected_sources_is_a_no_op_for_the_record -q` | 1 passed. `restore_tracks(set())` returns no restores or skips and leaves the record untouched. |
+| Restore suites | `uv run pytest tests/ui/test_restore_flow.py -q` and `uv run pytest tests/unit/test_restore_service.py -q` | 25 passed and 19 passed. |
+
+The native 50-row check was repeated under the existing Xvfb recipe (1440x900x24,
+WebKitGTK 2.54.4) against the existing `home-50` probe home with 50 committed Sources.
+The inspector read the live DOM, and `xdotool` sent real X keys and pointer clicks to the
+window at 1280x820:
+
+| Check | Result |
+| --- | --- |
+| Modal and rows | `.sf-restore-list` present with 50 `sf-restore-row` elements, newest first. |
+| Scroll box | Computed `max-height: 440px` and `overflow-y: auto`; client height 440 px against a scroll height of 1098 px, so the rows scroll inside the list. |
+| Footer | Clear list, Not now, and Restore selected sit at page y 660–696, below the 440 px list and inside the card. |
+| Initial selection | All 50 checkboxes read `aria-checked="true"`; Restore selected was enabled. |
+| Unchecked all | Real X keyboard: Tab reached the first checkbox, then Space and Tab for each of the 50 rows. All 50 read `aria-checked="false"`; Restore selected had `disabled`, `aria-disabled="true"`, and the disabled class. |
+| Disabled confirm | A real pointer click on Restore selected left the modal open, opened no Track, and left the 50-entry record on disk unchanged. |
+| Recheck one | A real pointer click on the first checkbox made 1 of 50 checked and re-enabled Restore selected. |
+
+What was not repeated in a real window: the earlier native three-Source script for Escape,
+the backdrop, restore order, version tabs, degraded Preview, and the Romanian layout. The
+review changed the modal's list wrapper, the confirmation guard, and the page's
+version-remembering helper; the full headless Restore suite exercises the modal and service
+seams, but the native checklist above was the only window run after the review. The scroll
+geometry was read through the inspector and no wheel gesture was replayed.
+
 ## Gate
 
 The full local gate was run from this worktree:
@@ -254,23 +296,24 @@ It completed with exit 0. The commands and results were:
 | --- | --- |
 | `uv lock --check` | Resolved 109 packages; checked 97; passed. |
 | `uv sync --frozen --inexact` | Passed. |
-| `uv run ruff format --check .` | 336 files already formatted. |
+| `uv run ruff format --check .` | 339 files already formatted. |
 | `uv run ruff check .` | All checks passed. |
-| `uv run mypy src/stemforge` | Success: no issues found in 103 source files. |
+| `uv run mypy src/stemforge` | Success: no issues found in 105 source files. |
 | `uv run lint-imports` | 4 contracts kept, 0 broken. |
 | `shellcheck -x …` | **Not run**: `shellcheck` is not installed on this host; `check.sh` skipped it with `check.sh: shellcheck not found; skipping the shell checks`. |
 | `pwsh` syntax check | **Not run**: `pwsh` is not usable on this host; `check.sh` skipped it with `check.sh: pwsh is not usable; skipping the PowerShell syntax check`. |
 | `generate_notices.py --check-release` | `release.toml: ok`. |
 | `generate_notices.py --check` | 205 files match. |
 | `pytest -m licensing` | 28 passed. |
-| `pytest -m unit` | 1780 passed, 3 skipped. |
-| `pytest -m ui` | 376 passed. |
+| `pytest -m unit` | 1781 passed, 3 skipped. |
+| `pytest -m ui` | 378 passed. |
 | `stemforge --self-test` | 17 ok, 2 skipped, 0 failed; exit 0. |
 | vendor verify | Skipped because `vendor/ffmpeg` and `vendor/deno` are not present; the development fallback resolves tools from `PATH`. |
 | `pytest -m integration` | 219 passed, 12 skipped. |
 
 The separate `uv run pytest -m unit -q` and `uv run pytest -m ui -q` runs were
-not repeated because `scripts/check.sh` already ran both markers with the counts
+made before the gate and matched it: 1781 passed with 3 skipped for unit, and
+378 passed for UI. `scripts/check.sh` then repeated both markers with the counts
 above; the copy-policy, Romanian-catalogue, design-doc, Restore service, and
 Restore UI tests are inside those runs.
 
@@ -288,9 +331,11 @@ Restore UI tests are inside those runs.
 The Linux WebKitGTK checks pass on this host. The offer opens, owns focus, dismisses
 without losing the record, restores a moved local Source and an offline YouTube Source
 from the cache without a Job, reopens a saved Output version, keeps the empty state for
-an all-invalid record, and still offers and restores with Preview degraded. The two
-open items are the Windows WebView2 gate below and the fact that the scan is a probe
-cache rather than a long-lived user cache.
+an all-invalid record, and still offers and restores with Preview degraded. The review
+follow-up passes the 50-row scroll and zero-checkbox confirmation checks in the headless
+suite and in a repeated native window check. The two open items are the Windows WebView2
+gate below and the fact that the scan is a probe cache rather than a long-lived user
+cache.
 
 ## Windows WebView2 release-blocking procedure
 
@@ -320,6 +365,10 @@ is per check; a failure is release-blocking for the Restore claim.
 9. The Romanian catalogue renders the copy with comma-below diacritics, and the modal
    keyboard path works with the Romanian layout.
 10. No console errors, no `<audio>` source, and no Job log during any Restore run.
+11. A full 50-entry record opens 50 rows in a scrollable list with the footer visible;
+    the page behind does not scroll.
+12. With every row unchecked, **Restore selected** is disabled and activating it changes
+    nothing; checking one row re-enables it.
 
 ## Limits
 
@@ -337,6 +386,10 @@ is per check; a failure is release-blocking for the Restore claim.
   path was not repeated; it calls the same service and is covered by the unit suite.
 - The missing-Render fallback is covered by the headless UI suite, not by a native run
   that deleted a committed Render mid-session.
+- The 50-row native check measured the scroll box through the inspector and did not replay
+  a wheel gesture; the checkbox and confirmation states used real X keys and pointer clicks.
+- The earlier native three-Source script was not repeated after the review fixes; the full
+  headless Restore suite covers the modal and service seams.
 - No browser-mode run was made. The feature is a native-window launch flow, and the
   headless UI suite covers the page seam.
 - No Windows host was available. WebView2 is not Chromium-in-a-tab; the gate above is
