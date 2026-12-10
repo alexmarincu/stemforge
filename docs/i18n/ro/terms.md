@@ -36,6 +36,7 @@ definition, the definition wins and this table changes.
 | Original | **original** | The unshifted master in Outputs and A/B. Not the Native file. |
 | Output | **rezultat** | One playable row in the Outputs card; the card is **Rezultate**. Never **piesă** or **canal**. |
 | Outputs | **Rezultate** | The Outputs card. |
+| Output version | **versiunea rezultatului** | The selection shown by the Outputs version tabs. Never **tab de rezultat** or **grup de rezultate**. |
 | Partial | **parțial** | Only if a partial file is named. |
 | Pitch shift | **transpunere** | The Pitch & Speed card is **Transpunere și viteză**; the engine is **motor de transpunere**. |
 | Playback | **redare** | |
@@ -43,6 +44,7 @@ definition, the definition wins and this table changes.
 | Recent | **recente** | |
 | Render | **randare** | Verb **a randa**, button **Randează**. |
 | Render set | **set de randare** | The Outputs version one Render produces. Already used in the Separation replacement dialog. |
+| Restore | **restabilire** | The one-time offer to reopen the Tracks most recently open from the cache. The action is **Restabilește**; the list is **Lista de restabilire**. Never **sesiune**, **proiect**, **bibliotecă**, or **fișiere recente** when Restore is meant. |
 | Save original | **Salvează fișierul importat…** | Translated by its object, never **Salvează originalul**, which collides with Original. |
 | Section | **secțiune** | An in/out pair inside one Output version. Never **selecție**, **regiune**, **decupare**, **interval**, or **marker**. |
 | Section export | **export secțiune** | Never **export decupat**, **export regiune**, or **export interval**. |
@@ -210,3 +212,6 @@ The copy policy may test for these forms in the Romanian catalogue:
 - **focused Stem**, **Stem focusat**, or **Stem activ** for the Selected Stem; "focused"
   already means keyboard focus.
 - **accelerator** for a Keyboard shortcut; the UI term is **scurtătură de tastatură**.
+- **sesiune**, **proiect**, **bibliotecă**, or **fișiere recente** for Restore; the English
+  equivalents are **session**, **project**, **library**, and **Recent files** when Restore
+  is meant.
