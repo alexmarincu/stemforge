@@ -1635,6 +1635,7 @@ class WorkspacePage:
         )
         if view.fell_back:
             self._active_key[track.track_id] = view.active.key
+            self.service.remember_output_version(track.track_id, view.active.key)
         return view
 
     def _badges_for(self, row: OutputRowView, version: OutputVersion) -> tuple[str, ...]:
@@ -3117,6 +3118,7 @@ class WorkspacePage:
         was_playing = self._is_playing
         view = self._effective_view(track, key)
         self._active_key[track_id] = view.active.key
+        self.service.remember_output_version(track_id, view.active.key)
         roles = self._mixer_roles(track, view)
         if roles:
             self._selected_stem_role(track_id, roles)
@@ -3600,6 +3602,7 @@ class WorkspacePage:
         else:
             key, fallback_source = fallback
             self._active_key[track_id] = key
+            self.service.remember_output_version(track_id, key)
             if self._player is not None and self._playback_allowed():
                 self._player.set_source(fallback_source.url)
                 self._player.seek(0.0)
@@ -4735,6 +4738,7 @@ class WorkspacePage:
                 self.service.clear_section(self._selected_id)
             self._selected_id = track_id
             self._active_key[track_id] = "original"
+            self.service.remember_output_version(track_id, "original")
             self._reset_mixer_for(track_id)
             self._unavailable_previews = {
                 pair for pair in self._unavailable_previews if pair[0] != track_id
