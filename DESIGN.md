@@ -584,7 +584,8 @@ and do not use a modal for a failure that belongs inline.
 
 **Anatomy.** Toasts are Quasar notifications with the shell's semantic colours, an eight-second
 lifetime, and a close button. Dialogs are a `ui.dialog` with a `ui.card().classes("sf-card ...")`:
-`sf-export-modal` is `min(480px, 94vw)`, `sf-youtube-modal` is `min(560px, 94vw)`, `sf-settings`
+`sf-export-modal` is `min(480px, 94vw)`, `sf-youtube-modal` is `min(560px, 94vw)`,
+`sf-restore-modal` is `min(560px, 94vw)`, `sf-settings`
 names the Settings card, `sf-about` names the About card, `sf-diagnostics` is `min(720px, 94vw)`, and a remove confirmation
 is the plain `sf-card` with an `sf-title` and `sf-lede`. A document dialog reuses
 `sf-about about-document` and shows the text in `pre.sf-licence-text`: mono 11 px, `bg`, a `line`
@@ -594,8 +595,10 @@ px weight 600, its summary 11.5 px, its metadata 10.5 px mono, and its notice 11
 
 **States.** A long document scrolls inside its own `pre`, not in the page. The consent dialog is a
 one-time gate; declining disables the YouTube surfaces for the session rather than showing the
-dialog again. The single-mode Export sheet's Imported file block reuses the summary column and
-places one flat action at its start; it is secondary to the format choice and the Export button.
+dialog again. The Restore offer lists one checkbox per Track, newest first, with its title and
+origin icon; every row starts checked. The single-mode Export sheet's Imported file block reuses
+the summary column and places one flat action at its start; it is secondary to the format choice
+and the Export button.
 Section mode replaces that block with the Section facts (In, Out, Length) and, when the version
 has batch targets, a `sf-export-scope` group of two `sf-control` choices: This output and All
 outputs in this version. The chosen scope carries `is-active` and `aria-pressed`; switching to
@@ -617,7 +620,8 @@ change what it will submit.
 `sf-imported-action`, `sf-export-scope`, `sf-export-section-facts`; `sf-mixdown-balance`,
 `sf-mixdown-row`, `is-muted`, `sf-mixdown-stem`, `sf-mixdown-db`, `sf-mixdown-state`; `sf-settings`,
 `sf-about`, `sf-about-mark`, `sf-licence-text`; `sf-youtube-modal`, `sf-gate`,
-`sf-gate-title`, `sf-gate-summary`, `sf-gate-meta`, `sf-gate-notice`.
+`sf-gate-title`, `sf-gate-summary`, `sf-gate-meta`, `sf-gate-notice`; `sf-restore-modal`,
+`sf-restore-row`, `sf-restore-icon`, `sf-restore-title`.
 
 **Do.** Use a dialog for a flow that needs confirmation: Export, YouTube consent, remove, licence
 documents, diagnostics. Keep the toast for transient acknowledgement.

@@ -42,6 +42,7 @@ from stemforge.application import (
     PitchSet,
     PreflightView,
     PreviewTarget,
+    RestoreOfferView,
     SectionView,
     TrackOutputView,
     WaveformView,
@@ -581,6 +582,11 @@ SHELL_CSS: Final = (
    card cancels it while section cards never had one. */
 .q-card.sf-card { box-shadow: none; }
 .sf-youtube-modal { width: min(560px, 94vw); }
+.sf-restore-modal { width: min(560px, 94vw); }
+.sf-restore-row { display: flex; align-items: center; gap: 8px; }
+.sf-restore-icon { flex: none; color: var(--dim); }
+.sf-restore-title { flex: 1; min-width: 0; font-size: 12.5px;
+  overflow-wrap: anywhere; }
 .sf-card-title { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em;
   color: var(--dim); font-weight: 600; margin-bottom: 10px; }
 .sf-kbd { display: inline-flex; align-items: center; justify-content: center;
@@ -887,6 +893,7 @@ class UiContext:
     open_path: PathOpener | None = None
     show_recovery: bool = False
     recovery_dismissed: bool = False
+    restore_dismissed: bool = False
     preflight: PreflightView | None = None
     diagnostics: DiagnosticsProvider | None = None
     clipboard: ClipboardWriter | None = None
@@ -1039,6 +1046,8 @@ class WorkspacePage:
         self._youtube_dialog: ui.dialog | None = None
         self._youtube_dialog_row: YouTubeRow | None = None
         self._youtube_declined = False
+        self._restore_dialog: ui.dialog | None = None
+        self._restore_checks: dict[str, ui.checkbox] = {}
         self._youtube_row: YouTubeRow | None = None
         self._recent_signature: tuple[tuple[str, bool], ...] | None = None
         self._client: Client | None = None
@@ -1210,6 +1219,7 @@ class WorkspacePage:
         self._export_sheet.build()
         ui.timer(POLL_INTERVAL_S, self.poll)
         self._install_drop_handler()
+        self._maybe_open_restore()
 
     def _build_rail(self) -> None:
         with ui.element("aside").classes("sf-rail"):
@@ -3881,6 +3891,103 @@ class WorkspacePage:
     def _close_youtube_dialog(self) -> None:
         if self._youtube_dialog is not None:
             self._youtube_dialog.close()
+
+    # -- Restore ------------------------------------------------------------
+
+    def _maybe_open_restore(self) -> None:
+        """Offer the record once, before the user acts on the empty shell.
+
+        The offer validates committed manifests, so computing it here keeps the
+        check after the startup sweep and cache-cap pass.
+        """
+        if self.context.restore_dismissed or self.service.snapshot().tracks:
+            return
+        offer = self.service.restore_offer()
+        if not offer.available or not offer.entries:
+            return
+        self._open_restore_offer(offer)
+
+    def _open_restore_offer(self, offer: RestoreOfferView) -> None:
+        dialog = ui.dialog()
+        self._restore_dialog = dialog
+        self._restore_checks = {}
+        dialog.on_value_change(self._on_restore_dialog_change)
+        with dialog, ui.card().classes("sf-card sf-restore-modal").mark("restore-modal"):
+            with ui.row().classes("w-full items-center justify-between"):
+                ui.label(i18n.t("restore.title")).classes("sf-title")
+                (
+                    ui.button(icon="close", on_click=dialog.close, color=None)
+                    .props("flat dense round size=sm")
+                    .mark("restore-close")
+                )
+            ui.label(i18n.t("restore.body")).classes("sf-lede")
+            for index, candidate in enumerate(offer.entries):
+                with (
+                    ui.element("div")
+                    .classes("sf-restore-row")
+                    .mark("restore-row", f"restore-row-{index}")
+                ):
+                    check = (
+                        ui.checkbox(value=True)
+                        .props("dense")
+                        .mark("restore-check", f"restore-check-{candidate.source_id}")
+                    )
+                    (
+                        ui.icon(formatting.track_icon(candidate.origin_kind))
+                        .classes("sf-restore-icon")
+                        .mark("restore-icon", f"restore-icon-{candidate.source_id}")
+                    )
+                    ui.label(candidate.title).classes("sf-restore-title").mark(
+                        "restore-title", f"restore-title-{candidate.source_id}"
+                    )
+                self._restore_checks[candidate.source_id] = check
+            if offer.pruned:
+                (
+                    ui.label(i18n.t("restore.pruned", count=offer.pruned))
+                    .classes("sf-fineprint")
+                    .mark("restore-pruned")
+                )
+            with ui.row().classes("w-full justify-end gap-2"):
+                (
+                    ui.button(i18n.t("restore.not_now"), on_click=dialog.close, color=None)
+                    .props("flat no-caps")
+                    .mark("restore-not-now")
+                )
+                (
+                    ui.button(i18n.t("restore.restore_selected"), on_click=self._restore_selected)
+                    .props("unelevated no-caps")
+                    .mark("restore-confirm")
+                )
+        dialog.open()
+
+    def _on_restore_dialog_change(self, event: events.ValueChangeEventArguments[bool]) -> None:
+        """Treat every close path, including Escape and the backdrop, as Not now."""
+        if event.value:
+            return
+        dialog = self._restore_dialog
+        if dialog is None:
+            return
+        self.context.restore_dismissed = True
+        self._restore_dialog = None
+        self._restore_checks = {}
+        dialog.delete()
+
+    def _restore_selected(self) -> None:
+        """Reopen the checked Tracks from the cache and show the newest one."""
+        dialog = self._restore_dialog
+        if dialog is None:
+            return
+        selected = [
+            source_id for source_id, check in self._restore_checks.items() if bool(check.value)
+        ]
+        outcome = self.service.restore_tracks(selected)
+        for restored in outcome.restored:
+            self._active_key[restored.track.track_id] = restored.version_key
+        if outcome.restored:
+            self._select_track(outcome.restored[-1].track.track_id)
+        if outcome.skipped:
+            toast(i18n.t("restore.partial_failure", count=outcome.skipped), type="warning")
+        dialog.close()
 
     def _retry_import(self) -> None:
         """Re-submit the identical import request, no dialog."""

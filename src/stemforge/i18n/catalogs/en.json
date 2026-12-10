@@ -481,6 +481,18 @@
   "preflight.fatal_title": "StemForge can't start",
   "preflight.logs_unavailable": "Logs are unavailable.",
   "preflight.ok": "OK",
+  "restore.body": "Reopen the tracks you had open last time with their selected Output version.",
+  "restore.not_now": "Not now",
+  "restore.partial_failure": {
+    "one": "{count} track could not be restored.",
+    "other": "{count} tracks could not be restored."
+  },
+  "restore.pruned": {
+    "one": "{count} track is missing from the cache.",
+    "other": "{count} tracks are missing from the cache."
+  },
+  "restore.restore_selected": "Restore selected",
+  "restore.title": "Restore open tracks",
   "role.bass": "Bass",
   "role.drums": "Drums",
   "role.guitar": "Guitar",
