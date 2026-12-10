@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from uuid import uuid4
 
@@ -27,12 +27,15 @@ class ImportService:
         ledger: JobLedger,
         workspace: WorkspaceState,
         media: MediaTool | None,
+        *,
+        on_track_added: Callable[[], None] | None = None,
     ) -> None:
         self._settings = settings
         self._artifacts = artifacts
         self._ledger = ledger
         self._workspace = workspace
         self._media = media
+        self._on_track_added = on_track_added
 
     def import_local(self, path: str | Path) -> str:
         media = self._media
@@ -74,6 +77,8 @@ class ImportService:
             origin_kind=source.origin_kind,
             duration_s=source.metadata.duration_s,
         )
+        if self._on_track_added is not None:
+            self._on_track_added()
         return track
 
     def _import_run(self, path: Path, media: MediaTool) -> JobRun:

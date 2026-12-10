@@ -17,7 +17,7 @@ from typing import Final, Literal, Protocol
 
 from stemforge.artifacts import RemoveReport
 from stemforge.domain.display import LabelRef
-from stemforge.domain.models import NEUTRAL_SPEED_PERCENT, RenderScope, Track
+from stemforge.domain.models import NEUTRAL_SPEED_PERCENT, OriginKind, RenderScope, Track
 from stemforge.domain.models import ExportBatchItemState as ExportBatchItemState
 from stemforge.domain.progress import CodedText
 from stemforge.domain.roles import audible_roles as shared_audible_roles
@@ -115,6 +115,47 @@ class RemoveOutcome:
     track: Track
     cache_removed: bool
     report: RemoveReport | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RestoreCandidateView:
+    """One cached Track the launch offer may reopen."""
+
+    source_id: str
+    title: str
+    origin_kind: OriginKind
+    version_key: str
+    position: int
+
+
+@dataclass(frozen=True, slots=True)
+class RestoreOfferView:
+    """The validated Restore offer: whether it could be read and what survived.
+
+    ``entries`` is newest first for display; ``pruned`` counts record entries
+    removed during this validation. ``available`` is false only when the cache
+    root is absent, which leaves the record untouched.
+    """
+
+    available: bool
+    entries: tuple[RestoreCandidateView, ...] = ()
+    pruned: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class RestoredTrackView:
+    """One Track reopened from the cache with the Output version it opened on."""
+
+    track: Track
+    version_key: str
+
+
+@dataclass(frozen=True, slots=True)
+class RestoreOutcome:
+    """What one Restore did: the opened Tracks in rail order and the failures."""
+
+    restored: tuple[RestoredTrackView, ...] = ()
+    skipped: int = 0
 
 
 @dataclass(frozen=True, slots=True)

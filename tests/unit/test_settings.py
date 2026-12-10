@@ -15,7 +15,12 @@ import pytest
 from stemforge.domain.models import OriginKind
 from stemforge.platform import resources
 from stemforge.platform.paths import AppPaths
-from stemforge.settings import MAX_RECENT_FILES, SettingsStore
+from stemforge.settings import (
+    MAX_RECENT_FILES,
+    RESTORE_MAX_ENTRIES,
+    RestoreEntry,
+    SettingsStore,
+)
 
 
 @pytest.fixture
@@ -294,6 +299,7 @@ def test_save_writes_valid_json(paths: AppPaths) -> None:
     assert payload == {
         "schema_version": 1,
         "recent": [],
+        "restore": [],
         "export_dir": None,
         "first_run": True,
         "language": "system",
@@ -595,3 +601,156 @@ def test_cache_cap_bytes_is_loaded_and_negative_values_are_recovered(paths: AppP
     recovered = SettingsStore(paths)
     assert recovered.settings.cache_cap_bytes == 8 * 1024**3
     assert list(paths.config.glob("settings.corrupt-*.json"))
+
+
+# -- Restore record --------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_the_restore_record_round_trips_with_its_version_keys(paths: AppPaths) -> None:
+    store = SettingsStore(paths)
+
+    store.set_restore(
+        (
+            RestoreEntry(source_id="src-a"),
+            RestoreEntry(source_id="src-b", version_key="render-b", position=1),
+        )
+    )
+
+    assert store.restore_entries() == (
+        RestoreEntry(source_id="src-a", version_key="original", position=0),
+        RestoreEntry(source_id="src-b", version_key="render-b", position=1),
+    )
+    assert store.restore_count() == 2
+    payload = json.loads(store.path.read_text(encoding="utf-8"))
+    assert payload["restore"] == [
+        {"source_id": "src-a", "version_key": "original", "position": 0},
+        {"source_id": "src-b", "version_key": "render-b", "position": 1},
+    ]
+    assert payload["schema_version"] == 1
+
+    reloaded = SettingsStore(paths)
+    assert reloaded.restore_entries() == store.restore_entries()
+    assert reloaded.settings.schema_version == 1
+
+
+@pytest.mark.unit
+def test_a_missing_restore_field_reads_empty_without_corrupt_recovery(paths: AppPaths) -> None:
+    (paths.config / "settings.json").write_text(
+        json.dumps({"schema_version": 1, "first_run": False}),
+        encoding="utf-8",
+    )
+
+    store = SettingsStore(paths)
+
+    assert store.restore_entries() == ()
+    assert store.restore_count() == 0
+    assert store.first_run is False
+    assert not list(paths.config.glob("settings.corrupt-*.json"))
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("value", ["missing", {"source_id": "src-a"}, 7, None])
+def test_a_malformed_restore_field_reads_empty_without_corrupt_recovery(
+    paths: AppPaths, value: object
+) -> None:
+    (paths.config / "settings.json").write_text(
+        json.dumps({"schema_version": 1, "first_run": False, "restore": value}),
+        encoding="utf-8",
+    )
+
+    store = SettingsStore(paths)
+
+    assert store.restore_entries() == ()
+    assert store.first_run is False
+    assert not list(paths.config.glob("settings.corrupt-*.json"))
+
+
+@pytest.mark.unit
+def test_malformed_restore_entries_are_skipped_without_corrupt_recovery(paths: AppPaths) -> None:
+    (paths.config / "settings.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "first_run": False,
+                "restore": [
+                    {"source_id": "keep", "version_key": "original", "position": 0},
+                    {"source_id": "", "version_key": "original", "position": 1},
+                    {"source_id": 7, "version_key": "original", "position": 2},
+                    {"source_id": "no-version", "position": 3},
+                    {"source_id": "empty-version", "version_key": "", "position": 4},
+                    {"source_id": "bad-position", "version_key": "original", "position": "5"},
+                    {"source_id": "negative", "version_key": "original", "position": -1},
+                    {"source_id": "bool-position", "version_key": "original", "position": True},
+                    "not-a-dict",
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    store = SettingsStore(paths)
+
+    assert store.restore_entries() == (
+        RestoreEntry(source_id="keep", version_key="original", position=0),
+    )
+    assert store.first_run is False
+    assert not list(paths.config.glob("settings.corrupt-*.json"))
+
+
+@pytest.mark.unit
+def test_restore_entries_are_sorted_by_position_and_deduplicated(paths: AppPaths) -> None:
+    (paths.config / "settings.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "restore": [
+                    {"source_id": "a", "version_key": "original", "position": 1},
+                    {"source_id": "b", "version_key": "original", "position": 0},
+                    {"source_id": "a", "version_key": "render-a", "position": 2},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert SettingsStore(paths).restore_entries() == (
+        RestoreEntry(source_id="b", version_key="original", position=0),
+        RestoreEntry(source_id="a", version_key="original", position=1),
+    )
+
+
+@pytest.mark.unit
+def test_set_restore_keeps_the_newest_fifty_and_rewrites_positions(paths: AppPaths) -> None:
+    store = SettingsStore(paths)
+    entries = tuple(RestoreEntry(source_id=f"src-{index}", position=index) for index in range(55))
+
+    store.set_restore(entries)
+
+    recorded = store.restore_entries()
+    assert len(recorded) == RESTORE_MAX_ENTRIES == 50
+    assert [entry.source_id for entry in recorded] == [f"src-{index}" for index in range(5, 55)]
+    assert [entry.position for entry in recorded] == list(range(50))
+    assert [entry.position for entry in SettingsStore(paths).restore_entries()] == list(range(50))
+
+
+@pytest.mark.unit
+def test_clear_restore_clears_only_the_record(paths: AppPaths) -> None:
+    store = SettingsStore(paths)
+    store.record_recent(
+        source_id="src-1",
+        title="Song",
+        origin="/music/song.wav",
+        origin_kind=OriginKind.FILE,
+    )
+    store.set_restore((RestoreEntry(source_id="src-1"),))
+
+    store.clear_restore()
+
+    assert store.restore_entries() == ()
+    assert [entry.source_id for entry in store.recent_files()] == ["src-1"]
+    assert SettingsStore(paths).restore_entries() == ()
+
+    untouched = store.path.stat().st_mtime_ns
+    store.clear_restore()
+    assert store.path.stat().st_mtime_ns == untouched
