@@ -664,11 +664,11 @@ zero. It reads the recorded count only and never scans manifests. Export holds t
 template: one setting row with the label and hint on the left and the text field plus a flat
 **Reset to default** on the right. Below the row, a `sf-fineprint` block lists the six tokens, the
 optional `[...]` group rule, and the doubled brace and bracket escapes; an inline `sf-field-error`
-reports invalid syntax without replacing the last valid template. The preview is a block of five
-`sf-fact` rows (Original, Stem, shifted and slowed Stem, Mixdown, Section) rendering base names
-through the same tool, followed by a `sf-fineprint` that the Format row supplies the extension and
-long Track titles are shortened. `sf-format-row` is a `well` field
-with a `line2` border, 9 px radius, 7 px by 10 px padding, and a 10 px gap: a 12 px radio, a
+reports invalid syntax without replacing the last valid template. The preview sits under an
+`sf-versions-label` subheading and is a block of five `sf-fact` rows (Original, Stem, shifted and
+slowed Stem, Mixdown, Section) rendering base names through the same tool, followed by a
+`sf-fineprint` that the Format row supplies the extension and long Track titles are shortened.
+`sf-format-row` is a `well` field with a `line2` border, 9 px radius, 7 px by 10 px padding, and a 10 px gap: a 12 px radio, a
 `sf-format-main` column with a 12.5 px name and a 10.5 px `muted` size estimate. `sf-yt` is a 7
 px-gap column; `sf-yt-row` is a stretch flex row with an 8 px gap, a dense outlined input, and a
 primary import button. The field error is 11.5 px `bad-text`, the status 11.5 px `good`, and the

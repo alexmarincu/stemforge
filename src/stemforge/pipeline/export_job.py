@@ -159,7 +159,7 @@ class ExportTarget:
 
     @property
     def base_name(self) -> str:
-        """The suggested filename, without an extension."""
+        """The base name under the shipped default template."""
         return self.base_name_for(None)
 
     def base_name_for(
@@ -168,11 +168,11 @@ class ExportTarget:
         *,
         template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE,
     ) -> str:
-        """The filename for a full export or a Section export, without an extension.
+        """The base name under ``template`` for a full Export or a Section Export.
 
-        A Section appends its boundaries after the role, pitch, and Speed, so a
-        Section file sits beside the full export in the same folder instead of
-        colliding with it.
+        ``section`` supplies the boundaries the ``{section}`` token renders;
+        where the template does not place that token, the boundaries do not
+        appear in the name.
         """
         suffix = (
             None if section is None else section_suffix(section.start_sample, section.end_sample)
@@ -317,13 +317,14 @@ def run_export_job(
     """Encode one selection and atomically write it to ``destination_dir``.
 
     ``target`` accepts the value from :func:`export_targets` or its stable key.
-    ``destination_name`` is the save dialog's chosen filename; when
-    omitted the target's suggested base name is rendered from ``template``. A
-    Section cuts the selected artifact before the set's gain is applied and
-    names the file after its boundaries. The destination directory must already
-    exist and be writable; the Job never creates a directory on the user's
-    behalf. Free space is checked against the encoded length — the Section
-    length for a Section export — before any destination file is touched.
+    ``destination_name`` is the save dialog's chosen filename; when omitted the
+    target's base name is rendered from ``template``. A Section cuts the selected
+    artifact before the set's gain is applied and supplies the ``{section}``
+    token; the template decides where, or whether, its boundaries appear. The
+    destination directory must already exist and be writable; the Job never
+    creates a directory on the user's behalf. Free space is checked against the
+    encoded length — the Section length for a Section export — before any
+    destination file is touched.
     """
     export_format = ExportFormat(fmt)
     target_key = target.key if isinstance(target, ExportTarget) else str(target)

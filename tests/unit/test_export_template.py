@@ -10,6 +10,7 @@ from stemforge.domain.export_template import (
     DEFAULT_EXPORT_FILENAME_TEMPLATE,
     ExportFilenameContext,
     ExportFilenameTemplateError,
+    ExportFilenameTemplateErrorReason,
     parse_export_filename_template,
 )
 
@@ -132,6 +133,8 @@ def test_every_token_combination_renders_only_the_present_groups(
         ("[fixed]", _context(), "fixed"),
         ("[]", _context(), ""),
         ("[[{track}]]", _context(), "[Song]"),
+        ("[a[{track}]b]", _context(), "aSongb"),
+        ("[a[{track}]b]", _context(track=""), ""),
     ],
 )
 def test_a_group_renders_only_when_every_token_inside_is_non_empty(
@@ -165,6 +168,7 @@ def test_escaped_delimiters_render_as_literals(template: str, expected: str) -> 
         ("", "empty", "empty"),
         ("{artist}", "unknown token", "unknown_token"),
         ("{Track}", "unknown token", "unknown_token"),
+        ("{ext}", "unknown token", "unknown_token"),
         ("{}", "unknown token", "unknown_token"),
         ("{track", "unmatched", "unmatched_brace"),
         ("track}", "unmatched", "unmatched_brace"),
@@ -194,6 +198,24 @@ def test_an_unknown_token_error_names_the_token(template: str, token: str) -> No
         parse_export_filename_template(template)
 
     assert raised.value.token == token
+
+
+@pytest.mark.parametrize(
+    ("template", "reason"),
+    [
+        ("", ExportFilenameTemplateErrorReason.EMPTY),
+        ("{artist}", ExportFilenameTemplateErrorReason.UNKNOWN_TOKEN),
+        ("{track", ExportFilenameTemplateErrorReason.UNMATCHED_BRACE),
+        ("[track", ExportFilenameTemplateErrorReason.UNMATCHED_BRACKET),
+    ],
+)
+def test_the_error_reason_is_a_domain_enum_member(
+    template: str, reason: ExportFilenameTemplateErrorReason
+) -> None:
+    with pytest.raises(ExportFilenameTemplateError) as raised:
+        parse_export_filename_template(template)
+
+    assert raised.value.reason is reason
 
 
 def test_a_delimiter_error_names_no_token() -> None:

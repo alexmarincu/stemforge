@@ -113,11 +113,14 @@ class MixdownSnapshot:
 
     @property
     def base_name(self) -> str:
-        """The suggested filename, with ``Mixdown`` in the output slot."""
+        """The base name under the shipped default template."""
         return self.render_base_name()
 
     def render_base_name(self, template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE) -> str:
-        """Render this snapshot's frozen facts through ``template``, without an extension."""
+        """Render this snapshot's facts through ``template``, without an extension.
+
+        The optional Section supplies the ``{section}`` token.
+        """
         suffix = (
             None
             if self.section is None

@@ -23,7 +23,9 @@ from nicegui.events import ValueChangeEventArguments
 
 from stemforge import errors, i18n
 from stemforge.application import WorkspaceService
+from stemforge.domain.export_template import ExportFilenameTemplateErrorReason
 from stemforge.domain.models import Track
+from stemforge.domain.section import Section
 from stemforge.integration.shell import PathOpener
 from stemforge.ui import formatting
 from stemforge.ui.components.diagnostics import (
@@ -46,6 +48,7 @@ class SettingsDialog:
         on_youtube_toggle: Callable[[], None] | None = None,
         on_keyboard_shortcuts_toggle: Callable[[], None] | None = None,
         preview_track: Callable[[], Track | None] | None = None,
+        preview_section: Callable[[], Section | None] | None = None,
         open_path: PathOpener | None = None,
         diagnostics: DiagnosticsProvider | None = None,
         clipboard: ClipboardWriter | None = None,
@@ -55,6 +58,7 @@ class SettingsDialog:
         self._on_youtube_toggle = on_youtube_toggle
         self._on_keyboard_shortcuts_toggle = on_keyboard_shortcuts_toggle
         self._preview_track = preview_track
+        self._preview_section = preview_section
         self._open_path = open_path
         self._diagnostics = diagnostics
         self._clipboard = clipboard
@@ -360,12 +364,13 @@ class SettingsDialog:
             )
         self._template_error = ui.label("").classes("sf-field-error").mark("export-template-error")
         self._template_error.set_visibility(False)
-        ui.label(i18n.t("settings.export.preview_title")).classes("sf-card-title").mark(
+        ui.label(i18n.t("settings.export.preview_title")).classes("sf-versions-label").mark(
             "export-template-preview-title"
         )
         preview = self._service.preview_export_filename_template(
             template,
             title=self._preview_title(),
+            section=self._preview_section_value(),
         )
         with ui.element("div").classes("sf-export-summary").mark("export-template-preview"):
             self._preview_values = {}
@@ -390,6 +395,10 @@ class SettingsDialog:
             return track.title
         return i18n.t("settings.export.preview.example_track")
 
+    def _preview_section_value(self) -> Section | None:
+        """The selected Track's committed Section, or ``None`` for the example."""
+        return self._preview_section() if self._preview_section is not None else None
+
     def _apply_export_template(self, event: ValueChangeEventArguments[str]) -> None:
         """Persist a valid edit immediately; an invalid one keeps the last value."""
         value = str(event.value)
@@ -408,7 +417,11 @@ class SettingsDialog:
             self._template_input.set_value(template)
         self._render_export_preview(template)
 
-    def _show_template_error(self, reason: str | None, token: str | None) -> None:
+    def _show_template_error(
+        self,
+        reason: ExportFilenameTemplateErrorReason | None,
+        token: str | None,
+    ) -> None:
         if self._template_error is None:
             return
         self._template_error.set_text(formatting.export_template_error(reason, token))
@@ -424,6 +437,7 @@ class SettingsDialog:
         preview = self._service.preview_export_filename_template(
             template,
             title=self._preview_title(),
+            section=self._preview_section_value(),
         )
         for row in preview.rows:
             label = self._preview_values.get(row.key)

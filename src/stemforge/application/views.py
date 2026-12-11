@@ -17,6 +17,7 @@ from typing import Final, Literal, Protocol
 
 from stemforge.artifacts import RemoveReport
 from stemforge.domain.display import LabelRef
+from stemforge.domain.export_template import ExportFilenameTemplateErrorReason
 from stemforge.domain.models import NEUTRAL_SPEED_PERCENT, OriginKind, RenderScope, Track
 from stemforge.domain.models import ExportBatchItemState as ExportBatchItemState
 from stemforge.domain.progress import CodedText
@@ -423,13 +424,12 @@ class ExportedFile:
 class ExportFilenameTemplateValidation:
     """Whether a typed template is valid, and the stable reason when it is not.
 
-    ``reason`` is the domain parser's stable code (``empty``, ``unknown_token``,
-    ``unmatched_brace``, or ``unmatched_bracket``); ``token`` names the rejected
-    token for ``unknown_token``. The UI maps these to catalogue copy without
+    ``reason`` is the domain parser's reason enum; ``token`` names the rejected
+    token for an unknown token. The UI maps these to catalogue copy without
     parsing the English exception message.
     """
 
-    reason: str | None = None
+    reason: ExportFilenameTemplateErrorReason | None = None
     token: str | None = None
 
     @property
@@ -451,7 +451,6 @@ class ExportFilenamePreviewRow:
 class ExportFilenamePreview:
     """The five example base names one template renders for the preview."""
 
-    template: str
     rows: tuple[ExportFilenamePreviewRow, ...]
 
 

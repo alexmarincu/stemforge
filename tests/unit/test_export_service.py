@@ -336,7 +336,6 @@ def test_the_export_filename_preview_uses_the_template_for_every_example_row(
 
     preview = service.preview_export_filename_template(template, title="Song")
 
-    assert preview.template == template
     assert [row.key for row in preview.rows] == [
         "original",
         "stem",
@@ -351,6 +350,23 @@ def test_the_export_filename_preview_uses_the_template_for_every_example_row(
         "mixdown": "Song - Mixdown - Original",
         "section": "Song - Original [0m45.250s-1m10.000s]",
     }
+
+
+def test_the_export_filename_preview_uses_the_supplied_section_boundaries(
+    tmp_path: Path,
+) -> None:
+    service, _, _, _ = _service(tmp_path)
+    template = "{track}[ {section}]"
+
+    preview = service.preview_export_filename_template(
+        template,
+        title="Song",
+        section=Section(0, 44_100),
+    )
+
+    rows = {row.key: row.base_name for row in preview.rows}
+    assert rows["section"] == "Song [0m00.000s-0m01.000s]"
+    assert rows["original"] == "Song"
 
 
 def test_export_targets_adds_unshifted_stems_and_the_instrumental(tmp_path: Path) -> None:

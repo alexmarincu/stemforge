@@ -110,10 +110,11 @@ def render_export_base_name(
 
     The token values carry the role label, pitch, Speed, version, and Section
     suffix. The title is sanitized and shortened to the room the rest of the
-    rendered template leaves inside :data:`MAX_BASE_CHARS`, so a suffix outside
-    the title is never cut. The completed render is sanitized once more as one
-    base name; when the template has no ``{track}``, that sanitizer alone caps
-    it.
+    rendered template leaves inside :data:`MAX_BASE_CHARS`, so the title cannot
+    push a following token out of the base. A trailing Section stays protected
+    from title truncation, but not from a template whose literal and non-title
+    text alone exceed the cap: the final sanitizer still cuts that render. When
+    the template has no ``{track}``, that sanitizer alone caps it.
     """
     context = _export_name_context(
         "",
@@ -125,18 +126,21 @@ def render_export_base_name(
     parsed = parse_export_filename_template(template)
     sanitized_title = sanitize_base_name(title)
 
-    one = parsed.render(replace(context, track="x"))
-    two = parsed.render(replace(context, track="xx"))
-    slots = len(two) - len(one)
-    if slots < 1:
+    # Rendering the same template with a one- and two-character Track reveals
+    # how many times the title expands and how much of the cap the other parts
+    # consume, so each expansion can be shortened before the final render.
+    one_char_render = parsed.render(replace(context, track="x"))
+    two_char_render = parsed.render(replace(context, track="xx"))
+    title_slots = len(two_char_render) - len(one_char_render)
+    if title_slots < 1:
         title_value = sanitized_title
     else:
-        fixed = len(one) - slots
-        budget = MAX_BASE_CHARS - fixed
-        per_slot = budget // slots if budget > 0 else 0
-        title_value = sanitized_title[:per_slot].rstrip(" .") if per_slot > 0 else ""
-        if per_slot > 0 and not title_value:
-            title_value = _FALLBACK_NAME[:per_slot].rstrip(" .")
+        fixed_chars = len(one_char_render) - title_slots
+        budget = MAX_BASE_CHARS - fixed_chars
+        chars_per_title = budget // title_slots if budget > 0 else 0
+        title_value = sanitized_title[:chars_per_title].rstrip(" .") if chars_per_title > 0 else ""
+        if chars_per_title > 0 and not title_value:
+            title_value = _FALLBACK_NAME[:chars_per_title].rstrip(" .")
 
     return sanitize_base_name(parsed.render(replace(context, track=title_value)))
 

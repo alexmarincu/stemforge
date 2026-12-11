@@ -185,11 +185,16 @@ def _commit_source(
     cover: Path | None = None,
     title: str = TITLE,
     gain_db: float = 0.0,
+    native: bytes | None = None,
 ) -> str:
     staging = store.stage("source-job")
     target = staging / "canonical.wav"
     shutil.copyfile(canonical, target)
     files = [_entry(target, "canonical")]
+    if native is not None:
+        native_target = staging / "native.flac"
+        native_target.write_bytes(native)
+        files.insert(0, _entry(native_target, "native"))
     if cover is not None:
         cover_target = staging / "cover.png"
         shutil.copyfile(cover, cover_target)
@@ -209,6 +214,8 @@ def _commit_source(
             "kind": "source",
             "source_id": SOURCE_ID,
             "created_at": "2026-11-16T09:00:00+00:00",
+            "origin": "/music/fixture.wav",
+            "origin_kind": OriginKind.FILE.value,
             "gain_db": gain_db,
             "metadata": metadata,
             "files": files,
@@ -1135,6 +1142,103 @@ def test_the_service_submits_an_export_and_reads_the_finished_file(
     assert exported.size_bytes == exported.path.stat().st_size
     assert exported.duration_s == pytest.approx(DURATION_S, abs=0.05)
     assert exported.gain_db == 0.0
+
+
+def test_the_service_writes_the_stored_custom_template_name(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    paths = AppPaths.for_home(tmp_path / "custom-name-home").ensure()
+    store = ArtifactStore(paths)
+    canonical = _make_tone(ffmpeg_path, tmp_path / "tone.wav")
+    _commit_source(store, canonical)
+    runner = JobRunner(paths=paths)
+    workspace = Workspace()
+    service = WorkspaceService(
+        SettingsStore(paths),
+        paths=paths,
+        artifacts=store,
+        runner=runner,
+        engines=ServiceEngines(media=media),
+        workspace=workspace,
+    )
+    artifact = store.find_source(SOURCE_ID)
+    assert artifact is not None
+    source = Source(
+        source_id=SOURCE_ID,
+        origin=str(canonical),
+        origin_kind=OriginKind.FILE,
+        metadata=SourceMetadata(title=TITLE, artist="Fixture Artist", duration_s=DURATION_S),
+        canonical_path=artifact.canonical_path,
+        created_at=artifact.created_at,
+    )
+    track = Track(track_id="track-custom-name", source=source, title=TITLE)
+    workspace.add_track(track)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    service.set_export_filename_template("Album - {track}")
+
+    runner.start()
+    try:
+        job_id = service.submit_export(track, "master", ExportFormat.WAV24, destination)
+        assert runner.wait_idle(timeout=120) is True
+        snapshot = runner.snapshot(job_id)
+    finally:
+        runner.stop(timeout=10)
+
+    assert snapshot.state is JobState.SUCCEEDED, snapshot
+    exported = service.export_result(job_id)
+    assert exported is not None
+    assert exported.path == destination / f"Album - {TITLE}.wav"
+    assert exported.path.read_bytes()
+
+
+def test_a_stored_custom_template_never_renames_save_original(tmp_path: Path) -> None:
+    paths = AppPaths.for_home(tmp_path / "save-original-home").ensure()
+    store = ArtifactStore(paths)
+    canonical = tmp_path / "canonical.wav"
+    canonical.write_bytes(b"canonical audio")
+    native = b"original flac bytes" * 8
+    _commit_source(store, canonical, native=native)
+    runner = JobRunner(paths=paths)
+    workspace = Workspace()
+    service = WorkspaceService(
+        SettingsStore(paths),
+        paths=paths,
+        artifacts=store,
+        runner=runner,
+        workspace=workspace,
+    )
+    artifact = store.find_source(SOURCE_ID)
+    assert artifact is not None
+    source = Source(
+        source_id=SOURCE_ID,
+        origin=str(canonical),
+        origin_kind=OriginKind.FILE,
+        metadata=SourceMetadata(title=TITLE, artist="Fixture Artist", duration_s=DURATION_S),
+        canonical_path=artifact.canonical_path,
+        created_at=artifact.created_at,
+    )
+    track = Track(track_id="track-save-original", source=source, title=TITLE)
+    workspace.add_track(track)
+    destination = tmp_path / "saved"
+    destination.mkdir()
+    service.set_export_filename_template("{output} - {track}")
+
+    runner.start()
+    try:
+        job_id = service.submit_save_original(track, destination)
+        assert runner.wait_idle(timeout=120) is True
+        snapshot = runner.snapshot(job_id)
+    finally:
+        runner.stop(timeout=10)
+
+    assert snapshot.state is JobState.SUCCEEDED, snapshot
+    saved = service.save_original_result(job_id)
+    assert saved is not None
+    assert saved.path == destination / f"{TITLE}.flac"
+    assert saved.path.read_bytes() == native
 
 
 def test_a_section_export_keeps_its_submitted_template_through_a_retry(

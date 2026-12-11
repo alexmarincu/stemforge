@@ -4955,6 +4955,7 @@ class WorkspacePage:
                 on_youtube_toggle=self._on_youtube_toggle,
                 on_keyboard_shortcuts_toggle=self._on_shortcuts_toggle,
                 preview_track=self._selected_track,
+                preview_section=self._selected_section,
                 open_path=self.context.open_path,
                 diagnostics=self.context.diagnostics,
                 clipboard=self.context.clipboard,
@@ -5063,6 +5064,16 @@ class WorkspacePage:
             if track.track_id == self._selected_id:
                 return track
         return None
+
+    def _selected_section(self) -> Section | None:
+        """The selected Track's Section for the Output version the page shows."""
+        track = self._selected_track()
+        if track is None:
+            return None
+        view = self.service.section(track.track_id, self._requested_version(track.track_id))
+        if view is None:
+            return None
+        return Section(view.start_sample, view.end_sample)
 
     def _select_track(self, track_id: str) -> None:
         switching = self._selected_id != track_id

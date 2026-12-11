@@ -178,7 +178,7 @@
     "one": "Export 1 file",
     "other": "Export {count} files"
   },
-  "export.batch.files": "Files",
+  "export.batch.files": "File names",
   "export.batch.folder_required": "Choose a folder to export.",
   "export.batch.remaining": "Export remaining {count}",
   "export.choose_folder": "Choose another folder…",

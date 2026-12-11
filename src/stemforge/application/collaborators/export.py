@@ -72,7 +72,9 @@ from stemforge.pipeline.mixdown_job import (
 from stemforge.pipeline.save_original_job import require_native_file, run_save_original_job
 from stemforge.settings import SettingsStore
 
-_PREVIEW_SECTION = section_suffix(1_995_525, 3_087_000)
+# With no Track open there is no committed Section to show, so the Section row
+# needs an example that cannot be mistaken for the user's own boundaries.
+_PREVIEW_SECTION_SUFFIX = section_suffix(1_995_525, 3_087_000)
 
 
 class _BatchOutcomeRecord:
@@ -183,7 +185,7 @@ class ExportService:
         self._settings.set_export_dir(directory)
 
     def export_filename_template(self) -> str:
-        """The persisted template every new Export renders."""
+        """Read the stored value."""
         return self._settings.export_filename_template
 
     def set_export_filename_template(self, template: str) -> None:
@@ -191,7 +193,7 @@ class ExportService:
         self._settings.set_export_filename_template(template)
 
     def reset_export_filename_template(self) -> str:
-        """Write the shipped default and return it for the field."""
+        """Write the default through the store's validating setter and return it."""
         self._settings.set_export_filename_template(DEFAULT_EXPORT_FILENAME_TEMPLATE)
         return DEFAULT_EXPORT_FILENAME_TEMPLATE
 
@@ -211,8 +213,14 @@ class ExportService:
         template: str,
         *,
         title: str,
+        section: Section | None = None,
     ) -> ExportFilenamePreview:
-        """Render the five fixed example facts through ``template``."""
+        """Build the five example rows from the resolved token values."""
+        section_value = (
+            _PREVIEW_SECTION_SUFFIX
+            if section is None
+            else section_suffix(section.start_sample, section.end_sample)
+        )
         rows = (
             ExportFilenamePreviewRow(
                 key="original",
@@ -245,12 +253,12 @@ class ExportService:
                 label=LabelRef(key="settings.export.preview.section"),
                 base_name=render_export_base_name(
                     title,
-                    section_suffix=_PREVIEW_SECTION,
+                    section_suffix=section_value,
                     template=template,
                 ),
             ),
         )
-        return ExportFilenamePreview(template=template, rows=rows)
+        return ExportFilenamePreview(rows=rows)
 
     def export_targets(self, track: Track | str) -> tuple[ExportTarget, ...]:
         """Every existing, valid export selection for one Track.
@@ -324,9 +332,7 @@ class ExportService:
             )
 
         destination = Path(destination_dir).expanduser().absolute()
-        selected_template = (
-            self._settings.export_filename_template if template is None else template
-        )
+        selected_template = self._submission_template(template)
         identity = _batch_identity(
             found.track_id,
             version_key,
@@ -409,15 +415,13 @@ class ExportService:
         resolved = self._resolve_target(found, target)
 
         destination = Path(destination_dir).expanduser().absolute()
-        selected_template = (
-            self._settings.export_filename_template if template is None else template
-        )
+        selected_template = self._submission_template(template)
         identity: tuple[str, ...] = (
             JobKind.EXPORT.value,
             found.track_id,
             resolved.key,
             export_format.value,
-            f"template:{selected_template}",
+            _template_part(selected_template),
             str(destination),
         )
         if section is not None:
@@ -550,9 +554,7 @@ class ExportService:
 
         export_format = ExportFormat(fmt)
         destination = Path(destination_dir).expanduser().absolute()
-        selected_template = (
-            self._settings.export_filename_template if template is None else template
-        )
+        selected_template = self._submission_template(template)
         identity: tuple[str, ...] = (
             JobKind.EXPORT.value,
             found.track_id,
@@ -563,7 +565,7 @@ class ExportService:
                 for channel in snapshot.channels
             ),
             export_format.value,
-            f"template:{selected_template}",
+            _template_part(selected_template),
             str(destination),
         )
         if snapshot.section is not None:
@@ -629,9 +631,7 @@ class ExportService:
             raise KeyError(track.track_id if isinstance(track, Track) else track)
         resolved = self._resolve_target(found, target)
         destination = Path(destination_dir).expanduser().absolute()
-        selected_template = (
-            self._settings.export_filename_template if template is None else template
-        )
+        selected_template = self._submission_template(template)
         return unique_export_path(
             destination,
             resolved.base_name_for(section, template=selected_template),
@@ -716,6 +716,10 @@ class ExportService:
             )
         except KeyError, ValueError:
             return None
+
+    def _submission_template(self, template: str | None) -> str:
+        """An explicit override, or the stored value the user is about to see frozen."""
+        return self._settings.export_filename_template if template is None else template
 
     def _export_run(
         self,
@@ -871,6 +875,11 @@ def _result_keys(result: ExportResult) -> Mapping[str, str]:
     }
 
 
+def _template_part(template: str) -> str:
+    """The Job identity part that makes two templates refuse to dedupe."""
+    return f"template:{template}"
+
+
 def _batch_identity(
     track_id: str,
     version_key: str,
@@ -886,7 +895,7 @@ def _batch_identity(
         track_id,
         version_key,
         fmt.value,
-        f"template:{template}",
+        _template_part(template),
         str(destination),
     )
     if section is not None:
