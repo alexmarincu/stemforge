@@ -331,6 +331,7 @@ class ExportService:
             found.track_id,
             version_key,
             export_format,
+            selected_template,
             destination,
             selected,
             section,
@@ -874,6 +875,7 @@ def _batch_identity(
     track_id: str,
     version_key: str,
     fmt: ExportFormat,
+    template: str,
     destination: Path,
     targets: Sequence[ExportTarget],
     section: Section | None,
@@ -884,6 +886,7 @@ def _batch_identity(
         track_id,
         version_key,
         fmt.value,
+        f"template:{template}",
         str(destination),
     )
     if section is not None:

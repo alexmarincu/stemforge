@@ -511,7 +511,7 @@ class ExportSheet:
                     duration_s=self._section_length_s(section),
                     count=len(targets),
                 )
-            self._batch_summary(targets, busy=busy, section=section)
+            self._batch_summary(track, targets, busy=busy, section=section)
             self._submit_error_block()
             self._footer(
                 busy=busy,
@@ -696,6 +696,7 @@ class ExportSheet:
 
     def _batch_summary(
         self,
+        track: Track,
         targets: tuple[ExportTarget, ...],
         *,
         busy: bool,
@@ -709,6 +710,22 @@ class ExportSheet:
                 ).classes("sf-fact-value").mark("export-batch-source")
             if section is not None:
                 self._section_facts(section)
+            fmt = self._formats.get(track.track_id, DEFAULT_FORMAT)
+            template = self._template()
+            with ui.element("div").classes("sf-fact").mark("export-batch-files"):
+                ui.label(i18n.t("export.batch.files")).classes("sf-fact-key")
+                with ui.element("div").classes("sf-export-batch-names"):
+                    for target in targets:
+                        ui.label(
+                            target.file_name(
+                                fmt.suffix,
+                                section=section,
+                                template=template,
+                            )
+                        ).classes("sf-export-batch-name").mark(
+                            "export-batch-name",
+                            f"export-batch-name-{target.key}",
+                        )
             with ui.element("div").classes("sf-fact"):
                 ui.label(i18n.t("export.destination")).classes("sf-fact-key")
                 with ui.element("div").classes("sf-fact-value sf-export-folder"):

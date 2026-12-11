@@ -619,7 +619,10 @@ and the Export button.
 Section mode replaces that block with the Section facts (In, Out, Length) and, when the version
 has batch targets, a `sf-export-scope` group of two `sf-control` choices: This output and All
 outputs in this version. The chosen scope carries `is-active` and `aria-pressed`; switching to
-the batch scope shows the existing folder picker and per-item results bar. A single Section
+the batch scope shows the existing folder picker and per-item results bar. Batch mode lists every
+resulting filename in card order under a Files row, with the chosen format's suffix; changing the
+format, scope, Section, or Output version re-renders the list, and submission freezes the
+template that produced it. A single Section
 export's save dialog starts from the suffixed name but stays editable.
 
 Mixdown mode is the sheet's third mode. It shows the Output version, one balance row per mixed
@@ -634,7 +637,8 @@ one file. The sheet freezes the balance when it opens, so editing the Mixer unde
 change what it will submit.
 
 **Classes.** `sf-export-modal`, `sf-export-body`, `sf-export-footer`, `sf-export-confirm`,
-`sf-imported-action`, `sf-export-scope`, `sf-export-section-facts`; `sf-mixdown-balance`,
+`sf-imported-action`, `sf-export-scope`, `sf-export-section-facts`, `sf-export-batch-names`,
+`sf-export-batch-name`; `sf-mixdown-balance`,
 `sf-mixdown-row`, `is-muted`, `sf-mixdown-stem`, `sf-mixdown-db`, `sf-mixdown-state`; `sf-settings`,
 `sf-about`, `sf-about-mark`, `sf-licence-text`; `sf-youtube-modal`, `sf-gate`,
 `sf-gate-title`, `sf-gate-summary`, `sf-gate-meta`, `sf-gate-notice`; `sf-restore-modal`,
