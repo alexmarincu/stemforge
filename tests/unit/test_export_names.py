@@ -164,6 +164,14 @@ def test_every_pipeline_token_carries_its_rendered_value() -> None:
     )
 
 
+def test_a_neutral_render_set_renders_original_for_the_version_token() -> None:
+    assert render_export_base_name("Song", template="{version}") == "Original"
+    assert (
+        render_export_base_name("Song", semitones=3, speed_percent=90, template="{version}")
+        == "+3st 90pct"
+    )
+
+
 def test_the_adapter_rejects_an_invalid_template_before_rendering() -> None:
     with pytest.raises(ExportFilenameTemplateError, match="unknown token"):
         render_export_base_name("Song", template="{artist}")

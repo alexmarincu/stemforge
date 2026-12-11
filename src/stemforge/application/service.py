@@ -546,9 +546,18 @@ class WorkspaceService:
         template: str,
         *,
         title: str,
+        section: Section | None = None,
     ) -> ExportFilenamePreview:
-        """Render the Settings preview's five examples through ``template``."""
-        return self._export.preview_export_filename_template(template, title=title)
+        """Render the Settings preview's five examples through ``template``.
+
+        ``section`` names the Section row's boundaries when the selected Track
+        has a committed Section; otherwise that row keeps the fixed example.
+        """
+        return self._export.preview_export_filename_template(
+            template,
+            title=title,
+            section=section,
+        )
 
     def export_targets(self, track: Track | str) -> tuple[ExportTarget, ...]:
         """Every existing, valid export selection for one Track."""

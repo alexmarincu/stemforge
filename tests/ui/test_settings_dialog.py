@@ -25,7 +25,9 @@ from settings_about_harness import (
 
 from stemforge import errors, i18n
 from stemforge.domain.export_template import DEFAULT_EXPORT_FILENAME_TEMPLATE
+from stemforge.domain.section import Section
 from stemforge.jobs import Job, JobKind, JobState
+from stemforge.pipeline.export_names import MAX_BASE_CHARS
 from stemforge.settings import RestoreEntry, SettingsStore
 from stemforge.ui import page
 from stemforge.ui.components import settings as settings_component
@@ -228,9 +230,11 @@ async def test_the_export_section_renders_between_behaviour_and_support(
             i18n.t("settings.storage"),
             i18n.t("settings.behaviour"),
             i18n.t("settings.export.section"),
-            i18n.t("settings.export.preview_title"),
             i18n.t("settings.support"),
         ]
+        preview_title = only_element(user, "export-template-preview-title")
+        assert preview_title.text == i18n.t("settings.export.preview_title")
+        assert "sf-versions-label" in set(preview_title.classes)
         assert only_element(user, "export-template-input").value == (
             DEFAULT_EXPORT_FILENAME_TEMPLATE
         )
@@ -332,6 +336,54 @@ async def test_the_preview_uses_the_selected_track_title(harness: Harness) -> No
         await open_settings(user)
         assert only_element(user, "export-template-preview-original").text == "Local Song"
         assert only_element(user, "export-template-preview-stem").text == ("Local Song - Vocals")
+
+
+async def test_the_preview_section_uses_the_selected_tracks_committed_boundaries(
+    harness: Harness,
+) -> None:
+    harness.import_local_track("Local Song.wav")
+    async for user, _workspace_page in open_page(harness):
+        track_id = harness.service.snapshot().tracks[0].track_id
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker="track-detail")
+        harness.service.set_section(track_id, "original", Section(0, 44_100))
+
+        await open_settings(user)
+        assert _preview_rows(user)["section"] == ("Local Song [0m00.000s-0m01.000s]")
+
+        user.find(marker="export-template-input").clear().type("{track}[ {section}]")
+        await asyncio.sleep(0)
+        assert only_element(user, "export-template-preview-section").text == (
+            "Local Song [0m00.000s-0m01.000s]"
+        )
+
+
+async def test_the_preview_preserves_a_unicode_track_title(harness: Harness) -> None:
+    harness.import_local_track("Björk.wav")
+    async for user, _workspace_page in open_page(harness):
+        track_id = harness.service.snapshot().tracks[0].track_id
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker="track-detail")
+
+        await open_settings(user)
+        assert _preview_rows(user)["original"] == "Björk"
+        assert _preview_rows(user)["stem"] == "Björk - Vocals"
+
+
+async def test_the_preview_shortens_a_long_track_title_to_the_base_cap(
+    harness: Harness,
+) -> None:
+    harness.import_local_track(f"{'a' * 200}.wav")
+    async for user, _workspace_page in open_page(harness):
+        track_id = harness.service.snapshot().tracks[0].track_id
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker="track-detail")
+
+        await open_settings(user)
+        rows = _preview_rows(user)
+        assert rows["original"] == "a" * MAX_BASE_CHARS
+        assert len(rows["stem"]) == MAX_BASE_CHARS
+        assert rows["stem"].endswith(" - Vocals")
 
 
 async def test_the_export_copy_renders_in_romanian(harness: Harness) -> None:

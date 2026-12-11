@@ -11,6 +11,7 @@ callers supply already-resolved token values and sanitize the rendered text.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import StrEnum
 from functools import lru_cache
 from typing import Final
 
@@ -20,6 +21,7 @@ __all__ = [
     "ExportFilenameContext",
     "ExportFilenameTemplate",
     "ExportFilenameTemplateError",
+    "ExportFilenameTemplateErrorReason",
     "parse_export_filename_template",
 ]
 
@@ -29,12 +31,20 @@ EXPORT_FILENAME_TOKENS: Final[frozenset[str]] = frozenset(
 )
 
 
+class ExportFilenameTemplateErrorReason(StrEnum):
+    """The stable validation reasons the UI catalogue maps to copy."""
+
+    EMPTY = "empty"
+    UNKNOWN_TOKEN = "unknown_token"
+    UNMATCHED_BRACE = "unmatched_brace"
+    UNMATCHED_BRACKET = "unmatched_bracket"
+
+
 class ExportFilenameTemplateError(ValueError):
     """A template is empty, names an unknown token, or has unmatched delimiters.
 
-    ``reason`` is stable for the UI catalogue: ``empty``, ``unknown_token``,
-    ``unmatched_brace``, or ``unmatched_bracket``. ``token`` names the rejected
-    token for ``unknown_token``; delimiter errors carry ``None``.
+    ``reason`` is the stable domain reason. ``token`` names the rejected token
+    for ``unknown_token``; delimiter errors carry ``None``.
     """
 
     def __init__(
@@ -42,7 +52,7 @@ class ExportFilenameTemplateError(ValueError):
         message: str,
         *,
         template: str,
-        reason: str,
+        reason: ExportFilenameTemplateErrorReason,
         token: str | None = None,
         position: int | None = None,
     ) -> None:
@@ -136,14 +146,14 @@ class _Parser:
             raise ExportFilenameTemplateError(
                 "the Export filename template is empty",
                 template=self.template,
-                reason="empty",
+                reason=ExportFilenameTemplateErrorReason.EMPTY,
             )
         parts, index = self._parts(start=0, in_group=False)
         if index != len(self.template):
             raise ExportFilenameTemplateError(
                 "unmatched closing delimiter",
                 template=self.template,
-                reason="unmatched_bracket",
+                reason=ExportFilenameTemplateErrorReason.UNMATCHED_BRACKET,
                 position=index,
             )
         return tuple(parts)
@@ -179,7 +189,7 @@ class _Parser:
                 raise ExportFilenameTemplateError(
                     "unmatched closing brace",
                     template=self.template,
-                    reason="unmatched_brace",
+                    reason=ExportFilenameTemplateErrorReason.UNMATCHED_BRACE,
                     position=index,
                 )
             elif self.template[index] == "[":
@@ -191,7 +201,7 @@ class _Parser:
                     raise ExportFilenameTemplateError(
                         "unmatched closing bracket",
                         template=self.template,
-                        reason="unmatched_bracket",
+                        reason=ExportFilenameTemplateErrorReason.UNMATCHED_BRACKET,
                         position=index,
                     )
                 flush()
@@ -204,7 +214,7 @@ class _Parser:
             raise ExportFilenameTemplateError(
                 "unmatched opening bracket",
                 template=self.template,
-                reason="unmatched_bracket",
+                reason=ExportFilenameTemplateErrorReason.UNMATCHED_BRACKET,
                 position=start - 1,
             )
         flush()
@@ -216,7 +226,7 @@ class _Parser:
             raise ExportFilenameTemplateError(
                 "unmatched opening brace",
                 template=self.template,
-                reason="unmatched_brace",
+                reason=ExportFilenameTemplateErrorReason.UNMATCHED_BRACE,
                 position=start,
             )
         name = self.template[start + 1 : end]
@@ -224,7 +234,7 @@ class _Parser:
             raise ExportFilenameTemplateError(
                 f"unknown token {{{name}}}",
                 template=self.template,
-                reason="unknown_token",
+                reason=ExportFilenameTemplateErrorReason.UNKNOWN_TOKEN,
                 token=name,
                 position=start,
             )
