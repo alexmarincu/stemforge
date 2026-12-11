@@ -4209,6 +4209,7 @@ class WorkspacePage:
                 spec.fmt,
                 spec.destination_dir,
                 destination_name=spec.destination_name,
+                template=spec.template,
             )
         except StemForgeError as error:
             self._export_notice = MixdownFailure(
@@ -4240,6 +4241,7 @@ class WorkspacePage:
             clip_peak_dbfs=clip_peak,
             busy=False,
             directory=spec.destination_dir,
+            template=spec.template,
         )
 
     def _export_batch_job_started(self, job_id: str, spec: ExportBatchSpec) -> None:
@@ -4347,6 +4349,7 @@ class WorkspacePage:
                 spec.destination_dir,
                 target_keys=keys,
                 section=spec.section,
+                template=spec.template,
             )
         except StemForgeError as error:
             self._show_error(error)
@@ -4524,6 +4527,7 @@ class WorkspacePage:
                 spec.destination_dir,
                 destination_name=spec.destination_name,
                 section=spec.section,
+                template=spec.template,
             )
         except StemForgeError as error:
             self._export_notice = ExportFailure(
@@ -4561,6 +4565,7 @@ class WorkspacePage:
                 section=notice.spec.section,
                 busy=False,
                 directory=notice.spec.destination_dir,
+                template=notice.spec.template,
             )
             return
         self._export_sheet.open(
@@ -4568,6 +4573,7 @@ class WorkspacePage:
             target_key=notice.spec.target_key,
             busy=False,
             directory=notice.spec.destination_dir,
+            template=notice.spec.template,
         )
 
     def _open_recent(self, entry: RecentEntry) -> None:
@@ -4944,6 +4950,7 @@ class WorkspacePage:
                 on_language_change=self.context.on_language_change or self._reload_page,
                 on_youtube_toggle=self._on_youtube_toggle,
                 on_keyboard_shortcuts_toggle=self._on_shortcuts_toggle,
+                preview_track=self._selected_track,
                 open_path=self.context.open_path,
                 diagnostics=self.context.diagnostics,
                 clipboard=self.context.clipboard,

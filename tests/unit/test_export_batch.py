@@ -254,6 +254,22 @@ def _states(recorded: Sequence[ExportBatchItemOutcome]) -> dict[str, ExportBatch
     return {item.key: item.state for item in recorded}
 
 
+def test_a_custom_template_reaches_every_item(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[dict[str, object]] = []
+
+    _result, _recorded, error = _run(
+        monkeypatch,
+        _full_targets(),
+        calls=calls,
+        template="{output} - {track}",
+    )
+
+    assert error is None
+    assert {call["template"] for call in calls} == {"{output} - {track}"}
+
+
 def test_a_full_batch_records_every_written_item_in_plan_order(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

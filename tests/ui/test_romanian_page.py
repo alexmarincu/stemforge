@@ -232,8 +232,18 @@ async def test_the_romanian_page_covers_the_main_screen_about_and_export(
         await user.should_see("Setări")
         await user.should_see("Stocare")
         await user.should_see("Comportament")
+        await user.should_see("Export")
         await user.should_see("Asistență")
         await user.should_see("Limbă")
+        await user.should_see("Șablon nume fișier export")
+        assert _only(user, "export-template-tokens").text == (
+            "{track}, {output}, {version}, {pitch}, {speed}, {section}"
+        )
+        assert _only(user, "export-template-reset").text == "Resetează la valoarea implicită"
+        assert _only(user, "export-template-preview-stem").text == "Piesă exemplu - Vocals"
+        assert _only(user, "export-template-preview-label-shifted_speed_stem").text == (
+            "Stem transpus și încetinit"
+        )
         assert _only(user, "language-hint").text == "Modificările se aplică imediat."
         select = _only(user, "language-select")
         assert select.value == "system"

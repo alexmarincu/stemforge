@@ -29,7 +29,10 @@ from stemforge.application import (
 from stemforge.artifacts import ArtifactStore
 from stemforge.domain.cancellation import CancelToken
 from stemforge.domain.display import LabelRef
-from stemforge.domain.export_template import DEFAULT_EXPORT_FILENAME_TEMPLATE
+from stemforge.domain.export_template import (
+    DEFAULT_EXPORT_FILENAME_TEMPLATE,
+    ExportFilenameTemplateError,
+)
 from stemforge.domain.models import (
     JobKind,
     JobState,
@@ -301,6 +304,50 @@ def test_a_custom_template_drives_target_names_and_the_final_file_name(tmp_path:
     assert vocals.file_name(".flac", template="{track}/{output}") == "Song_Vocals.flac"
 
 
+def test_the_export_filename_template_reads_writes_and_validates(tmp_path: Path) -> None:
+    service, _, _, _ = _service(tmp_path)
+    custom = "{output} - {track}"
+
+    assert service.export_filename_template() == DEFAULT_EXPORT_FILENAME_TEMPLATE
+    service.set_export_filename_template(custom)
+
+    assert service.export_filename_template() == custom
+    with pytest.raises(ExportFilenameTemplateError) as raised:
+        service.set_export_filename_template("{artist}")
+    assert raised.value.reason == "unknown_token"
+    assert service.export_filename_template() == custom
+
+    validation = service.validate_export_filename_template("{artist}")
+    assert validation.valid is False
+    assert (validation.reason, validation.token) == ("unknown_token", "artist")
+    assert service.validate_export_filename_template(custom).valid is True
+
+
+def test_the_export_filename_preview_uses_the_template_for_every_example_row(
+    tmp_path: Path,
+) -> None:
+    service, _, _, _ = _service(tmp_path)
+    template = "{track}[ - {output}][ - {version}][ {section}]"
+
+    preview = service.preview_export_filename_template(template, title="Song")
+
+    assert preview.template == template
+    assert [row.key for row in preview.rows] == [
+        "original",
+        "stem",
+        "shifted_speed_stem",
+        "mixdown",
+        "section",
+    ]
+    assert {row.key: row.base_name for row in preview.rows} == {
+        "original": "Song - Original",
+        "stem": "Song - Vocals - Original",
+        "shifted_speed_stem": "Song - Vocals - +3st 90pct",
+        "mixdown": "Song - Mixdown - Original",
+        "section": "Song - Original [0m45.250s-1m10.000s]",
+    }
+
+
 def test_export_targets_adds_unshifted_stems_and_the_instrumental(tmp_path: Path) -> None:
     service, store, _, workspace = _service(tmp_path)
     _commit_source(store)
@@ -489,6 +536,51 @@ def test_resolve_export_target_refuses_a_role_that_the_set_does_not_have(
     assert service.export_targets(track)[0].key == "master"
 
 
+def test_submit_export_uses_the_stored_template_in_the_identity_and_preview(
+    tmp_path: Path,
+) -> None:
+    service, store, runner, workspace = _service(tmp_path)
+    _commit_source(store)
+    _commit_separation(store)
+    track = _add_track(store, workspace)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    template = "{output} - {track}"
+    service.set_export_filename_template(template)
+
+    service.submit_export(track, "stem:vocals", ExportFormat.WAV24, destination)
+
+    assert runner.submitted[0].identity == (
+        JobKind.EXPORT.value,
+        track.track_id,  # type: ignore[attr-defined]
+        "stem:vocals",
+        ExportFormat.WAV24.value,
+        f"template:{template}",
+        str(destination),
+        "-",
+    )
+    preview = service.preview_export(track, "stem:vocals", ExportFormat.FLAC24, destination)
+    assert preview.name == "Vocals - Song.flac"
+
+
+def test_two_templates_produce_different_export_identities(tmp_path: Path) -> None:
+    service, store, runner, workspace = _service(tmp_path)
+    _commit_source(store)
+    track = _add_track(store, workspace)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+
+    service.set_export_filename_template("{track} - {output}")
+    service.submit_export(track, "master", ExportFormat.WAV24, destination)
+    service.set_export_filename_template("{output} - {track}")
+    service.submit_export(track, "master", ExportFormat.WAV24, destination)
+
+    first, second = (job.identity for job in runner.submitted)
+    assert first != second
+    assert first[4] == "template:{track} - {output}"
+    assert second[4] == "template:{output} - {track}"
+
+
 def test_submit_export_queues_one_export_job_with_the_selection_identity(
     tmp_path: Path,
 ) -> None:
@@ -511,6 +603,7 @@ def test_submit_export_queues_one_export_job_with_the_selection_identity(
         track.track_id,  # type: ignore[attr-defined]
         "master",
         ExportFormat.WAV24.value,
+        f"template:{DEFAULT_EXPORT_FILENAME_TEMPLATE}",
         str(destination),
         "-",
     )
@@ -549,6 +642,7 @@ def test_submit_export_carries_the_dialog_chosen_name(tmp_path: Path) -> None:
         track.track_id,  # type: ignore[attr-defined]
         "master",
         ExportFormat.FLAC24.value,
+        f"template:{DEFAULT_EXPORT_FILENAME_TEMPLATE}",
         str(destination),
         "My Mix - Vocals.flac",
     )
@@ -583,6 +677,7 @@ def test_a_section_export_adds_its_span_before_the_dialog_name(tmp_path: Path) -
         track.track_id,  # type: ignore[attr-defined]
         "master",
         ExportFormat.WAV24.value,
+        f"template:{DEFAULT_EXPORT_FILENAME_TEMPLATE}",
         str(destination),
         "section:22050-66150",
         "-",

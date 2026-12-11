@@ -15,11 +15,20 @@ from stemforge.application.views import (
     ExportBatchItem,
     ExportBatchResult,
     ExportedFile,
+    ExportFilenamePreview,
+    ExportFilenamePreviewRow,
+    ExportFilenameTemplateValidation,
     ImportedFile,
     MixerState,
     SavedOriginal,
 )
 from stemforge.artifacts import ArtifactStore
+from stemforge.domain.display import LabelRef
+from stemforge.domain.export_template import (
+    DEFAULT_EXPORT_FILENAME_TEMPLATE,
+    ExportFilenameTemplateError,
+    parse_export_filename_template,
+)
 from stemforge.domain.models import (
     NEUTRAL_SPEED_PERCENT,
     ExportBatchItemState,
@@ -44,7 +53,12 @@ from stemforge.pipeline.export_job import (
     run_export_job,
 )
 from stemforge.pipeline.export_job import export_targets as enumerate_export_targets
-from stemforge.pipeline.export_names import suggest_base_name, unique_export_path
+from stemforge.pipeline.export_names import (
+    render_export_base_name,
+    section_suffix,
+    suggest_base_name,
+    unique_export_path,
+)
 from stemforge.pipeline.mix_source import (
     ORIGINAL_VERSION,
     mixer_channel_part,
@@ -57,6 +71,8 @@ from stemforge.pipeline.mixdown_job import (
 )
 from stemforge.pipeline.save_original_job import require_native_file, run_save_original_job
 from stemforge.settings import SettingsStore
+
+_PREVIEW_SECTION = section_suffix(1_995_525, 3_087_000)
 
 
 class _BatchOutcomeRecord:
@@ -166,6 +182,76 @@ class ExportService:
     def remember_export_dir(self, directory: Path) -> None:
         self._settings.set_export_dir(directory)
 
+    def export_filename_template(self) -> str:
+        """The persisted template every new Export renders."""
+        return self._settings.export_filename_template
+
+    def set_export_filename_template(self, template: str) -> None:
+        """Hand the typed value to the store's parse-before-write setter."""
+        self._settings.set_export_filename_template(template)
+
+    def reset_export_filename_template(self) -> str:
+        """Write the shipped default and return it for the field."""
+        self._settings.set_export_filename_template(DEFAULT_EXPORT_FILENAME_TEMPLATE)
+        return DEFAULT_EXPORT_FILENAME_TEMPLATE
+
+    def validate_export_filename_template(self, template: str) -> ExportFilenameTemplateValidation:
+        """Parse without writing and report the parser's stable reason."""
+        try:
+            parse_export_filename_template(template)
+        except ExportFilenameTemplateError as error:
+            return ExportFilenameTemplateValidation(
+                reason=error.reason,
+                token=error.token,
+            )
+        return ExportFilenameTemplateValidation()
+
+    def preview_export_filename_template(
+        self,
+        template: str,
+        *,
+        title: str,
+    ) -> ExportFilenamePreview:
+        """Render the five fixed example facts through ``template``."""
+        rows = (
+            ExportFilenamePreviewRow(
+                key="original",
+                label=LabelRef(key="settings.export.preview.original"),
+                base_name=render_export_base_name(title, template=template),
+            ),
+            ExportFilenamePreviewRow(
+                key="stem",
+                label=LabelRef(key="settings.export.preview.stem"),
+                base_name=render_export_base_name(title, role="vocals", template=template),
+            ),
+            ExportFilenamePreviewRow(
+                key="shifted_speed_stem",
+                label=LabelRef(key="settings.export.preview.shifted_speed_stem"),
+                base_name=render_export_base_name(
+                    title,
+                    role="vocals",
+                    semitones=3,
+                    speed_percent=90,
+                    template=template,
+                ),
+            ),
+            ExportFilenamePreviewRow(
+                key="mixdown",
+                label=LabelRef(key="settings.export.preview.mixdown"),
+                base_name=render_export_base_name(title, role="mixdown", template=template),
+            ),
+            ExportFilenamePreviewRow(
+                key="section",
+                label=LabelRef(key="settings.export.preview.section"),
+                base_name=render_export_base_name(
+                    title,
+                    section_suffix=_PREVIEW_SECTION,
+                    template=template,
+                ),
+            ),
+        )
+        return ExportFilenamePreview(template=template, rows=rows)
+
     def export_targets(self, track: Track | str) -> tuple[ExportTarget, ...]:
         """Every existing, valid export selection for one Track.
 
@@ -203,6 +289,7 @@ class ExportService:
         *,
         target_keys: Sequence[str] | None = None,
         section: Section | None = None,
+        template: str | None = None,
     ) -> str:
         """Submit one batch Export Job and return its id.
 
@@ -237,6 +324,9 @@ class ExportService:
             )
 
         destination = Path(destination_dir).expanduser().absolute()
+        selected_template = (
+            self._settings.export_filename_template if template is None else template
+        )
         identity = _batch_identity(
             found.track_id,
             version_key,
@@ -266,6 +356,7 @@ class ExportService:
                 media,
                 outcome,
                 section,
+                selected_template,
             ),
         )
         job_id = self._ledger.submit(
@@ -291,6 +382,7 @@ class ExportService:
         *,
         destination_name: str | None = None,
         section: Section | None = None,
+        template: str | None = None,
     ) -> str:
         """Submit one Export Job and return its id.
 
@@ -316,11 +408,15 @@ class ExportService:
         resolved = self._resolve_target(found, target)
 
         destination = Path(destination_dir).expanduser().absolute()
+        selected_template = (
+            self._settings.export_filename_template if template is None else template
+        )
         identity: tuple[str, ...] = (
             JobKind.EXPORT.value,
             found.track_id,
             resolved.key,
             export_format.value,
+            f"template:{selected_template}",
             str(destination),
         )
         if section is not None:
@@ -337,6 +433,7 @@ class ExportService:
                 media,
                 destination_name,
                 section,
+                selected_template,
             ),
         )
         return self._ledger.submit(
@@ -424,6 +521,7 @@ class ExportService:
         destination_dir: Path | str,
         *,
         destination_name: str | None = None,
+        template: str | None = None,
     ) -> str:
         """Refuse silence, build the dedupe identity, and submit the Job.
 
@@ -451,6 +549,9 @@ class ExportService:
 
         export_format = ExportFormat(fmt)
         destination = Path(destination_dir).expanduser().absolute()
+        selected_template = (
+            self._settings.export_filename_template if template is None else template
+        )
         identity: tuple[str, ...] = (
             JobKind.EXPORT.value,
             found.track_id,
@@ -476,6 +577,7 @@ class ExportService:
                 destination,
                 media,
                 destination_name,
+                selected_template,
             ),
         )
         return self._ledger.submit(
@@ -512,6 +614,7 @@ class ExportService:
         destination_dir: Path | str,
         *,
         section: Section | None = None,
+        template: str | None = None,
     ) -> Path:
         """The filename the Job would write, without creating anything.
 
@@ -524,9 +627,12 @@ class ExportService:
             raise KeyError(track.track_id if isinstance(track, Track) else track)
         resolved = self._resolve_target(found, target)
         destination = Path(destination_dir).expanduser().absolute()
+        selected_template = (
+            self._settings.export_filename_template if template is None else template
+        )
         return unique_export_path(
             destination,
-            resolved.base_name_for(section),
+            resolved.base_name_for(section, template=selected_template),
             ExportFormat(fmt).suffix,
         )
 
@@ -617,6 +723,7 @@ class ExportService:
         media: MediaTool,
         destination_name: str | None = None,
         section: Section | None = None,
+        template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE,
     ) -> JobRun:
         def run(ctx: JobContext) -> Mapping[str, str]:
             result = run_export_job(
@@ -629,6 +736,7 @@ class ExportService:
                 destination_dir=destination,
                 destination_name=destination_name,
                 section=section,
+                template=template,
             )
             return _result_keys(result)
 
@@ -641,6 +749,7 @@ class ExportService:
         destination: Path,
         media: MediaTool,
         destination_name: str | None = None,
+        template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE,
     ) -> JobRun:
         def run(ctx: JobContext) -> Mapping[str, str]:
             result = run_mixdown_job(
@@ -651,6 +760,7 @@ class ExportService:
                 fmt=fmt,
                 destination_dir=destination,
                 destination_name=destination_name,
+                template=template,
             )
             return _result_keys(result)
 
@@ -688,6 +798,7 @@ class ExportService:
         media: MediaTool,
         outcome: _BatchOutcomeRecord,
         section: Section | None = None,
+        template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE,
     ) -> JobRun:
         def run(ctx: JobContext) -> Mapping[str, str]:
             return run_export_batch_job(
@@ -700,6 +811,7 @@ class ExportService:
                 destination_dir=destination,
                 record=outcome.record,
                 section=section,
+                template=template,
             )
 
         return run

@@ -21,6 +21,7 @@ definition, the definition wins and this table changes.
 | Degraded mode | **mod degradat** | Only if a degraded capability is announced in the UI. |
 | Diagnostics report | **diagnostic** | Singular. The report body stays English. |
 | Export | **export** | Noun **export**, verb **Exportă**. |
+| Export filename template | **Șablon nume fișier export** | The one persisted preference naming Export files. Never **convenție de denumire**, **presetare nume fișier**, **model de denumire**, or **schemă nume fișier**. |
 | Import | **import** | Noun **import**, verb **Importă**. Never **încarcă**, **adaugă**, or **ingerează**. |
 | Instrumental | **instrumental** | Kept. An Instrumental is not a Stem. |
 | Interface language | **limba interfeței** | The setting label is **Limbă**. |
@@ -215,3 +216,6 @@ The copy policy may test for these forms in the Romanian catalogue:
 - **sesiune**, **proiect**, **bibliotecă**, or **fișiere recente** for Restore; the English
   equivalents are **session**, **project**, **library**, and **Recent files** when Restore
   is meant.
+- **convenție de denumire**, **presetare nume fișier**, **model de denumire**, or
+  **schemă nume fișier** for the Export filename template; the English equivalents are
+  **naming convention**, **filename preset**, **naming pattern**, and **filename scheme**.
