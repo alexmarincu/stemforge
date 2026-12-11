@@ -24,8 +24,9 @@ from settings_about_harness import (
 )
 
 from stemforge import errors, i18n
+from stemforge.domain.export_template import DEFAULT_EXPORT_FILENAME_TEMPLATE
 from stemforge.jobs import Job, JobKind, JobState
-from stemforge.settings import RestoreEntry
+from stemforge.settings import RestoreEntry, SettingsStore
 from stemforge.ui import page
 from stemforge.ui.components import settings as settings_component
 
@@ -74,6 +75,23 @@ def _storage_row_labels(user) -> list[str]:
         if label is not None:
             labels.append(label.text)
     return labels
+
+
+def _section_titles(user) -> list[str]:
+    """The Settings card's section headings, in render order."""
+    titles: list[str] = []
+    for row in only_element(user, "settings-dialog").default_slot.children:
+        if "sf-card-title" not in set(row.classes):
+            continue
+        titles.append(row.text)
+    return titles
+
+
+def _preview_rows(user) -> dict[str, str]:
+    return {
+        key: only_element(user, f"export-template-preview-{key}").text
+        for key in ("original", "stem", "shifted_speed_stem", "mixdown", "section")
+    }
 
 
 async def test_the_restore_row_follows_clear_recent_and_shows_the_recorded_count(
@@ -198,6 +216,143 @@ async def test_settings_shows_storage_behaviour_and_support(harness: Harness) ->
             "about-weights-note",
         ):
             await user.should_not_see(marker=marker)
+
+
+async def test_the_export_section_renders_between_behaviour_and_support(
+    harness: Harness,
+) -> None:
+    async for user, _workspace_page in open_page(harness):
+        await open_settings(user)
+
+        assert _section_titles(user) == [
+            i18n.t("settings.storage"),
+            i18n.t("settings.behaviour"),
+            i18n.t("settings.export.section"),
+            i18n.t("settings.export.preview_title"),
+            i18n.t("settings.support"),
+        ]
+        assert only_element(user, "export-template-input").value == (
+            DEFAULT_EXPORT_FILENAME_TEMPLATE
+        )
+        assert only_element(user, "export-template-tokens").text == (
+            "{track}, {output}, {version}, {pitch}, {speed}, {section}"
+        )
+        assert only_element(user, "export-template-reset").text == i18n.t("settings.export.reset")
+        assert only_element(user, "export-template-fineprint").text == i18n.t(
+            "settings.export.preview_fineprint"
+        )
+        assert _preview_rows(user) == {
+            "original": "Example Track",
+            "stem": "Example Track - Vocals",
+            "shifted_speed_stem": "Example Track - Vocals +3st 90pct",
+            "mixdown": "Example Track - Mixdown",
+            "section": "Example Track [0m45.250s-1m10.000s]",
+        }
+
+
+async def test_typing_a_valid_template_persists_it_and_updates_the_preview(
+    harness: Harness,
+) -> None:
+    async for user, _workspace_page in open_page(harness):
+        await open_settings(user)
+
+        user.find(marker="export-template-input").clear().type("{track}[ ({output})]")
+        await asyncio.sleep(0)
+
+        assert harness.settings.export_filename_template == "{track}[ ({output})]"
+        assert SettingsStore(harness.paths).export_filename_template == "{track}[ ({output})]"
+        assert only_element(user, "export-template-preview-original").text == "Example Track"
+        assert only_element(user, "export-template-preview-stem").text == ("Example Track (Vocals)")
+        await user.should_not_see(marker="export-template-error")
+
+        user.find(marker="settings-close").click()
+        await asyncio.sleep(0)
+        await open_settings(user)
+        assert only_element(user, "export-template-input").value == "{track}[ ({output})]"
+        assert only_element(user, "export-template-preview-shifted_speed_stem").text == (
+            "Example Track (Vocals)"
+        )
+
+
+async def test_an_invalid_template_shows_the_error_and_keeps_the_last_valid_value(
+    harness: Harness,
+) -> None:
+    async for user, _workspace_page in open_page(harness):
+        await open_settings(user)
+        user.find(marker="export-template-input").clear().type("{track}[ ({output})]")
+        await asyncio.sleep(0)
+
+        user.find(marker="export-template-input").clear().type("{artist}")
+        await asyncio.sleep(0)
+
+        assert harness.settings.export_filename_template == "{track}[ ({output})]"
+        assert only_element(user, "export-template-error").visible is True
+        assert only_element(user, "export-template-error").text == i18n.t(
+            "settings.export.error.unknown_token", token="artist"
+        )
+        assert only_element(user, "export-template-preview-stem").text == ("Example Track (Vocals)")
+
+        user.find(marker="settings-close").click()
+        await asyncio.sleep(0)
+        await open_settings(user)
+        assert only_element(user, "export-template-input").value == "{track}[ ({output})]"
+        await user.should_not_see(marker="export-template-error")
+
+
+async def test_reset_restores_and_persists_the_shipped_default(harness: Harness) -> None:
+    async for user, _workspace_page in open_page(harness):
+        await open_settings(user)
+        user.find(marker="export-template-input").clear().type("{output} - {track}")
+        await asyncio.sleep(0)
+        assert harness.settings.export_filename_template == "{output} - {track}"
+
+        user.find(marker="export-template-reset").click()
+        await asyncio.sleep(0)
+
+        assert harness.settings.export_filename_template == DEFAULT_EXPORT_FILENAME_TEMPLATE
+        assert only_element(user, "export-template-input").value == (
+            DEFAULT_EXPORT_FILENAME_TEMPLATE
+        )
+        assert only_element(user, "export-template-preview-stem").text == ("Example Track - Vocals")
+        user.find(marker="settings-close").click()
+        await asyncio.sleep(0)
+        await open_settings(user)
+        assert only_element(user, "export-template-input").value == (
+            DEFAULT_EXPORT_FILENAME_TEMPLATE
+        )
+
+
+async def test_the_preview_uses_the_selected_track_title(harness: Harness) -> None:
+    harness.import_local_track("Local Song.wav")
+    async for user, _workspace_page in open_page(harness):
+        track_id = harness.service.snapshot().tracks[0].track_id
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker="track-detail")
+
+        await open_settings(user)
+        assert only_element(user, "export-template-preview-original").text == "Local Song"
+        assert only_element(user, "export-template-preview-stem").text == ("Local Song - Vocals")
+
+
+async def test_the_export_copy_renders_in_romanian(harness: Harness) -> None:
+    assert i18n.set_language("ro", system_locale="ro_RO.UTF-8") == "ro"
+    async for user, _workspace_page in open_page(harness):
+        await open_settings(user)
+
+        await user.should_see("Șablon nume fișier export")
+        assert only_element(user, "export-template-tokens").text == (
+            "{track}, {output}, {version}, {pitch}, {speed}, {section}"
+        )
+        assert only_element(user, "export-template-reset").text == (
+            "Resetează la valoarea implicită"
+        )
+        assert only_element(user, "export-template-preview-stem").text == ("Piesă exemplu - Vocals")
+        assert only_element(user, "export-template-preview-label-shifted_speed_stem").text == (
+            "Stem transpus și încetinit"
+        )
+        user.find(marker="export-template-input").clear().type("{artist}")
+        await asyncio.sleep(0)
+        assert only_element(user, "export-template-error").text == ("Token necunoscut: {artist}.")
 
 
 async def test_the_language_row_is_first_and_persists_without_reloading(

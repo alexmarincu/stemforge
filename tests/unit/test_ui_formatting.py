@@ -217,6 +217,22 @@ def test_youtube_no_audio_is_a_video_not_a_file() -> None:
     assert video.action == "Choose a video with audio."
 
 
+def test_every_export_template_reason_renders_its_catalog_copy() -> None:
+    assert formatting.export_template_error("empty") == i18n.t("settings.export.error.empty")
+    assert formatting.export_template_error("unmatched_brace") == i18n.t(
+        "settings.export.error.unmatched_brace"
+    )
+    assert formatting.export_template_error("unmatched_bracket") == i18n.t(
+        "settings.export.error.unmatched_bracket"
+    )
+    assert formatting.export_template_error("unknown_token", "artist") == (
+        "Unknown token: {artist}."
+    )
+    assert formatting.export_template_error("not-a-reason") == i18n.t(
+        "settings.export.error.invalid"
+    )
+
+
 def test_export_write_copy_names_the_folder_not_the_full_path() -> None:
     """The headline names the last path component."""
     copy = formatting.copy_for(

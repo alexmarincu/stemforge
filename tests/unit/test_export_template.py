@@ -160,26 +160,48 @@ def test_escaped_delimiters_render_as_literals(template: str, expected: str) -> 
 
 
 @pytest.mark.parametrize(
-    ("template", "reason"),
+    ("template", "message", "reason"),
     [
-        ("", "empty"),
-        ("{artist}", "unknown token"),
-        ("{Track}", "unknown token"),
-        ("{}", "unknown token"),
-        ("{track", "unmatched"),
-        ("track}", "unmatched"),
-        ("[ {track}", "unmatched"),
-        ("{track}]", "unmatched"),
-        ("[[[", "unmatched"),
-        ("]]]", "unmatched"),
+        ("", "empty", "empty"),
+        ("{artist}", "unknown token", "unknown_token"),
+        ("{Track}", "unknown token", "unknown_token"),
+        ("{}", "unknown token", "unknown_token"),
+        ("{track", "unmatched", "unmatched_brace"),
+        ("track}", "unmatched", "unmatched_brace"),
+        ("[ {track}", "unmatched", "unmatched_bracket"),
+        ("{track}]", "unmatched", "unmatched_bracket"),
+        ("[[[", "unmatched", "unmatched_bracket"),
+        ("]]]", "unmatched", "unmatched_bracket"),
     ],
 )
-def test_invalid_templates_raise_the_typed_validation_error(template: str, reason: str) -> None:
-    with pytest.raises(ExportFilenameTemplateError, match=reason) as raised:
+def test_invalid_templates_raise_the_typed_validation_error(
+    template: str, message: str, reason: str
+) -> None:
+    with pytest.raises(ExportFilenameTemplateError, match=message) as raised:
         parse_export_filename_template(template)
 
     assert isinstance(raised.value, ValueError)
     assert raised.value.template == template
+    assert raised.value.reason == reason
+
+
+@pytest.mark.parametrize(
+    ("template", "token"),
+    [("{artist}", "artist"), ("{Track}", "Track"), ("{}", "")],
+)
+def test_an_unknown_token_error_names_the_token(template: str, token: str) -> None:
+    with pytest.raises(ExportFilenameTemplateError) as raised:
+        parse_export_filename_template(template)
+
+    assert raised.value.token == token
+
+
+def test_a_delimiter_error_names_no_token() -> None:
+    with pytest.raises(ExportFilenameTemplateError) as raised:
+        parse_export_filename_template("[{track}")
+
+    assert raised.value.token is None
+    assert raised.value.position is not None
 
 
 def test_a_parsed_template_renders_more_than_once() -> None:

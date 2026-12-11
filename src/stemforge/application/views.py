@@ -420,6 +420,42 @@ class ExportedFile:
 
 
 @dataclass(frozen=True, slots=True)
+class ExportFilenameTemplateValidation:
+    """Whether a typed template is valid, and the stable reason when it is not.
+
+    ``reason`` is the domain parser's stable code (``empty``, ``unknown_token``,
+    ``unmatched_brace``, or ``unmatched_bracket``); ``token`` names the rejected
+    token for ``unknown_token``. The UI maps these to catalogue copy without
+    parsing the English exception message.
+    """
+
+    reason: str | None = None
+    token: str | None = None
+
+    @property
+    def valid(self) -> bool:
+        """Whether the template can be saved and rendered."""
+        return self.reason is None
+
+
+@dataclass(frozen=True, slots=True)
+class ExportFilenamePreviewRow:
+    """One named example a Settings preview renders through the template."""
+
+    key: str
+    label: LabelRef
+    base_name: str
+
+
+@dataclass(frozen=True, slots=True)
+class ExportFilenamePreview:
+    """The five example base names one template renders for the preview."""
+
+    template: str
+    rows: tuple[ExportFilenamePreviewRow, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class ImportedFile:
     """The local Source's Native file as the sheet's Imported file block reads it."""
 

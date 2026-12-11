@@ -913,6 +913,26 @@ async def test_a_neutral_original_mixdown_writes_one_file(harness: Harness) -> N
         assert str(final) in _only(user, "export-destination").text
 
 
+async def test_a_stored_template_drives_the_mixdown_name(harness: Harness) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        await _with_separation(harness, user, workspace_page, track_id)
+        harness.settings.set_export_filename_template("{output} - {track}")
+        destination = harness.root / "exports"
+        destination.mkdir()
+        harness.save_backend.results = [str(destination / "Mixdown - Song.wav")]
+
+        user.find(marker="mixer-export").click()
+        await user.should_see(marker="export-sheet")
+        assert _only(user, "export-default-name").text == "Mixdown - Song.wav"
+        user.find(marker="export-confirm").click()
+        await user.should_not_see(marker="export-sheet", retries=20)
+        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+
+        assert harness.save_backend.calls[0][0] == "Mixdown - Song.wav"
+        assert (destination / "Mixdown - Song.wav").is_file()
+
+
 async def test_a_stems_render_mixdown_keeps_pitch_speed_and_source_tags(
     harness: Harness,
 ) -> None:

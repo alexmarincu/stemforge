@@ -484,6 +484,77 @@ async def test_a_shifted_speed_stem_export_names_the_role_pitch_and_speed(
         assert _only(user, "export-default-name").text == "Song - Vocals +3st 90pct.flac"
 
 
+async def test_a_stored_template_drives_the_single_file_name_and_save_seed(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        await _import(harness, user, workspace_page)
+        harness.settings.set_export_filename_template("{version} - {track}")
+
+        await _open_sheet(user)
+        assert _only(user, "export-default-name").text == "Original - Song.wav"
+
+        destination = harness.root / "exports"
+        destination.mkdir()
+        harness.save_backend.results = [str(destination / "Typed.wav")]
+        user.find(marker="export-confirm").click()
+        await _assert_sheet_closed(user)
+        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+
+        assert harness.save_backend.calls[0][0] == "Original - Song.wav"
+        assert (destination / "Typed.wav").is_file()
+
+
+async def test_a_stored_template_drives_the_section_file_name(harness: Harness) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker="section-row")
+        await _set_section(user)
+        harness.settings.set_export_filename_template("{track} ({version})[ {section}]")
+
+        user.find(marker="section-export").click()
+        await user.should_see(marker="export-sheet")
+
+        assert _only(user, "export-default-name").text == (
+            "Song (Original) [0m10.000s-0m20.000s].wav"
+        )
+
+
+async def test_a_stored_template_drives_every_batch_file_name(harness: Harness) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        source_id = harness.service.snapshot().tracks[0].source_id
+        harness.add_separation(source_id)
+        harness.settings.set_export_filename_template("{output} - {track}")
+        with user:
+            workspace_page.poll()
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker="output-export-vocals")
+
+        user.find(marker="outputs-export-all").click()
+        await user.should_see(marker="export-sheet")
+        destination = harness.root / "exports"
+        destination.mkdir()
+        harness.folder_dialog.results = [destination]
+        user.find(marker="export-batch-folder-picker").click()
+        await user.should_see(str(destination))
+        user.find(marker="export-confirm").click()
+        await _assert_sheet_closed(user)
+        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+
+        batch = _batch_jobs(harness)[0]
+        result = harness.service.export_batch_result(batch.job_id)
+        assert result is not None
+        assert [item.path.name for item in result.written] == [
+            "Vocals - Song.wav",
+            "Instrumental - Song.wav",
+            "Drums - Song.wav",
+            "Bass - Song.wav",
+            "Other - Song.wav",
+        ]
+
+
 async def test_the_chosen_format_row_is_the_only_active_row(harness: Harness) -> None:
     """The format row's active class is the one design-system contract for it."""
     formats = (ExportFormat.WAV24, ExportFormat.FLAC24, ExportFormat.MP3_320)

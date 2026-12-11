@@ -30,10 +30,25 @@ EXPORT_FILENAME_TOKENS: Final[frozenset[str]] = frozenset(
 
 
 class ExportFilenameTemplateError(ValueError):
-    """A template is empty, names an unknown token, or has unmatched delimiters."""
+    """A template is empty, names an unknown token, or has unmatched delimiters.
 
-    def __init__(self, message: str, *, template: str, position: int | None = None) -> None:
+    ``reason`` is stable for the UI catalogue: ``empty``, ``unknown_token``,
+    ``unmatched_brace``, or ``unmatched_bracket``. ``token`` names the rejected
+    token for ``unknown_token``; delimiter errors carry ``None``.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        template: str,
+        reason: str,
+        token: str | None = None,
+        position: int | None = None,
+    ) -> None:
         self.template = template
+        self.reason = reason
+        self.token = token
         self.position = position
         location = "" if position is None else f" at character {position}"
         super().__init__(f"{message}{location}: {template!r}")
@@ -121,12 +136,14 @@ class _Parser:
             raise ExportFilenameTemplateError(
                 "the Export filename template is empty",
                 template=self.template,
+                reason="empty",
             )
         parts, index = self._parts(start=0, in_group=False)
         if index != len(self.template):
             raise ExportFilenameTemplateError(
                 "unmatched closing delimiter",
                 template=self.template,
+                reason="unmatched_bracket",
                 position=index,
             )
         return tuple(parts)
@@ -162,6 +179,7 @@ class _Parser:
                 raise ExportFilenameTemplateError(
                     "unmatched closing brace",
                     template=self.template,
+                    reason="unmatched_brace",
                     position=index,
                 )
             elif self.template[index] == "[":
@@ -173,6 +191,7 @@ class _Parser:
                     raise ExportFilenameTemplateError(
                         "unmatched closing bracket",
                         template=self.template,
+                        reason="unmatched_bracket",
                         position=index,
                     )
                 flush()
@@ -185,6 +204,7 @@ class _Parser:
             raise ExportFilenameTemplateError(
                 "unmatched opening bracket",
                 template=self.template,
+                reason="unmatched_bracket",
                 position=start - 1,
             )
         flush()
@@ -196,6 +216,7 @@ class _Parser:
             raise ExportFilenameTemplateError(
                 "unmatched opening brace",
                 template=self.template,
+                reason="unmatched_brace",
                 position=start,
             )
         name = self.template[start + 1 : end]
@@ -203,6 +224,8 @@ class _Parser:
             raise ExportFilenameTemplateError(
                 f"unknown token {{{name}}}",
                 template=self.template,
+                reason="unknown_token",
+                token=name,
                 position=start,
             )
         return name, end + 1

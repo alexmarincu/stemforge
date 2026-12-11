@@ -40,6 +40,7 @@ from stemforge.application import (
     MixdownSnapshot,
 )
 from stemforge.domain.display import LabelRef, role_label_key
+from stemforge.domain.export_template import DEFAULT_EXPORT_FILENAME_TEMPLATE
 from stemforge.domain.models import Track, duration_or
 from stemforge.domain.section import SECTION_SAMPLE_RATE, Section, section_length_samples
 from stemforge.errors import StemForgeError
@@ -94,6 +95,7 @@ class ExportSpec:
     fmt: ExportFormat
     destination_dir: Path
     destination_name: str
+    template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE
     corrected: bool = False
     section: Section | None = None
     version_key: str | None = None
@@ -108,6 +110,7 @@ class MixdownSpec:
     fmt: ExportFormat
     destination_dir: Path
     destination_name: str
+    template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE
     corrected: bool = False
 
 
@@ -121,6 +124,7 @@ class ExportBatchSpec:
     fmt: ExportFormat
     destination_dir: Path
     target_keys: tuple[str, ...]
+    template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE
     section: Section | None = None
 
 
@@ -246,6 +250,7 @@ class ExportSheet:
         self._mixdown: MixdownSnapshot | None = None
         self._mixdown_version_label = LabelRef()
         self._mixdown_clip_peak_dbfs: float | None = None
+        self._template_override: str | None = None
 
     @property
     def saving(self) -> bool:
@@ -280,6 +285,7 @@ class ExportSheet:
         target_key: str,
         busy: bool = False,
         directory: Path | None = None,
+        template: str | None = None,
     ) -> None:
         """Open the sheet for one Track and the artifact the entry point chose."""
         self.build()
@@ -291,6 +297,7 @@ class ExportSheet:
         self._track = track
         self._target_key = target_key
         self._initial_directory = directory
+        self._template_override = template
         self._submit_error = None
         self._saving = False
         self._render(busy=busy)
@@ -304,6 +311,7 @@ class ExportSheet:
         version_key: str,
         busy: bool = False,
         directory: Path | None = None,
+        template: str | None = None,
     ) -> None:
         """Open the sheet for the active version's whole output set."""
         self.build()
@@ -316,6 +324,7 @@ class ExportSheet:
         self._batch_version_key = version_key
         self._batch_folder = directory or self._service.preferred_export_dir()
         self._initial_directory = directory
+        self._template_override = template
         self._submit_error = None
         self._saving = False
         self._render(busy=busy)
@@ -331,6 +340,7 @@ class ExportSheet:
         section: Section,
         busy: bool = False,
         directory: Path | None = None,
+        template: str | None = None,
     ) -> None:
         """Open the sheet for one Section of one Track's active Output version.
 
@@ -348,6 +358,7 @@ class ExportSheet:
         self._batch_version_key = version_key
         self._batch_folder = directory or self._service.preferred_export_dir()
         self._initial_directory = directory
+        self._template_override = template
         self._submit_error = None
         self._saving = False
         self._render(busy=busy)
@@ -363,6 +374,7 @@ class ExportSheet:
         clip_peak_dbfs: float | None,
         busy: bool = False,
         directory: Path | None = None,
+        template: str | None = None,
     ) -> None:
         """Open the sheet for one frozen Mixdown snapshot.
 
@@ -381,11 +393,18 @@ class ExportSheet:
         self._target_key = None
         self._batch_version_key = None
         self._initial_directory = directory
+        self._template_override = template
         self._submit_error = None
         self._saving = False
         self._render(busy=busy)
         assert self._dialog is not None
         self._dialog.open()
+
+    def _template(self) -> str:
+        """The frozen template for a reopened sheet, else the stored one."""
+        if self._template_override is not None:
+            return self._template_override
+        return self._service.export_filename_template()
 
     def close(self) -> None:
         if self._dialog is not None:
@@ -581,7 +600,9 @@ class ExportSheet:
             if snapshot.section is not None:
                 self._section_facts(snapshot.section)
             fmt = self._formats.get(track.track_id, DEFAULT_FORMAT)
-            self._name_and_destination_facts(snapshot.file_name(fmt.suffix))
+            self._name_and_destination_facts(
+                snapshot.file_name(fmt.suffix, template=self._template())
+            )
 
     def _mixdown_clipping(self) -> None:
         peak = self._mixdown_clip_peak_dbfs
@@ -719,7 +740,12 @@ class ExportSheet:
             self._section_facts(section)
             fmt = self._formats.get(track.track_id, DEFAULT_FORMAT)
             self._name_and_destination_facts(
-                target.file_name(fmt.suffix, section=section), destination=False
+                target.file_name(
+                    fmt.suffix,
+                    section=section,
+                    template=self._template(),
+                ),
+                destination=False,
             )
 
     def _section_facts(self, section: Section) -> None:
@@ -757,7 +783,9 @@ class ExportSheet:
                     "export-source-label"
                 )
             fmt = self._formats.get(track.track_id, DEFAULT_FORMAT)
-            self._name_and_destination_facts(target.file_name(fmt.suffix))
+            self._name_and_destination_facts(
+                target.file_name(fmt.suffix, template=self._template())
+            )
 
     def _name_and_destination_facts(self, file_name: str, *, destination: bool = True) -> None:
         """The default-name row every mode shows, and the destination row where one exists."""
@@ -888,6 +916,7 @@ class ExportSheet:
         target = self._selected_target(track, targets)
         fmt = self._formats.get(track.track_id, DEFAULT_FORMAT)
         section = self._section if self._section_mode else None
+        template = self._template()
         if target is None:
             return
         # The native dialog is modal but the webview keeps
@@ -895,7 +924,7 @@ class ExportSheet:
         self._saving = True
         self._render(busy=True)
         selection = await self._save_dialog.save_audio_file(
-            default_name=target.file_name(fmt.suffix, section=section),
+            default_name=target.file_name(fmt.suffix, section=section, template=template),
             suffix=fmt.suffix,
             directory=self._default_directory(),
         )
@@ -925,6 +954,7 @@ class ExportSheet:
                 spec.destination_dir,
                 destination_name=spec.destination_name,
                 section=spec.section,
+                template=spec.template,
             )
         except StemForgeError as error:
             self._submit_error = JobFailure.from_error(error)
@@ -942,10 +972,11 @@ class ExportSheet:
         if not snapshot.audible_roles:
             return
         fmt = self._formats.get(track.track_id, DEFAULT_FORMAT)
+        template = self._template()
         self._saving = True
         self._render(busy=True)
         selection = await self._save_dialog.save_audio_file(
-            default_name=snapshot.file_name(fmt.suffix),
+            default_name=snapshot.file_name(fmt.suffix, template=template),
             suffix=fmt.suffix,
             directory=self._default_directory(),
         )
@@ -970,6 +1001,7 @@ class ExportSheet:
             fmt=fmt,
             destination_dir=selection.path.parent,
             destination_name=selection.path.name,
+            template=template,
             corrected=selection.corrected,
         )
         try:
@@ -979,6 +1011,7 @@ class ExportSheet:
                 fmt,
                 spec.destination_dir,
                 destination_name=spec.destination_name,
+                template=spec.template,
             )
         except StemForgeError as error:
             self._submit_error = JobFailure.from_error(error)
@@ -1056,6 +1089,7 @@ class ExportSheet:
             fmt=fmt,
             destination_dir=folder,
             target_keys=keys,
+            template=self._template(),
             section=section,
         )
         try:
@@ -1066,6 +1100,7 @@ class ExportSheet:
                 folder,
                 target_keys=keys,
                 section=section,
+                template=spec.template,
             )
         except StemForgeError as error:
             self._submit_error = JobFailure.from_error(error)
@@ -1109,6 +1144,7 @@ class ExportSheet:
             fmt=fmt,
             destination_dir=selection.path.parent,
             destination_name=selection.path.name,
+            template=self._template(),
             corrected=selection.corrected,
             section=self._section if self._section_mode else None,
             version_key=self._batch_version_key if self._section_mode else None,

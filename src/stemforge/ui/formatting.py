@@ -332,6 +332,20 @@ def reason_from_detail(detail: str | None) -> str | None:
     return text if " " not in text else None
 
 
+_EXPORT_TEMPLATE_REASON_KEYS: Final[Mapping[str, str]] = {
+    "empty": "settings.export.error.empty",
+    "unknown_token": "settings.export.error.unknown_token",
+    "unmatched_brace": "settings.export.error.unmatched_brace",
+    "unmatched_bracket": "settings.export.error.unmatched_bracket",
+}
+
+
+def export_template_error(reason: str | None, token: str | None = None) -> str:
+    """Render one stable template-validation reason as the inline field error."""
+    key = _EXPORT_TEMPLATE_REASON_KEYS.get(reason or "", "settings.export.error.invalid")
+    return i18n.t(key, token=token or "")
+
+
 def fatal_copy(code: str, *, path: str | None = None) -> ErrorCopy:
     """Return the exact preflight fatal sentence and fix line.
 
