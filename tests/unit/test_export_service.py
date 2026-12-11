@@ -53,6 +53,11 @@ from stemforge.pipeline.export_job import (
     resolve_export_target,
     run_export_job,
 )
+from stemforge.pipeline.export_names import (
+    MAX_BASE_CHARS,
+    MAX_FILENAME_BYTES,
+    section_suffix,
+)
 from stemforge.platform.paths import AppPaths
 from stemforge.settings import SettingsStore
 
@@ -837,6 +842,63 @@ def test_preview_export_names_the_section_and_walks_its_collisions(tmp_path: Pat
     assert not preview.exists()
 
 
+def test_a_section_export_freezes_an_explicit_template_in_its_identity_and_preview(
+    tmp_path: Path,
+) -> None:
+    service, store, runner, workspace = _service(tmp_path)
+    _commit_source(store)
+    _commit_separation(store)
+    track = _add_track(store, workspace)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    section = Section(22_050, 66_150)
+    template = "{track} - {output}[ {section}]"
+
+    service.submit_export(
+        track,
+        "stem:vocals",
+        ExportFormat.WAV24,
+        destination,
+        section=section,
+        template=template,
+    )
+
+    assert runner.submitted[0].identity[-4:] == (
+        f"template:{template}",
+        str(destination),
+        "section:22050-66150",
+        "-",
+    )
+    preview = service.preview_export(
+        track,
+        "stem:vocals",
+        ExportFormat.FLAC24,
+        destination,
+        section=section,
+        template=template,
+    )
+    assert preview.name == "Song - Vocals [0m00.500s-0m01.500s].flac"
+
+
+def test_a_long_section_target_keeps_the_default_section_tail_inside_every_cap(
+    tmp_path: Path,
+) -> None:
+    service, store, _, workspace = _service(tmp_path)
+    _commit_source(store)
+    track = _add_track(store, workspace, title="a" * 300)
+    target = service.export_targets(track)[0]
+    section = Section(22_050, 66_150)
+    suffix = section_suffix(section.start_sample, section.end_sample)
+
+    base = target.base_name_for(section)
+    name = target.file_name(".mp3", section=section)
+
+    assert len(base) == MAX_BASE_CHARS
+    assert base.endswith(f" {suffix}")
+    assert len(name.encode("utf-8")) <= MAX_FILENAME_BYTES
+    assert name.endswith(f"{suffix}.mp3")
+
+
 # ---------------------------------------------------------------------------
 # Save original
 # ---------------------------------------------------------------------------
@@ -854,6 +916,18 @@ def test_imported_file_reports_the_native_suffix_and_size(tmp_path: Path) -> Non
     service, store, _, workspace = _service(tmp_path)
     _commit_source(store, native=native)
     track = _add_track(store, workspace)
+
+    imported = service.imported_file(track)
+
+    assert imported == ImportedFile(base_name=TITLE, suffix=".flac", size_bytes=len(native))
+
+
+def test_a_stored_template_never_names_the_imported_file(tmp_path: Path) -> None:
+    native = b"native flac bytes"
+    service, store, _, workspace = _service(tmp_path)
+    _commit_source(store, native=native)
+    track = _add_track(store, workspace)
+    service.set_export_filename_template("{output} - {track} ({version})")
 
     imported = service.imported_file(track)
 
@@ -1852,3 +1926,67 @@ def test_mixdown_identity_tracks_the_frozen_balance_and_target(tmp_path: Path) -
     assert identities[0] == identities[1]
     assert len({identities[index] for index in (0, 2, 3, 4, 5, 6)}) == 6
     assert first == second
+
+
+def test_mixdown_identity_carries_the_template_after_the_format(tmp_path: Path) -> None:
+    service, store, runner, workspace = _service(tmp_path)
+    _commit_source(store)
+    _commit_separation(store)
+    track = _add_track(store, workspace)
+    snapshot = service.freeze_mixdown(track, "original", _mixer(), None)
+    assert snapshot is not None
+    section = Section(44_100, 88_200)
+    sectioned = service.freeze_mixdown(track, "original", _mixer(), section)
+    assert sectioned is not None
+    destination = tmp_path / "dest"
+    first_template = "{track} - {output}"
+    second_template = "{output} - {track}"
+
+    service.submit_mixdown(
+        track,
+        snapshot,
+        ExportFormat.WAV24,
+        destination,
+        template=first_template,
+    )
+    service.submit_mixdown(
+        track,
+        snapshot,
+        ExportFormat.WAV24,
+        destination,
+        template=second_template,
+    )
+    service.submit_mixdown(
+        track,
+        sectioned,
+        ExportFormat.WAV24,
+        destination,
+        template=first_template,
+    )
+    stored_template = "{output} - {version}"
+    service.set_export_filename_template(stored_template)
+    service.submit_mixdown(track, snapshot, ExportFormat.WAV24, destination)
+
+    first, second, with_section, stored = (job.identity for job in runner.submitted)
+    assert first[-3:] == (
+        f"template:{first_template}",
+        str(destination),
+        "-",
+    )
+    assert second[-3:] == (
+        f"template:{second_template}",
+        str(destination),
+        "-",
+    )
+    assert with_section[-4:] == (
+        f"template:{first_template}",
+        str(destination),
+        "section:44100-88200",
+        "-",
+    )
+    assert stored[-3:] == (
+        f"template:{stored_template}",
+        str(destination),
+        "-",
+    )
+    assert first != second

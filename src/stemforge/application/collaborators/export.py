@@ -526,7 +526,7 @@ class ExportService:
         """Refuse silence, build the dedupe identity, and submit the Job.
 
         The identity carries the frozen fingerprint, every channel's controls,
-        the format, destination, Section, and chosen name.
+        the format, template, destination, Section, and chosen name.
         """
         found = self._find_track(track)
         if found is None:
@@ -562,6 +562,7 @@ class ExportService:
                 for channel in snapshot.channels
             ),
             export_format.value,
+            f"template:{selected_template}",
             str(destination),
         )
         if snapshot.section is not None:
