@@ -1371,6 +1371,7 @@ def test_submit_export_batch_queues_one_export_batch_job_in_plan_order(
         track.track_id,
         "original",
         ExportFormat.FLAC24.value,
+        f"template:{DEFAULT_EXPORT_FILENAME_TEMPLATE}",
         str(destination),
         "stem:vocals",
         "instrumental",
@@ -1399,6 +1400,179 @@ def test_submit_export_batch_keeps_plan_order_for_a_subset(tmp_path: Path) -> No
     assert runner.submitted[0].identity[-2:] == ("stem:vocals", "stem:other")
 
 
+def test_submit_export_batch_uses_the_stored_template_in_the_identity(
+    tmp_path: Path,
+) -> None:
+    service, store, runner, workspace = _service(tmp_path)
+    _commit_source(store)
+    _commit_separation(store)
+    track = _add_track(store, workspace)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    template = "{output} - {track}"
+    service.set_export_filename_template(template)
+
+    service.submit_export_batch(track, "original", ExportFormat.WAV24, destination)
+
+    assert runner.submitted[0].identity[4] == f"template:{template}"
+
+
+def test_two_templates_produce_different_batch_identities(tmp_path: Path) -> None:
+    service, store, runner, workspace = _service(tmp_path)
+    _commit_source(store)
+    _commit_separation(store)
+    track = _add_track(store, workspace)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    first_template = "{track} - {output}"
+    second_template = "{output} - {track}"
+
+    service.set_export_filename_template(first_template)
+    service.submit_export_batch(track, "original", ExportFormat.WAV24, destination)
+    service.set_export_filename_template(second_template)
+    service.submit_export_batch(track, "original", ExportFormat.WAV24, destination)
+
+    first, second = (job.identity for job in runner.submitted)
+    assert first != second
+    assert first[4] == f"template:{first_template}"
+    assert second[4] == f"template:{second_template}"
+
+
+def test_the_default_template_keeps_every_batch_name_unchanged(tmp_path: Path) -> None:
+    service, store, _, workspace = _service(tmp_path)
+    _commit_source(store)
+    _commit_separation(store)
+    _commit_render(
+        store,
+        "render-stems",
+        scope="stems",
+        semitones=3,
+        roles=("vocals", "drums", "bass", "other", "instrumental"),
+        gain_db=0.0,
+        minute=3,
+        speed_percent=90,
+    )
+    track = _add_track(store, workspace)
+
+    assert [
+        target.file_name(".wav") for target in service.export_batch_targets(track, "original")
+    ] == [
+        "Song - Vocals.wav",
+        "Song - Instrumental.wav",
+        "Song - Drums.wav",
+        "Song - Bass.wav",
+        "Song - Other.wav",
+    ]
+    assert [
+        target.file_name(".flac") for target in service.export_batch_targets(track, "render-stems")
+    ] == [
+        "Song - Vocals +3st 90pct.flac",
+        "Song - Instrumental +3st 90pct.flac",
+        "Song - Drums +3st 90pct.flac",
+        "Song - Bass +3st 90pct.flac",
+        "Song - Other +3st 90pct.flac",
+    ]
+
+
+def test_a_custom_template_names_every_batch_target_including_a_section(
+    tmp_path: Path,
+) -> None:
+    service, store, _, workspace = _service(tmp_path)
+    _commit_source(store)
+    _commit_separation(store)
+    track = _add_track(store, workspace)
+    section = Section(22_050, 66_150)
+    template = "{track} ({output})[ {section}]"
+
+    assert [
+        target.file_name(".flac", section=section, template=template)
+        for target in service.export_batch_targets(track, "original")
+    ] == [
+        "Song (Vocals) [0m00.500s-0m01.500s].flac",
+        "Song (Instrumental) [0m00.500s-0m01.500s].flac",
+        "Song (Drums) [0m00.500s-0m01.500s].flac",
+        "Song (Bass) [0m00.500s-0m01.500s].flac",
+        "Song (Other) [0m00.500s-0m01.500s].flac",
+    ]
+
+
+def test_a_queued_batch_keeps_the_template_frozen_at_submission(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from stemforge.pipeline import export_batch_job
+
+    class Probe:
+        def probe(self, path: Path) -> MediaInfo:
+            del path
+            return MediaInfo(
+                codec="pcm_s24le",
+                sample_rate=44_100,
+                channels=2,
+                duration_s=120.0,
+                format="wav",
+                tags={},
+                bit_depth=24,
+            )
+
+    names: list[str] = []
+
+    def fake_run(ctx: JobContext, **kwargs: object) -> SimpleNamespace:
+        del ctx
+        target = kwargs["target"]
+        section = kwargs["section"]
+        template = kwargs["template"]
+        assert isinstance(target, ExportJobTarget)
+        assert isinstance(template, str)
+        assert section is None or isinstance(section, Section)
+        name = target.file_name(".wav", section=section, template=template)
+        names.append(name)
+        return SimpleNamespace(path=tmp_path / "exports" / name)
+
+    service, store, runner, workspace = _service(tmp_path, media=Probe())
+    _commit_source(store)
+    _commit_separation(store)
+    track = _add_track(store, workspace)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    monkeypatch.setattr(export_batch_job, "run_export_job", fake_run)
+
+    first_template = "{output} - {track}"
+    service.set_export_filename_template(first_template)
+    job_id = service.submit_export_batch(
+        track,
+        "original",
+        ExportFormat.WAV24,
+        destination,
+    )
+    job = runner.submitted[0]
+    service.set_export_filename_template("{track} ({output})")
+
+    def update(progress) -> None:
+        del progress
+
+    job.run(
+        JobContext(
+            job_id=job_id,
+            kind=JobKind.EXPORT_BATCH,
+            cancel=CancelToken(),
+            log=LOG,
+            update=update,
+        )
+    )
+
+    assert job.identity[4] == f"template:{first_template}"
+    assert names == [
+        "Vocals - Song.wav",
+        "Instrumental - Song.wav",
+        "Drums - Song.wav",
+        "Bass - Song.wav",
+        "Other - Song.wav",
+    ]
+
+
 def test_a_section_batch_puts_one_shared_span_before_the_target_keys(tmp_path: Path) -> None:
     service, store, runner, workspace = _service(tmp_path)
     _commit_source(store)
@@ -1422,6 +1596,7 @@ def test_a_section_batch_puts_one_shared_span_before_the_target_keys(tmp_path: P
         track.track_id,
         "original",
         ExportFormat.WAV24.value,
+        f"template:{DEFAULT_EXPORT_FILENAME_TEMPLATE}",
         str(destination),
         "section:22050-66150",
         "stem:vocals",

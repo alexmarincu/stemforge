@@ -876,6 +876,14 @@ async def test_all_outputs_in_this_version_exports_one_suffixed_batch(
         assert _only(user, "export-batch-source").text == (
             "Vocals, Instrumental, Drums, Bass, Other"
         )
+        suffix = " [0m10.000s-0m20.000s]"
+        assert _batch_names(user, BATCH_KEYS) == [
+            f"Song - Vocals{suffix}.wav",
+            f"Song - Instrumental{suffix}.wav",
+            f"Song - Drums{suffix}.wav",
+            f"Song - Bass{suffix}.wav",
+            f"Song - Other{suffix}.wav",
+        ]
         assert _only(user, "export-confirm").text == formatting.export_batch_confirm(5)
         assert _enabled(user, "export-confirm") is False
         await user.should_see(marker="export-batch-folder-required", retries=20)
@@ -899,7 +907,6 @@ async def test_all_outputs_in_this_version_exports_one_suffixed_batch(
             "stem:bass",
             "stem:other",
         ]
-        suffix = " [0m10.000s-0m20.000s]"
         assert [item.path.name for item in result.written] == [
             f"Song - Vocals{suffix}.wav",
             f"Song - Instrumental{suffix}.wav",
@@ -1553,8 +1560,190 @@ async def test_choosing_another_location_reopens_the_native_save_dialog(
 # ---------------------------------------------------------------------------
 
 
+BATCH_KEYS = ("stem:vocals", "instrumental", "stem:drums", "stem:bass", "stem:other")
+
+
 def _batch_jobs(harness: Harness):
     return [job for job in harness.runner.jobs() if job.kind.value == "export_batch"]
+
+
+def _batch_names(user, keys: Sequence[str]) -> list[str]:
+    return [_only(user, f"export-batch-name-{key}").text for key in keys]
+
+
+async def test_the_batch_sheet_lists_every_default_name_and_follows_the_format(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        source_id = harness.service.snapshot().tracks[0].source_id
+        harness.add_separation(source_id)
+        with user:
+            workspace_page.poll()
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker="output-export-vocals")
+
+        user.find(marker="outputs-export-all").click()
+        await user.should_see(marker="export-sheet")
+
+        assert _batch_names(user, BATCH_KEYS) == [
+            "Song - Vocals.wav",
+            "Song - Instrumental.wav",
+            "Song - Drums.wav",
+            "Song - Bass.wav",
+            "Song - Other.wav",
+        ]
+        assert _only(user, "export-batch-name-stem:vocals").text == "Song - Vocals.wav"
+
+        user.find(marker="export-format-flac24").click()
+        await asyncio.sleep(0)
+
+        assert _batch_names(user, BATCH_KEYS) == [
+            "Song - Vocals.flac",
+            "Song - Instrumental.flac",
+            "Song - Drums.flac",
+            "Song - Bass.flac",
+            "Song - Other.flac",
+        ]
+
+
+async def test_the_batch_sheet_reads_the_current_template_for_every_name(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        source_id = harness.service.snapshot().tracks[0].source_id
+        harness.add_separation(source_id)
+        harness.settings.set_export_filename_template("{output} - {track}")
+        with user:
+            workspace_page.poll()
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker="output-export-vocals")
+
+        user.find(marker="outputs-export-all").click()
+        await user.should_see(marker="export-sheet")
+        assert _batch_names(user, BATCH_KEYS) == [
+            "Vocals - Song.wav",
+            "Instrumental - Song.wav",
+            "Drums - Song.wav",
+            "Bass - Song.wav",
+            "Other - Song.wav",
+        ]
+
+        harness.settings.set_export_filename_template("{track} ({output})")
+        user.find(marker="export-format-flac24").click()
+        await asyncio.sleep(0)
+
+        assert _batch_names(user, BATCH_KEYS) == [
+            "Song (Vocals).flac",
+            "Song (Instrumental).flac",
+            "Song (Drums).flac",
+            "Song (Bass).flac",
+            "Song (Other).flac",
+        ]
+
+
+async def test_the_batch_sheet_lists_the_active_version_names(harness: Harness) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        source_id = harness.service.snapshot().tracks[0].source_id
+        harness.add_separation(source_id)
+        render_key = harness.add_render(
+            source_id,
+            semitones=3,
+            speed_percent=90,
+            stems=True,
+        )
+        with user:
+            workspace_page.poll()
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker="output-export-vocals")
+
+        user.find(marker="outputs-export-all").click()
+        await user.should_see(marker="export-sheet")
+        assert _batch_names(user, BATCH_KEYS) == [
+            "Song - Vocals.wav",
+            "Song - Instrumental.wav",
+            "Song - Drums.wav",
+            "Song - Bass.wav",
+            "Song - Other.wav",
+        ]
+
+        user.find(marker="export-cancel").click()
+        await user.should_not_see(marker="export-sheet")
+        user.find(marker=f"output-tab-{render_key}").click()
+        await asyncio.sleep(0)
+
+        user.find(marker="outputs-export-all").click()
+        await user.should_see(marker="export-sheet")
+        render_keys = tuple(
+            f"render:{render_key}:{role}"
+            for role in ("vocals", "instrumental", "drums", "bass", "other")
+        )
+        assert _batch_names(user, render_keys) == [
+            "Song - Vocals +3st 90pct.wav",
+            "Song - Instrumental +3st 90pct.wav",
+            "Song - Drums +3st 90pct.wav",
+            "Song - Bass +3st 90pct.wav",
+            "Song - Other +3st 90pct.wav",
+        ]
+
+
+async def test_a_partial_batch_retry_keeps_the_template_and_destination_frozen(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        source_id = harness.service.snapshot().tracks[0].source_id
+        harness.add_separation(source_id)
+        destination = harness.root / "exports"
+        destination.mkdir()
+        harness.settings.set_export_dir(destination)
+        harness.settings.set_export_filename_template("{output} - {track}")
+        with user:
+            workspace_page.poll()
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker="output-export-vocals")
+
+        harness.media.fail_source_names = {"drums"}
+        user.find(marker="outputs-export-all").click()
+        await user.should_see(marker="export-sheet")
+        assert _batch_names(user, BATCH_KEYS) == [
+            "Vocals - Song.wav",
+            "Instrumental - Song.wav",
+            "Drums - Song.wav",
+            "Bass - Song.wav",
+            "Other - Song.wav",
+        ]
+        user.find(marker="export-confirm").click()
+        await _assert_sheet_closed(user)
+        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+
+        batch = _batch_jobs(harness)[0]
+        assert batch.state.value == "failed"
+        await user.should_see(marker="export-batch-bar", retries=20)
+
+        other = harness.root / "other"
+        other.mkdir()
+        harness.settings.set_export_dir(other)
+        harness.settings.set_export_filename_template("{track} ({output})")
+        harness.media.fail_source_names.clear()
+        user.find(marker="export-batch-retry").click()
+        await _finish_jobs(harness, user, workspace_page, expected_jobs=3)
+
+        retried = _batch_jobs(harness)[0]
+        assert retried.job_id != batch.job_id
+        retry_result = harness.service.export_batch_result(retried.job_id)
+        assert retry_result is not None
+        assert [item.path.name for item in retry_result.written] == ["Drums - Song.wav"]
+        assert sorted(path.name for path in destination.iterdir()) == [
+            "Bass - Song.wav",
+            "Drums - Song.wav",
+            "Instrumental - Song.wav",
+            "Other - Song.wav",
+            "Vocals - Song.wav",
+        ]
+        assert list(other.iterdir()) == []
 
 
 async def test_export_all_outputs_is_disabled_until_the_active_set_has_two_outputs(

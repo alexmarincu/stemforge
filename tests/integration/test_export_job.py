@@ -1159,6 +1159,7 @@ def _run_batch(
     version_key: str = "original",
     target_keys: Sequence[str] | None = None,
     section: Section | None = None,
+    template: str | None = None,
 ) -> tuple[str, object]:
     runner.start()
     try:
@@ -1169,6 +1170,7 @@ def _run_batch(
             destination,
             target_keys=target_keys,
             section=section,
+            template=template,
         )
         assert runner.wait_idle(timeout=120) is True
         snapshot = runner.snapshot(job_id)
@@ -1241,6 +1243,111 @@ def test_a_two_output_separation_exports_two_files(
         f"{TITLE} - Instrumental.wav",
         f"{TITLE} - Vocals.wav",
     ]
+
+
+def test_a_custom_template_names_every_file_in_a_batch(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    canonical = _make_tone(ffmpeg_path, tmp_path / "tone.wav")
+    service, runner, track, _store = _batch_service(tmp_path, canonical, media)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+
+    job_id, snapshot = _run_batch(
+        service,
+        runner,
+        track,
+        destination,
+        template="{output} - {track}",
+    )
+
+    assert snapshot.state is JobState.SUCCEEDED, snapshot
+    result = service.export_batch_result(job_id)
+    assert result is not None
+    assert [item.path.name for item in result.written] == [
+        f"Vocals - {TITLE}.wav",
+        f"Instrumental - {TITLE}.wav",
+        f"Drums - {TITLE}.wav",
+        f"Bass - {TITLE}.wav",
+        f"Other - {TITLE}.wav",
+    ]
+    assert sorted(path.name for path in destination.iterdir()) == sorted(
+        item.path.name for item in result.written
+    )
+    assert not (destination / f"{TITLE} - Vocals.wav").exists()
+    _assert_no_partial(destination)
+
+
+def test_a_custom_template_applies_to_every_section_batch_file(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    canonical = _make_tone(ffmpeg_path, tmp_path / "tone.wav")
+    service, runner, track, _store = _batch_service(tmp_path, canonical, media)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    section = Section(22_050, 66_150)
+
+    job_id, snapshot = _run_batch(
+        service,
+        runner,
+        track,
+        destination,
+        section=section,
+        template="{track} ({output})[ {section}]",
+    )
+
+    assert snapshot.state is JobState.SUCCEEDED, snapshot
+    result = service.export_batch_result(job_id)
+    assert result is not None
+    suffix = " [0m00.500s-0m01.500s]"
+    assert [item.path.name for item in result.written] == [
+        f"{TITLE} (Vocals){suffix}.wav",
+        f"{TITLE} (Instrumental){suffix}.wav",
+        f"{TITLE} (Drums){suffix}.wav",
+        f"{TITLE} (Bass){suffix}.wav",
+        f"{TITLE} (Other){suffix}.wav",
+    ]
+    assert [item.duration_s for item in result.items] == pytest.approx([1.0] * 5)
+    _assert_no_partial(destination)
+
+
+def test_a_custom_template_keeps_the_collision_sequence(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    canonical = _make_tone(ffmpeg_path, tmp_path / "tone.wav")
+    service, runner, track, _store = _batch_service(tmp_path, canonical, media)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    template = "{output} - {track}"
+    names: list[str] = []
+
+    for _ in range(3):
+        job_id, snapshot = _run_batch(
+            service,
+            runner,
+            track,
+            destination,
+            target_keys=("stem:vocals",),
+            template=template,
+        )
+        assert snapshot.state is JobState.SUCCEEDED, snapshot
+        result = service.export_batch_result(job_id)
+        assert result is not None
+        names.extend(item.path.name for item in result.written)
+
+    assert names == [
+        f"Vocals - {TITLE}.wav",
+        f"Vocals - {TITLE} (2).wav",
+        f"Vocals - {TITLE} (3).wav",
+    ]
+    assert sorted(path.name for path in destination.iterdir()) == sorted(names)
+    _assert_no_partial(destination)
 
 
 def test_a_section_batch_writes_every_target_with_the_suffix_and_no_master(

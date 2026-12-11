@@ -180,6 +180,7 @@
     "one": "Exportă 1 fișier",
     "other": "Exportă {count} de fișiere"
   },
+  "export.batch.files": "Fișiere",
   "export.batch.folder_required": "Alege un folder pentru export.",
   "export.batch.remaining": "Exportă restul: {count}",
   "export.choose_folder": "Alege alt folder…",

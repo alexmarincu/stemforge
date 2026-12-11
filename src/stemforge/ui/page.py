@@ -835,6 +835,10 @@ SHELL_CSS: Final = (
 .sf-format-size { font-size: 10.5px; color: var(--muted); }
 .sf-export-summary { border-top: 1px solid var(--line); padding-top: 8px;
   display: flex; flex-direction: column; gap: 2px; }
+.sf-export-batch-names { display: flex; flex-direction: column; gap: 2px;
+  min-width: 0; }
+.sf-export-batch-name { color: var(--text); font-size: 12px;
+  overflow-wrap: anywhere; }
 .sf-export-scope { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .sf-export-section-facts { display: contents; }
 .sf-mixdown-balance { display: flex; flex-direction: column; gap: 2px; }
