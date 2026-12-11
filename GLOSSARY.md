@@ -46,7 +46,7 @@ Copying an Artifact, or a copy derived at export time from an Artifact or an Art
 
 ## Export filename template
 
-The one persisted preference that names Export files. It renders a base name from the Track and the exported Output's facts — its Output, Output version, Pitch shift, Speed, and Section — and the chosen Export format supplies the extension. It applies to every Export and never to Save original.
+The one persisted preference that names Export files. It renders a base name from the Track and the exported Output's name, Output version, Pitch shift, Speed, and Section; the chosen Export format supplies the extension. It applies to every Export and never to Save original.
 
 _Avoid_: naming convention, filename preset, naming pattern, filename scheme.
 
