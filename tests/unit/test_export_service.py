@@ -29,6 +29,7 @@ from stemforge.application import (
 from stemforge.artifacts import ArtifactStore
 from stemforge.domain.cancellation import CancelToken
 from stemforge.domain.display import LabelRef
+from stemforge.domain.export_template import DEFAULT_EXPORT_FILENAME_TEMPLATE
 from stemforge.domain.models import (
     JobKind,
     JobState,
@@ -276,6 +277,28 @@ def test_a_section_names_the_export_after_its_boundaries(tmp_path: Path) -> None
     assert master.base_name_for(None) == master.base_name == TITLE
     assert master.base_name_for(section) == f"{TITLE} [0m45.250s-1m10.000s]"
     assert vocals.base_name_for(section) == (f"{TITLE} - Vocals [0m45.250s-1m10.000s]")
+
+
+def test_a_custom_template_drives_target_names_and_the_final_file_name(tmp_path: Path) -> None:
+    service, store, _, workspace = _service(tmp_path)
+    _commit_source(store)
+    _commit_separation(store)
+    track = _add_track(store, workspace)
+    vocals = next(target for target in service.export_targets(track) if target.key == "stem:vocals")
+    section = Section(1_995_525, 3_087_000)
+
+    assert vocals.base_name_for(None, template="{output} - {track}") == "Vocals - Song"
+    assert (
+        vocals.base_name_for(section, template="{track}[ {section}]")
+        == f"{TITLE} [0m45.250s-1m10.000s]"
+    )
+    assert vocals.file_name(".flac", template="{output} - {track}") == "Vocals - Song.flac"
+    assert (
+        vocals.file_name(".wav", section=section, template="{track}[ {section}]")
+        == f"{TITLE} [0m45.250s-1m10.000s].wav"
+    )
+    assert vocals.file_name(".wav", template="{track}/{output}") == "Song_Vocals.wav"
+    assert vocals.file_name(".flac", template="{track}/{output}") == "Song_Vocals.flac"
 
 
 def test_export_targets_adds_unshifted_stems_and_the_instrumental(tmp_path: Path) -> None:
@@ -950,6 +973,7 @@ def _export_section(
     destination: Path,
     *,
     section: Section | None,
+    template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE,
 ) -> object:
     return run_export_job(
         _export_context(),
@@ -960,6 +984,7 @@ def _export_section(
         fmt=ExportFormat.WAV24,
         destination_dir=destination,
         section=section,
+        template=template,
     )
 
 
@@ -984,6 +1009,23 @@ def test_a_section_export_is_named_measured_and_logged_from_the_section(tmp_path
     call = media.calls[0]
     assert call["section"] == section
     assert call["gain_db"] == 0.0
+
+
+def test_a_custom_template_names_the_written_export(tmp_path: Path) -> None:
+    store = ArtifactStore(AppPaths.for_home(tmp_path / "home").ensure())
+    _commit_source(store)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+
+    result = _export_section(
+        store,
+        _SectionMedia(),
+        destination,
+        section=None,
+        template="{track}[ - {output}][ - {version}]",
+    )
+
+    assert result.path.name == f"{TITLE} - Original.wav"
 
 
 def test_a_section_export_checks_free_space_for_the_section_length(

@@ -21,6 +21,7 @@ from pathlib import Path
 from stemforge import errors
 from stemforge.artifacts import ArtifactStore, require_free_space
 from stemforge.domain.display import LabelRef
+from stemforge.domain.export_template import DEFAULT_EXPORT_FILENAME_TEMPLATE
 from stemforge.domain.models import NEUTRAL_SPEED_PERCENT, ExportBatchItemState
 from stemforge.domain.progress import STAGE_EXPORT_BATCH_ITEM, Progress
 from stemforge.domain.roles import ALL_STEM_ROLES, presentation_roles
@@ -100,6 +101,7 @@ def run_export_batch_job(
     destination_dir: Path,
     record: RecordOutcome,
     section: Section | None = None,
+    template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE,
 ) -> Mapping[str, str]:
     """Export every target into one folder, recording each item as it finishes.
 
@@ -176,6 +178,7 @@ def run_export_batch_job(
                 fmt=export_format,
                 destination_dir=destination,
                 section=section,
+                template=template,
             )
         except JobCancelled:
             _mark_unwritten(targets, state=state, record=record, section=section)
