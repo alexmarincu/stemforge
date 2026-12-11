@@ -25,6 +25,7 @@ from stemforge import errors
 from stemforge.application import ServiceEngines, WorkspaceService
 from stemforge.artifacts import ArtifactStore
 from stemforge.domain.cancellation import CancelToken
+from stemforge.domain.export_template import DEFAULT_EXPORT_FILENAME_TEMPLATE
 from stemforge.domain.models import (
     JobKind,
     JobState,
@@ -311,6 +312,7 @@ def _export(
     events: list[tuple[float, str | None, str | None]] | None = None,
     destination_name: str | None = None,
     section: Section | None = None,
+    template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE,
 ):
     return run_export_job(
         _job_context(events, job_id=job_id),
@@ -322,6 +324,7 @@ def _export(
         destination_dir=destination,
         destination_name=destination_name,
         section=section,
+        template=template,
     )
 
 
@@ -546,6 +549,31 @@ def test_a_section_export_writes_the_boundaries_gain_and_name(
             source[(SECTION.end_sample - 1) * 2] * factor,
             abs=1e-3,
         )
+    _assert_no_partial(destination)
+
+
+def test_a_section_export_writes_a_custom_template_name(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    store = _store(tmp_path)
+    canonical = _make_tone(ffmpeg_path, tmp_path / "tone.wav")
+    _commit_source(store, canonical)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+
+    result = _export(
+        store,
+        media,
+        "master",
+        ExportFormat.WAV24,
+        destination,
+        section=SECTION,
+        template="{track} ({version})[ {section}]",
+    )
+
+    assert result.path.name == (f"{TITLE} (Original) [0m00.500s-0m01.500s].wav")
     _assert_no_partial(destination)
 
 
@@ -1107,6 +1135,81 @@ def test_the_service_submits_an_export_and_reads_the_finished_file(
     assert exported.size_bytes == exported.path.stat().st_size
     assert exported.duration_s == pytest.approx(DURATION_S, abs=0.05)
     assert exported.gain_db == 0.0
+
+
+def test_a_section_export_keeps_its_submitted_template_through_a_retry(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    paths = AppPaths.for_home(tmp_path / "retry-home").ensure()
+    store = ArtifactStore(paths)
+    canonical = _make_tone(ffmpeg_path, tmp_path / "tone.wav")
+    _commit_source(store, canonical)
+    runner = JobRunner(paths=paths)
+    workspace = Workspace()
+    service = WorkspaceService(
+        SettingsStore(paths),
+        paths=paths,
+        artifacts=store,
+        runner=runner,
+        engines=ServiceEngines(media=media),
+        workspace=workspace,
+    )
+    artifact = store.find_source(SOURCE_ID)
+    assert artifact is not None
+    source = Source(
+        source_id=SOURCE_ID,
+        origin=str(canonical),
+        origin_kind=OriginKind.FILE,
+        metadata=SourceMetadata(title=TITLE, artist="Fixture Artist", duration_s=DURATION_S),
+        canonical_path=artifact.canonical_path,
+        created_at=artifact.created_at,
+    )
+    track = Track(track_id="track-export-retry", source=source, title=TITLE)
+    workspace.add_track(track)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    first_template = "{version} - {track}[ {section}]"
+    second_template = "{output} - {track}"
+    service.set_export_filename_template(first_template)
+    frozen = service.export_filename_template()
+
+    runner.start()
+    try:
+        first_id = service.submit_export(
+            track,
+            "master",
+            ExportFormat.WAV24,
+            destination,
+            section=SECTION,
+            template=frozen,
+        )
+        assert runner.wait_idle(timeout=120) is True
+        service.set_export_filename_template(second_template)
+        retry_id = service.submit_export(
+            track,
+            "master",
+            ExportFormat.WAV24,
+            destination,
+            section=SECTION,
+            template=frozen,
+        )
+        assert runner.wait_idle(timeout=120) is True
+        first_snapshot = runner.snapshot(first_id)
+        retry_snapshot = runner.snapshot(retry_id)
+    finally:
+        runner.stop(timeout=10)
+
+    assert first_snapshot.state is JobState.SUCCEEDED, first_snapshot
+    assert retry_snapshot.state is JobState.SUCCEEDED, retry_snapshot
+    first = service.export_result(first_id)
+    retry = service.export_result(retry_id)
+    assert first is not None
+    assert retry is not None
+    assert first.path.name == f"Original - {TITLE} [0m00.500s-0m01.500s].wav"
+    assert retry.path.name == f"Original - {TITLE} [0m00.500s-0m01.500s] (2).wav"
+    assert service.export_filename_template() == second_template
 
 
 # ---------------------------------------------------------------------------

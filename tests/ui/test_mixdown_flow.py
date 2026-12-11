@@ -913,14 +913,16 @@ async def test_a_neutral_original_mixdown_writes_one_file(harness: Harness) -> N
         assert str(final) in _only(user, "export-destination").text
 
 
-async def test_a_stored_template_drives_the_mixdown_name(harness: Harness) -> None:
+async def test_a_stored_template_drives_the_mixdown_name_seed_and_typed_name_wins(
+    harness: Harness,
+) -> None:
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
         await _with_separation(harness, user, workspace_page, track_id)
         harness.settings.set_export_filename_template("{output} - {track}")
         destination = harness.root / "exports"
         destination.mkdir()
-        harness.save_backend.results = [str(destination / "Mixdown - Song.wav")]
+        harness.save_backend.results = [str(destination / "Typed Mixdown.wav")]
 
         user.find(marker="mixer-export").click()
         await user.should_see(marker="export-sheet")
@@ -930,7 +932,52 @@ async def test_a_stored_template_drives_the_mixdown_name(harness: Harness) -> No
         await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         assert harness.save_backend.calls[0][0] == "Mixdown - Song.wav"
-        assert (destination / "Mixdown - Song.wav").is_file()
+        assert (destination / "Typed Mixdown.wav").is_file()
+
+
+async def test_a_failed_mixdown_keeps_the_frozen_template_for_every_retry_path(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        await _with_separation(harness, user, workspace_page, track_id)
+        await _set_section(user)
+        first_template = "{version} - {track}[ - {output}][ {section}]"
+        second_template = "{output} - {track}"
+        harness.settings.set_export_filename_template(first_template)
+        frozen_name = "Original - Song - Mixdown [0m10.000s-0m20.000s].wav"
+        destination = harness.root / "exports"
+        destination.mkdir()
+        harness.save_backend.results = [str(destination / "Blocked Mixdown.wav")]
+
+        user.find(marker="mixer-export").click()
+        await user.should_see(marker="export-sheet")
+        assert _only(user, "export-default-name").text == frozen_name
+        harness.media.encode_error = StemForgeError(
+            errors.EXPORT_WRITE_FAILED,
+            "forced destination failure",
+            retryable=True,
+        )
+        user.find(marker="export-confirm").click()
+        await user.should_not_see(marker="export-sheet", retries=20)
+        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await user.should_see(marker="export-failure", retries=20)
+
+        harness.media.encode_error = None
+        harness.settings.set_export_filename_template(second_template)
+        user.find(marker="export-choose-folder").click()
+        await user.should_see(marker="export-sheet")
+        assert _only(user, "export-default-name").text == frozen_name
+        assert str(destination) in _only(user, "export-destination-hint").text
+        user.find(marker="export-cancel").click()
+        await user.should_not_see(marker="export-sheet", retries=20)
+        await user.should_see(marker="export-failure", retries=20)
+
+        user.find(marker="export-retry").click()
+        await _finish_jobs(harness, user, workspace_page, expected_jobs=3)
+
+        assert (destination / "Blocked Mixdown.wav").is_file()
+        assert len(harness.save_backend.calls) == 1
 
 
 async def test_a_stems_render_mixdown_keeps_pitch_speed_and_source_tags(
