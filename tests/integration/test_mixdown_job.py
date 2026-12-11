@@ -19,13 +19,24 @@ from pathlib import Path
 import pytest
 
 from stemforge import errors
+from stemforge.application import MixerState, ServiceEngines, WorkspaceService
 from stemforge.artifacts import ArtifactStore
 from stemforge.domain.cancellation import CancelToken
-from stemforge.domain.models import JobKind
+from stemforge.domain.export_template import DEFAULT_EXPORT_FILENAME_TEMPLATE
+from stemforge.domain.models import (
+    JobKind,
+    JobState,
+    OriginKind,
+    Source,
+    SourceMetadata,
+    Track,
+)
 from stemforge.domain.section import Section
+from stemforge.domain.workspace import Workspace
 from stemforge.engines.media import ExportFormat, FfmpegTool, MixFormat
 from stemforge.errors import JobCancelled, StemForgeError
 from stemforge.jobs.job import JobContext
+from stemforge.jobs.runner import JobRunner
 from stemforge.pipeline import export_job, mix_source
 from stemforge.pipeline.mixdown_job import (
     MixdownChannel,
@@ -34,6 +45,7 @@ from stemforge.pipeline.mixdown_job import (
 )
 from stemforge.platform import binaries
 from stemforge.platform.paths import AppPaths
+from stemforge.settings import SettingsStore
 
 pytestmark = pytest.mark.integration
 
@@ -305,6 +317,7 @@ def _mixdown(
     *,
     events: list[tuple[float, str | None, str | None]] | None = None,
     cancel: CancelToken | None = None,
+    template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE,
 ):
     return run_mixdown_job(
         _context(events, cancel=cancel),
@@ -313,6 +326,7 @@ def _mixdown(
         snapshot=snapshot,
         fmt=fmt,
         destination_dir=destination,
+        template=template,
     )
 
 
@@ -394,6 +408,114 @@ def test_a_neutral_mixdown_matches_the_original_master(
     assert _maximum_error(output, expected) <= 1e-3
     assert result.manifest["target"] == "mixdown:original"
     assert result.manifest["normalization"] == "none"
+    _leaves_no_staging_or_partial(store, destination)
+
+
+def test_a_mixdown_writes_a_custom_template_name(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    store = _store(tmp_path)
+    master = _make_tone(ffmpeg_path, tmp_path / "master.wav", MASTER_EXPRESSION)
+    stems = {
+        role: _make_tone(ffmpeg_path, tmp_path / f"{role}.wav", expression)
+        for role, expression in STEM_EXPRESSION.items()
+    }
+    _commit_source(store, master)
+    _commit_separation(store, stems=tuple(stems[role] for role in STEMS))
+    destination = _destination(tmp_path)
+
+    result = _mixdown(
+        store,
+        media,
+        _snapshot(store),
+        ExportFormat.FLAC24,
+        destination,
+        template="{track} ({version}) - {output}",
+    )
+
+    assert result.path.name == f"{TITLE} (Original) - Mixdown.flac"
+    _leaves_no_staging_or_partial(store, destination)
+
+
+def test_a_mixdown_retry_keeps_the_submitted_template(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    store = _store(tmp_path)
+    master = _make_tone(ffmpeg_path, tmp_path / "master.wav", MASTER_EXPRESSION)
+    stems = {
+        role: _make_tone(ffmpeg_path, tmp_path / f"{role}.wav", expression)
+        for role, expression in STEM_EXPRESSION.items()
+    }
+    _commit_source(store, master)
+    _commit_separation(store, stems=tuple(stems[role] for role in STEMS))
+    paths = store.paths
+    runner = JobRunner(paths=paths)
+    workspace = Workspace()
+    service = WorkspaceService(
+        SettingsStore(paths),
+        paths=paths,
+        artifacts=store,
+        runner=runner,
+        engines=ServiceEngines(media=media),
+        workspace=workspace,
+    )
+    artifact = store.find_source(SOURCE_ID)
+    assert artifact is not None
+    source = Source(
+        source_id=SOURCE_ID,
+        origin=str(master),
+        origin_kind=OriginKind.FILE,
+        metadata=SourceMetadata(title=TITLE, artist="Fixture Artist", duration_s=DURATION_S),
+        canonical_path=artifact.canonical_path,
+        created_at=artifact.created_at,
+    )
+    track = Track(track_id="track-mixdown-retry", source=source, title=TITLE)
+    workspace.add_track(track)
+    snapshot = service.freeze_mixdown(track, "original", MixerState.neutral(STEMS), None)
+    assert snapshot is not None
+    destination = _destination(tmp_path)
+    first_template = "{version} - {track} - {output}"
+    second_template = "{output} - {track}"
+    service.set_export_filename_template(first_template)
+    frozen = service.export_filename_template()
+
+    runner.start()
+    try:
+        first_id = service.submit_mixdown(
+            track,
+            snapshot,
+            ExportFormat.WAV24,
+            destination,
+            template=frozen,
+        )
+        assert runner.wait_idle(timeout=120) is True
+        service.set_export_filename_template(second_template)
+        retry_id = service.submit_mixdown(
+            track,
+            snapshot,
+            ExportFormat.WAV24,
+            destination,
+            template=frozen,
+        )
+        assert runner.wait_idle(timeout=120) is True
+        first_snapshot = runner.snapshot(first_id)
+        retry_snapshot = runner.snapshot(retry_id)
+    finally:
+        runner.stop(timeout=10)
+
+    assert first_snapshot.state is JobState.SUCCEEDED, first_snapshot
+    assert retry_snapshot.state is JobState.SUCCEEDED, retry_snapshot
+    first = service.export_result(first_id)
+    retry = service.export_result(retry_id)
+    assert first is not None
+    assert retry is not None
+    assert first.path.name == f"Original - {TITLE} - Mixdown.wav"
+    assert retry.path.name == f"Original - {TITLE} - Mixdown (2).wav"
+    assert service.export_filename_template() == second_template
     _leaves_no_staging_or_partial(store, destination)
 
 

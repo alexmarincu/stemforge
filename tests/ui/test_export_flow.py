@@ -505,7 +505,9 @@ async def test_a_stored_template_drives_the_single_file_name_and_save_seed(
         assert (destination / "Typed.wav").is_file()
 
 
-async def test_a_stored_template_drives_the_section_file_name(harness: Harness) -> None:
+async def test_a_stored_template_drives_the_section_name_seed_and_typed_name_wins(
+    harness: Harness,
+) -> None:
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
@@ -519,6 +521,59 @@ async def test_a_stored_template_drives_the_section_file_name(harness: Harness) 
         assert _only(user, "export-default-name").text == (
             "Song (Original) [0m10.000s-0m20.000s].wav"
         )
+        destination = harness.root / "exports"
+        destination.mkdir()
+        harness.save_backend.results = [str(destination / "Typed Section.wav")]
+        user.find(marker="export-confirm").click()
+        await _assert_sheet_closed(user)
+        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+
+        assert harness.save_backend.calls[0][0] == ("Song (Original) [0m10.000s-0m20.000s].wav")
+        assert (destination / "Typed Section.wav").is_file()
+
+
+async def test_a_failed_section_export_keeps_the_frozen_template_for_every_retry_path(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker="section-row")
+        await _set_section(user)
+        first_template = "{version} - {track}[ {section}]"
+        second_template = "{output} - {track}"
+        harness.settings.set_export_filename_template(first_template)
+        frozen_name = "Original - Song [0m10.000s-0m20.000s].wav"
+        destination = harness.root / "exports"
+        destination.mkdir()
+        harness.save_backend.results = [str(destination / "Blocked Section.wav")]
+
+        user.find(marker="section-export").click()
+        await user.should_see(marker="export-sheet")
+        harness.media.encode_error = StemForgeError(
+            errors.EXPORT_WRITE_FAILED,
+            "forced destination failure",
+            retryable=True,
+        )
+        user.find(marker="export-confirm").click()
+        await _assert_sheet_closed(user)
+        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await user.should_see(marker="export-failure", retries=20)
+
+        harness.media.encode_error = None
+        harness.settings.set_export_filename_template(second_template)
+        user.find(marker="export-choose-folder").click()
+        await user.should_see(marker="export-sheet")
+        assert _only(user, "export-default-name").text == frozen_name
+        user.find(marker="export-cancel").click()
+        await _assert_sheet_closed(user)
+        await user.should_see(marker="export-failure", retries=20)
+
+        user.find(marker="export-retry").click()
+        await _finish_jobs(harness, user, workspace_page, expected_jobs=3)
+
+        assert (destination / "Blocked Section.wav").is_file()
+        assert len(harness.save_backend.calls) == 1
 
 
 async def test_a_stored_template_drives_every_batch_file_name(harness: Harness) -> None:
@@ -1384,6 +1439,31 @@ async def test_save_original_copies_the_native_file_and_opens_its_own_save_reque
             "save_original",
         ]
         assert "The parent element this slot belongs to has been deleted." not in caplog.text
+
+
+async def test_save_original_ignores_a_custom_export_filename_template(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page, name="Song.flac")
+        with user:
+            workspace_page.poll()
+        user.find(marker=f"track-row-{track_id}").click()
+        harness.settings.set_export_filename_template("{output} - {track} ({version})")
+
+        await _open_sheet(user)
+        assert _only(user, "export-default-name").text == "- Song (Original).wav"
+        harness.save_backend.results = [None]
+        harness.save_backend.requested.clear()
+
+        user.find(marker="save-original").click()
+        assert await asyncio.to_thread(harness.save_backend.requested.wait, 5)
+
+        assert harness.save_backend.calls[0][0] == "Song.flac"
+        assert [job.kind.value for job in harness.runner.jobs()] == ["import_local"]
+        await user.should_see(marker="export-sheet")
+        user.find(marker="export-cancel").click()
+        await _assert_sheet_closed(user)
 
 
 async def test_cancelling_the_save_original_dialog_starts_no_job(harness: Harness) -> None:
