@@ -7,12 +7,17 @@ from pathlib import Path
 
 import pytest
 
+from stemforge.domain.export_template import (
+    DEFAULT_EXPORT_FILENAME_TEMPLATE,
+    ExportFilenameTemplateError,
+)
 from stemforge.pipeline.export_names import (
     MAX_BASE_CHARS,
     MAX_FILENAME_BYTES,
     ROLE_LABELS,
     destination_base_name,
     export_filename,
+    render_export_base_name,
     required_export_space,
     sanitize_base_name,
     section_suffix,
@@ -96,6 +101,114 @@ def test_a_non_neutral_speed_is_named_after_the_role_and_pitch() -> None:
         == "Song - Vocals +3st 90pct"
     )
     assert suggest_base_name("Song", speed_percent=100) == "Song"
+
+
+_SECTION = "[0m45.250s-1m10.000s]"
+
+
+@pytest.mark.parametrize(
+    ("values", "expected"),
+    [
+        ({}, "Song"),
+        ({"role": "original"}, "Song"),
+        ({"role": "vocals"}, "Song - Vocals"),
+        ({"role": "drums"}, "Song - Drums"),
+        ({"role": "bass"}, "Song - Bass"),
+        ({"role": "guitar"}, "Song - Guitar"),
+        ({"role": "piano"}, "Song - Piano"),
+        ({"role": "other"}, "Song - Other"),
+        ({"role": "instrumental"}, "Song - Instrumental"),
+        ({"role": "mixdown"}, "Song - Mixdown"),
+        ({"semitones": 3}, "Song +3st"),
+        ({"semitones": -2}, "Song -2st"),
+        ({"speed_percent": 90}, "Song 90pct"),
+        ({"semitones": 3, "speed_percent": 90}, "Song +3st 90pct"),
+        ({"role": "mixdown", "semitones": 3, "speed_percent": 90}, "Song - Mixdown +3st 90pct"),
+        ({"section_suffix": _SECTION}, f"Song {_SECTION}"),
+        ({"role": "vocals", "section_suffix": _SECTION}, f"Song - Vocals {_SECTION}"),
+        (
+            {"role": "mixdown", "semitones": 3, "speed_percent": 90, "section_suffix": _SECTION},
+            f"Song - Mixdown +3st 90pct {_SECTION}",
+        ),
+    ],
+)
+def test_the_default_template_reproduces_every_shipped_name(
+    values: dict[str, object],
+    expected: str,
+) -> None:
+    assert render_export_base_name("Song", **values) == expected
+
+
+def test_every_pipeline_token_carries_its_rendered_value() -> None:
+    template = "{track}~{output}~{version}~{pitch}~{speed}~{section}"
+
+    assert (
+        render_export_base_name(
+            "Song",
+            role="vocals",
+            semitones=3,
+            speed_percent=90,
+            section_suffix=_SECTION,
+            template=template,
+        )
+        == f"Song~Vocals~+3st 90pct~+3st~90pct~{_SECTION}"
+    )
+    assert render_export_base_name("Song", template=template) == "Song~~Original~~~"
+    assert (
+        render_export_base_name("Song", role="original", semitones=3, template=template)
+        == "Song~~+3st~+3st~~"
+    )
+    assert (
+        render_export_base_name("Song", speed_percent=90, template=template)
+        == "Song~~90pct~~90pct~"
+    )
+
+
+def test_the_adapter_rejects_an_invalid_template_before_rendering() -> None:
+    with pytest.raises(ExportFilenameTemplateError, match="unknown token"):
+        render_export_base_name("Song", template="{artist}")
+
+
+def test_a_long_title_is_cut_around_a_custom_suffix_not_through_it() -> None:
+    base = render_export_base_name(
+        "a" * 300,
+        role="vocals",
+        template="Intro - {track} - {output} - Outro",
+    )
+
+    assert len(base) == MAX_BASE_CHARS
+    assert base.startswith("Intro - a")
+    assert base.endswith(" - Vocals - Outro")
+
+
+def test_a_template_without_track_falls_back_to_the_sanitizer_cap() -> None:
+    base = render_export_base_name("Song", template="x" * 300)
+
+    assert base == "x" * MAX_BASE_CHARS
+
+
+def test_a_rendered_template_is_sanitized_as_one_base_name() -> None:
+    assert render_export_base_name("Song", role="vocals", template="{track}/{output}") == (
+        "Song_Vocals"
+    )
+    assert render_export_base_name("CON", template="{track}") == "_CON"
+
+
+def test_a_multibyte_custom_section_name_keeps_its_tail_inside_the_byte_cap() -> None:
+    base = render_export_base_name(
+        "😀" * 300, template="{track}[ {section}]", section_suffix=_SECTION
+    )
+
+    name = export_filename(base, ".mp3", collision=999)
+
+    assert len(name.encode("utf-8")) <= MAX_FILENAME_BYTES
+    assert name.endswith(f"{_SECTION} (999).mp3")
+
+
+def test_the_default_template_is_the_adapter_default() -> None:
+    assert DEFAULT_EXPORT_FILENAME_TEMPLATE == (
+        "{track}[ - {output}][ {pitch}][ {speed}][ {section}]"
+    )
 
 
 def test_filename_role_labels_stay_english_and_outside_the_catalog() -> None:

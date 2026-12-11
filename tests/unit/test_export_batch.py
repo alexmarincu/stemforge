@@ -12,6 +12,7 @@ import pytest
 from stemforge import errors
 from stemforge.domain.cancellation import CancelToken
 from stemforge.domain.display import LabelRef
+from stemforge.domain.export_template import DEFAULT_EXPORT_FILENAME_TEMPLATE
 from stemforge.domain.models import ExportBatchItemState, JobKind
 from stemforge.domain.progress import (
     STAGE_EXPORT_BATCH_ITEM,
@@ -210,6 +211,7 @@ def _run(
     updates: list[Progress] | None = None,
     section: Section | None = None,
     calls: list[dict[str, object]] | None = None,
+    template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE,
 ) -> tuple[dict[str, str] | None, list[ExportBatchItemOutcome], BaseException | None]:
     recorded: list[ExportBatchItemOutcome] = []
 
@@ -241,6 +243,7 @@ def _run(
             destination_dir=EXPORTS,
             record=recorded.append,
             section=section,
+            template=template,
         )
     except BaseException as exc:
         error = exc
@@ -516,6 +519,26 @@ def test_a_full_destination_records_nothing_written_and_marks_everything_not_exp
         "stem:bass": ExportBatchItemState.NOT_EXPORTED,
         "stem:other": ExportBatchItemState.NOT_EXPORTED,
     }
+
+
+def test_a_custom_template_is_forwarded_to_every_item(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    targets = batch_targets(_full_targets(), version_key="original")
+    calls: list[dict[str, object]] = []
+    template = "{track} [{output}]"
+
+    _result, recorded, error = _run(
+        monkeypatch,
+        targets,
+        calls=calls,
+        template=template,
+    )
+
+    assert error is None
+    assert len(calls) == 5
+    assert all(call["template"] == template for call in calls)
+    assert all(item.state is ExportBatchItemState.WRITTEN for item in recorded)
 
 
 def test_a_section_batch_sends_the_same_span_to_every_item(

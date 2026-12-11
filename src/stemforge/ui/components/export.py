@@ -580,7 +580,8 @@ class ExportSheet:
         with ui.element("div").classes("sf-export-summary"):
             if snapshot.section is not None:
                 self._section_facts(snapshot.section)
-            self._name_and_destination_facts(track, snapshot.base_name)
+            fmt = self._formats.get(track.track_id, DEFAULT_FORMAT)
+            self._name_and_destination_facts(snapshot.file_name(fmt.suffix))
 
     def _mixdown_clipping(self) -> None:
         peak = self._mixdown_clip_peak_dbfs
@@ -716,8 +717,9 @@ class ExportSheet:
                     "export-source-label"
                 )
             self._section_facts(section)
+            fmt = self._formats.get(track.track_id, DEFAULT_FORMAT)
             self._name_and_destination_facts(
-                track, target.base_name_for(section), destination=False
+                target.file_name(fmt.suffix, section=section), destination=False
             )
 
     def _section_facts(self, section: Section) -> None:
@@ -754,18 +756,14 @@ class ExportSheet:
                 ui.label(formatting.label_text(target.label)).classes("sf-fact-value").mark(
                     "export-source-label"
                 )
-            self._name_and_destination_facts(track, target.base_name)
+            fmt = self._formats.get(track.track_id, DEFAULT_FORMAT)
+            self._name_and_destination_facts(target.file_name(fmt.suffix))
 
-    def _name_and_destination_facts(
-        self, track: Track, base_name: str, *, destination: bool = True
-    ) -> None:
+    def _name_and_destination_facts(self, file_name: str, *, destination: bool = True) -> None:
         """The default-name row every mode shows, and the destination row where one exists."""
-        fmt = self._formats.get(track.track_id, DEFAULT_FORMAT)
         with ui.element("div").classes("sf-fact"):
             ui.label(i18n.t("export.default_name")).classes("sf-fact-key")
-            ui.label(f"{base_name}{fmt.suffix}").classes("sf-fact-value").mark(
-                "export-default-name"
-            )
+            ui.label(file_name).classes("sf-fact-value").mark("export-default-name")
         if not destination:
             return
         with ui.element("div").classes("sf-fact"):
@@ -897,7 +895,7 @@ class ExportSheet:
         self._saving = True
         self._render(busy=True)
         selection = await self._save_dialog.save_audio_file(
-            default_name=f"{target.base_name_for(section)}{fmt.suffix}",
+            default_name=target.file_name(fmt.suffix, section=section),
             suffix=fmt.suffix,
             directory=self._default_directory(),
         )
@@ -947,7 +945,7 @@ class ExportSheet:
         self._saving = True
         self._render(busy=True)
         selection = await self._save_dialog.save_audio_file(
-            default_name=f"{snapshot.base_name}{fmt.suffix}",
+            default_name=snapshot.file_name(fmt.suffix),
             suffix=fmt.suffix,
             directory=self._default_directory(),
         )

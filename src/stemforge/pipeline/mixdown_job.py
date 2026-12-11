@@ -29,6 +29,7 @@ from stemforge.artifacts import (
     require_free_space,
 )
 from stemforge.domain.display import EXPORT_MIXDOWN_LABEL_KEY, LabelRef
+from stemforge.domain.export_template import DEFAULT_EXPORT_FILENAME_TEMPLATE
 from stemforge.domain.progress import (
     DETAIL_EXPORT_MIXING_STEMS,
     STAGE_EXPORT_MIXING,
@@ -46,7 +47,11 @@ from stemforge.pipeline.export_job import (
     encode_export_target,
     validated_section,
 )
-from stemforge.pipeline.export_names import section_suffix, suggest_base_name
+from stemforge.pipeline.export_names import (
+    export_filename,
+    render_export_base_name,
+    section_suffix,
+)
 from stemforge.pipeline.mix_source import ORIGINAL_VERSION, resolve_mix_source
 
 __all__ = [
@@ -109,18 +114,33 @@ class MixdownSnapshot:
     @property
     def base_name(self) -> str:
         """The suggested filename, with ``Mixdown`` in the output slot."""
+        return self.render_base_name()
+
+    def render_base_name(self, template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE) -> str:
+        """Render this snapshot's frozen facts through ``template``, without an extension."""
         suffix = (
             None
             if self.section is None
             else section_suffix(self.section.start_sample, self.section.end_sample)
         )
-        return suggest_base_name(
+        return render_export_base_name(
             self.title,
             role="mixdown",
             semitones=self.semitones,
             speed_percent=self.speed_percent,
             section_suffix=suffix,
+            template=template,
         )
+
+    def file_name(
+        self,
+        suffix: str,
+        *,
+        collision: int = 1,
+        template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE,
+    ) -> str:
+        """The full name the final writer would use for this snapshot and format."""
+        return export_filename(self.render_base_name(template), suffix, collision=collision)
 
 
 def run_mixdown_job(
@@ -132,6 +152,7 @@ def run_mixdown_job(
     fmt: ExportFormat | str,
     destination_dir: Path,
     destination_name: str | None = None,
+    template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE,
 ) -> ExportResult:
     """Render the frozen balance in two stages and commit one file.
 
@@ -260,6 +281,7 @@ def run_mixdown_job(
             destination_dir=destination_dir,
             destination_name=destination_name,
             section=section,
+            template=template,
             progress=(0.45, 1.0),
             extra_manifest={
                 "mixdown": {
