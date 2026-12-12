@@ -516,8 +516,7 @@ class ExportSheet:
                     duration_s=self._section_length_s(section),
                     count=len(targets),
                 )
-            if section is None:
-                self._normalize_checkbox(track, set_scope=True, busy=busy)
+            self._normalize_checkbox(track, set_scope=True, busy=busy)
             self._batch_summary(track, targets, busy=busy, section=section)
             self._submit_error_block()
             self._footer(
