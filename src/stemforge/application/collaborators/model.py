@@ -9,11 +9,14 @@ record at the licence-notice version covers every model.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from pathlib import Path
 
+from stemforge import errors
 from stemforge.application.state import JobLedger
 from stemforge.application.views import SeparationModelView
 from stemforge.domain.display import LabelRef, separation_model_label_key
 from stemforge.domain.models import JobKind, ModelConsent
+from stemforge.errors import StemForgeError
 from stemforge.jobs.job import Job, JobContext, JobRun
 from stemforge.models import (
     SLOW_MODEL_NAMES,
@@ -129,6 +132,36 @@ class ModelService:
 
         return run
 
+    # -- remove -------------------------------------------------------------
+
+    def remove_model(self, name: str | None = None) -> int:
+        """Delete one model's weights, partials, and marker, returning bytes freed.
+
+        Refused while any Job is queued or running: a Separation or a download
+        may be reading those files, and removal never queues or cancels work.
+        The freed figure counts the weight files that exist at call time, so it
+        matches what the success message reports rather than the pin's size.
+        """
+        resolved = self._resolve(name)
+        if any(snapshot.active for snapshot in self._ledger.jobs()):
+            raise StemForgeError(
+                errors.INTERNAL_UNEXPECTED,
+                "refused to remove model weights while a Job is active",
+                detail="reason=job_active",
+                context={"model": resolved},
+            )
+        store = self._catalog.store(resolved)
+        freed = _existing_weight_bytes(store)
+        try:
+            store.delete()
+        except StemForgeError as error:
+            if error.code == errors.STORAGE_PERMISSION_DENIED:
+                raise
+            raise _removal_error(resolved, error) from error
+        except OSError as error:
+            raise _removal_error(resolved, error) from error
+        return freed
+
     # -- internals ----------------------------------------------------------
 
     def _resolve(self, name: str | None) -> str:
@@ -147,3 +180,26 @@ class ModelService:
             slow=spec.name in SLOW_MODEL_NAMES,
             verified_at=status.verified_at,
         )
+
+
+def _existing_weight_bytes(store: ModelStore) -> int:
+    """Sum the weight files present on disk; a partial is not a model weight."""
+    total = 0
+    for file in store.spec.files:
+        path: Path = store.path(file)
+        try:
+            total += path.stat().st_size
+        except OSError:
+            continue
+    return total
+
+
+def _removal_error(name: str, error: BaseException) -> StemForgeError:
+    """Re-code a store failure the UI surface can describe without Track wording."""
+    code = error.code if isinstance(error, StemForgeError) else None
+    return StemForgeError(
+        errors.INTERNAL_UNEXPECTED,
+        "could not remove the cached model weights",
+        detail=f"{type(error).__name__}: {error}",
+        context={"model": name, "source_code": code},
+    )
