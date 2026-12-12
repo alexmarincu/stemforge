@@ -615,6 +615,16 @@
   },
   "settings.restore_empty": "Nothing to restore",
   "settings.restore_label": "Restore list",
+  "settings.separation_models.row_absent": {
+    "one": "{count} stem · {size} · Not installed",
+    "other": "{count} stems · {size} · Not installed"
+  },
+  "settings.separation_models.row_installed": {
+    "one": "{count} stem · {size} · Installed",
+    "other": "{count} stems · {size} · Installed"
+  },
+  "settings.separation_models.section": "Separation models",
+  "settings.separation_models.total": "Model weights: {installed} installed · {all} for all models",
   "settings.storage": "Storage",
   "settings.support": "Support",
   "settings.title": "Settings",

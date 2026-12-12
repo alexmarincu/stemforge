@@ -1,4 +1,4 @@
-"""Headless tests for the Settings dialog: storage, behaviour, and support.
+"""Headless tests for the Settings dialog: storage, model inventory, behaviour, and support.
 
 The OS opener is injected; no test launches a file manager. The two cache clears
 are disabled while any Job runs. Settings opens directly from the footer, not
@@ -228,6 +228,7 @@ async def test_the_export_section_renders_between_behaviour_and_support(
 
         assert _section_titles(user) == [
             i18n.t("settings.storage"),
+            i18n.t("settings.separation_models.section"),
             i18n.t("settings.behaviour"),
             i18n.t("settings.export.section"),
             i18n.t("settings.support"),

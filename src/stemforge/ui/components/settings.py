@@ -1,9 +1,12 @@
-"""The Settings dialog: storage, behaviour, Export, and support.
+"""The Settings dialog: storage, the model inventory, behaviour, Export, and support.
 
-Four sections, in this order:
+Five sections, in this order:
 
 * **Storage** — the 8 GiB cache meter, Clear cached audio (live tracks stay),
   Clear recent files, Clear the Restore list, and the YouTube tool cache.
+* **Separation models** — one read-only row per pinned model with its
+  user-facing label, Stem count, decimal-MB size, and installed state, plus the
+  installed and all-pin weight totals.
 * **Behaviour** — the Interface language selector, the persisted YouTube import
   toggle, the close/shutdown contract, and the force-quit export-partial note.
 * **Export** — the Export filename template field, token help, Reset, inline
@@ -88,6 +91,7 @@ class SettingsDialog:
                     .mark("settings-dismiss")
                 )
             self._storage_section()
+            self._separation_models_section()
             self._behaviour_section()
             self._export_section()
             self._support_section()
@@ -244,6 +248,29 @@ class SettingsDialog:
 
     def _youtube_size_text(self) -> str:
         return formatting.format_bytes(self._service.youtube_cache_bytes())
+
+    # -- Separation models --------------------------------------------------
+
+    def _separation_models_section(self) -> None:
+        """The pinned inventory from the store's cheap status, never a weight re-hash."""
+        ui.label(i18n.t("settings.separation_models.section")).classes("sf-card-title").mark(
+            "settings-separation-models"
+        )
+        models = self._service.separation_models()
+        ui.label(formatting.separation_models_total(models)).classes("sf-fineprint").mark(
+            "settings-model-weights-total"
+        )
+        for model in models:
+            with (
+                ui.element("div").classes("sf-setting-row").mark(f"settings-model-{model.name}"),
+                ui.element("div").classes("sf-setting-main"),
+            ):
+                ui.label(formatting.separation_model_label(model)).classes("sf-setting-label")
+                (
+                    ui.label(formatting.separation_model_row(model))
+                    .classes("sf-fineprint")
+                    .mark(f"settings-model-{model.name}-status")
+                )
 
     # -- Behaviour ---------------------------------------------------------
 
