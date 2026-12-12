@@ -142,7 +142,7 @@ def separation_model_label(model: SeparationModelView) -> str:
     return label_text(model.label, fallback=model.name)
 
 
-def separation_model_row(model: SeparationModelView) -> str:
+def separation_model_status(model: SeparationModelView) -> str:
     """One Settings row's Stem count, pinned size, and installed state."""
     key = (
         "settings.separation_models.row_installed"
@@ -156,7 +156,7 @@ def separation_model_row(model: SeparationModelView) -> str:
     )
 
 
-def separation_models_total(models: Sequence[SeparationModelView]) -> str:
+def separation_model_weights_total(models: Sequence[SeparationModelView]) -> str:
     """The installed and all-pin weight sums, never the Cache's binary figures."""
     installed = sum(model.total_size_bytes for model in models if model.installed)
     pinned = sum(model.total_size_bytes for model in models)

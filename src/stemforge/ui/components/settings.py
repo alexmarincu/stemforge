@@ -1,30 +1,18 @@
-"""The Settings dialog: storage, the model inventory, behaviour, Export, and support.
+"""The Settings dialog: one modal over the Workspace page.
 
-Five sections, in this order:
-
-* **Storage** — the 8 GiB cache meter, Clear cached audio (live tracks stay),
-  Clear recent files, Clear the Restore list, and the YouTube tool cache.
-* **Separation models** — one row per pinned model with its user-facing label,
-  Stem count, decimal-MB size, and installed state, plus the installed and
-  all-pin weight totals. An absent model offers Download through the shared
-  model-consent notice; its row carries the install Job's progress, Cancel, and
-  coded failure with Retry. An installed model offers Remove weights through a
-  confirmation and deletes synchronously; a failed removal keeps the row
-  installed and shows the coded notice with Details but no Retry.
-* **Behaviour** — the Interface language selector, the persisted YouTube import
-  toggle, the close/shutdown contract, and the force-quit export-partial note.
-* **Export** — the Export filename template field, token help, Reset, inline
-  validation, and a live base-name preview.
-* **Support** — the log folder and Copy diagnostics.
-
-The log folder opens through an injected OS seam, so no test launches a file
-manager; a missing or failing seam is the coded ``logging.open_failed`` message.
+Every read and every write goes through ``WorkspaceService``; the dialog never
+touches storage directly. Model rows update in place from Job snapshots, so an
+open Details disclosure survives a progress tick. Removal is synchronous: a
+successful delete returns the row to Download and reports the freed size, while
+a failure renders inline and can leave a partially deleted row Not installed with
+Download plus the notice.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from nicegui import app, ui
@@ -52,14 +40,23 @@ if TYPE_CHECKING:
     from stemforge.application import JobView, SeparationModelView
 
 
+class _ModelAction(StrEnum):
+    """The one action a model row's right side can carry."""
+
+    DOWNLOAD = "download"
+    INSTALLED = "installed"
+    PROGRESS = "progress"
+
+
 @dataclass
 class _ModelRow:
     """One Settings model row's live widgets, never its rendered markup."""
 
+    name: str
     status: ui.label
     action: ui.element
     failure: ui.element
-    action_state: str = ""
+    action_state: _ModelAction | None = None
     download: ui.button | None = None
     remove: ui.button | None = None
     progress_label: ui.label | None = None
@@ -80,6 +77,7 @@ class SettingsDialog:
         on_language_change: Callable[[str], None] | None = None,
         on_youtube_toggle: Callable[[], None] | None = None,
         on_keyboard_shortcuts_toggle: Callable[[], None] | None = None,
+        on_model_change: Callable[[], None] | None = None,
         preview_track: Callable[[], Track | None] | None = None,
         preview_section: Callable[[], Section | None] | None = None,
         open_path: PathOpener | None = None,
@@ -90,6 +88,7 @@ class SettingsDialog:
         self._on_language_change = on_language_change
         self._on_youtube_toggle = on_youtube_toggle
         self._on_keyboard_shortcuts_toggle = on_keyboard_shortcuts_toggle
+        self._on_model_change = on_model_change
         self._preview_track = preview_track
         self._preview_section = preview_section
         self._open_path = open_path
@@ -216,7 +215,7 @@ class SettingsDialog:
         return any(snapshot.active for snapshot in self._service.jobs())
 
     def _sync_job_actions(self) -> None:
-        """Mirror model rows and disable Job-submitting actions while any Job runs."""
+        """Mirror model rows and disable actions that would race a running Job."""
         snapshots = self._service.jobs()
         busy = any(snapshot.active for snapshot in snapshots)
         self._sync_separation_models(snapshots)
@@ -301,7 +300,7 @@ class SettingsDialog:
         )
         models = self._service.separation_models()
         self._model_total = (
-            ui.label(formatting.separation_models_total(models))
+            ui.label(formatting.separation_model_weights_total(models))
             .classes("sf-fineprint")
             .mark("settings-model-weights-total")
         )
@@ -310,32 +309,37 @@ class SettingsDialog:
                 with ui.element("div").classes("sf-setting-main"):
                     ui.label(formatting.separation_model_label(model)).classes("sf-setting-label")
                     status = (
-                        ui.label(formatting.separation_model_row(model))
+                        ui.label(formatting.separation_model_status(model))
                         .classes("sf-fineprint")
                         .mark(f"settings-model-{model.name}-status")
                     )
-                action = ui.row().classes("items-center gap-3")
+                action = (
+                    ui.row()
+                    .classes("items-center gap-3")
+                    .mark(f"settings-model-action-{model.name}")
+                )
             failure = (
                 ui.element("div").classes("sf-notice").mark(f"settings-model-error-{model.name}")
             )
             failure.set_visibility(False)
-            row = _ModelRow(status=status, action=action, failure=failure)
+            row = _ModelRow(name=model.name, status=status, action=action, failure=failure)
             self._model_rows[model.name] = row
-            self._show_model_action(row, model.name, "installed" if model.installed else "download")
+            self._show_model_action(
+                row, _ModelAction.INSTALLED if model.installed else _ModelAction.DOWNLOAD
+            )
 
     def _show_model_action(
         self,
         row: _ModelRow,
-        name: str,
-        state: str,
+        state: _ModelAction,
         *,
         busy: bool = False,
     ) -> None:
         """Replace the one right-side action only when its state actually changes."""
         if row.action_state == state:
-            if state == "download" and row.download is not None:
+            if state is _ModelAction.DOWNLOAD and row.download is not None:
                 row.download.set_enabled(not busy)
-            elif state == "installed" and row.remove is not None:
+            elif state is _ModelAction.INSTALLED and row.remove is not None:
                 row.remove.set_enabled(not busy)
             return
         row.action.clear()
@@ -345,56 +349,55 @@ class SettingsDialog:
         row.progress_label = None
         row.progress_text = None
         row.cancel = None
-        if state == "download":
+        if state is _ModelAction.DOWNLOAD:
             with row.action:
                 row.download = (
                     ui.button(
                         i18n.t("settings.separation_models.download"),
-                        on_click=lambda _=None, model=name: self._open_model_consent(model),
+                        on_click=lambda _=None, model=row.name: self._open_model_consent(model),
                         color=None,
                     )
                     .props("flat no-caps")
-                    .mark(f"settings-model-download-{name}")
+                    .mark(f"settings-model-download-{row.name}")
                 )
             row.download.set_enabled(not busy)
-        elif state == "installed":
+        elif state is _ModelAction.INSTALLED:
             with row.action:
                 row.remove = (
                     ui.button(
                         i18n.t("settings.separation_models.remove"),
-                        on_click=lambda _=None, model=name: self._open_model_removal(model),
+                        on_click=lambda _=None, model=row.name: self._open_model_removal(model),
                         color=None,
                     )
                     .props("flat no-caps")
-                    .mark(f"settings-model-remove-{name}")
+                    .mark(f"settings-model-remove-{row.name}")
                 )
             row.remove.set_enabled(not busy)
-        elif state == "progress":
+        elif state is _ModelAction.PROGRESS:
             with row.action:
                 row.progress_label = (
                     ui.label("")
                     .classes("sf-fineprint")
-                    .mark(f"settings-model-download-progress-{name}")
+                    .mark(f"settings-model-download-progress-{row.name}")
                 )
                 row.cancel = (
                     ui.button(
                         i18n.t("common.cancel"),
-                        on_click=lambda _=None, model=name: self._cancel_model_download(model),
+                        on_click=lambda _=None, model=row.name: self._cancel_model_download(model),
                         color=None,
                     )
                     .props("flat no-caps size=sm")
-                    .mark(f"settings-model-download-cancel-{name}")
+                    .mark(f"settings-model-download-cancel-{row.name}")
                 )
 
     def _show_model_progress(
         self,
         row: _ModelRow,
-        name: str,
         job: JobView,
         *,
         busy: bool,
     ) -> None:
-        self._show_model_action(row, name, "progress", busy=busy)
+        self._show_model_action(row, _ModelAction.PROGRESS, busy=busy)
         text = formatting.model_download_progress(job)
         if row.progress_label is not None and text != row.progress_text:
             row.progress_text = text
@@ -403,7 +406,6 @@ class SettingsDialog:
     def _show_model_failure(
         self,
         row: _ModelRow,
-        name: str,
         failure: JobFailure,
         *,
         busy: bool,
@@ -422,7 +424,7 @@ class SettingsDialog:
                 ui.label(copy.action).classes("sf-notice-action")
                 error_details(
                     code=failure.code,
-                    marker=f"settings-model-error-details-{name}",
+                    marker=f"settings-model-error-details-{row.name}",
                     job_id=failure.job_id,
                     log_path=failure.log_path,
                     diagnostics=self._diagnostics,
@@ -433,11 +435,11 @@ class SettingsDialog:
                     row.retry = (
                         ui.button(
                             i18n.t("separation.model.retry"),
-                            on_click=lambda _=None, model=name: self._open_model_consent(model),
+                            on_click=lambda _=None, model=row.name: self._open_model_consent(model),
                             color=None,
                         )
                         .props("unelevated no-caps size=sm")
-                        .mark(f"settings-model-download-retry-{name}")
+                        .mark(f"settings-model-download-retry-{row.name}")
                     )
                 if failure.code in {errors.STORAGE_DISK_FULL, errors.STORAGE_CACHE_FULL}:
                     row.clear_cache = (
@@ -447,7 +449,7 @@ class SettingsDialog:
                             color=None,
                         )
                         .props("flat dense no-caps size=sm")
-                        .mark(f"settings-model-clear-cache-{name}")
+                        .mark(f"settings-model-clear-cache-{row.name}")
                     )
             row.failure_key = key
         row.failure.set_visibility(True)
@@ -490,35 +492,35 @@ class SettingsDialog:
         models = self._service.separation_models()
         busy = any(snapshot.active for snapshot in snapshots)
         if self._model_total is not None:
-            self._model_total.set_text(formatting.separation_models_total(models))
+            self._model_total.set_text(formatting.separation_model_weights_total(models))
         for model in models:
             row = self._model_rows.get(model.name)
             if row is None:
                 continue
-            row.status.set_text(formatting.separation_model_row(model))
+            row.status.set_text(formatting.separation_model_status(model))
             job = active.get(model.name)
             failure = self._model_failures.get(model.name)
             if job is not None:
-                self._show_model_progress(row, model.name, job, busy=busy)
+                self._show_model_progress(row, job, busy=busy)
                 self._hide_model_failure(row)
             elif model.installed:
                 self._model_failures.pop(model.name, None)
-                self._show_model_action(row, model.name, "installed", busy=busy)
+                self._show_model_action(row, _ModelAction.INSTALLED, busy=busy)
                 removal = self._model_removal_failures.get(model.name)
                 if removal is not None:
-                    self._show_model_failure(row, model.name, removal, busy=busy, retry=False)
+                    self._show_model_failure(row, removal, busy=busy, retry=False)
                 else:
                     self._hide_model_failure(row)
-            elif failure is not None:
-                self._show_model_action(row, model.name, "failure", busy=busy)
-                self._show_model_failure(row, model.name, failure, busy=busy)
             else:
-                self._show_model_action(row, model.name, "download", busy=busy)
-                removal = self._model_removal_failures.get(model.name)
-                if removal is not None:
-                    self._show_model_failure(row, model.name, removal, busy=busy, retry=False)
+                self._show_model_action(row, _ModelAction.DOWNLOAD, busy=busy)
+                if failure is not None:
+                    self._show_model_failure(row, failure, busy=busy)
                 else:
-                    self._hide_model_failure(row)
+                    removal = self._model_removal_failures.get(model.name)
+                    if removal is not None:
+                        self._show_model_failure(row, removal, busy=busy, retry=False)
+                    else:
+                        self._hide_model_failure(row)
 
     def _open_model_consent(self, name: str) -> None:
         """Show the full licence notice before every download, Retry included."""
@@ -631,21 +633,27 @@ class SettingsDialog:
         dialog.delete()
 
     def _confirm_model_removal(self, name: str, dialog: ui.dialog) -> None:
-        """Close first, then delete, so a failure renders inline under the row."""
-        self._dismiss_model_removal(dialog)
+        """Remove synchronously; a failure renders inline under the row."""
         if self._any_job_active():
+            self._dismiss_model_removal(dialog)
             return
         try:
             freed = self._service.remove_model(name)
         except StemForgeError as error:
+            self._dismiss_model_removal(dialog)
             self._model_removal_failures[name] = JobFailure.from_error(error)
         else:
             self._model_removal_failures.pop(name, None)
             self._model_failures.pop(name, None)
+            # The toast runs inside the click's slot context, which the dialog
+            # delete would tear down.
             toast(
                 i18n.t("settings.separation_models.removed", size=formatting.model_size(freed)),
                 type="positive",
             )
+            self._dismiss_model_removal(dialog)
+            if self._on_model_change is not None:
+                self._on_model_change()
         self._sync_job_actions()
 
     def _cancel_model_download(self, name: str) -> None:

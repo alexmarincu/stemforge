@@ -1071,6 +1071,29 @@ async def test_rendering_committed_stems_never_rehashes_audio(
             assert _enabled(user, f"output-export-{role}") is True
 
 
+async def test_removing_the_model_keeps_cached_stems_and_returns_the_gate(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        await _import(harness, user, workspace_page)
+        track = harness.service.snapshot().tracks[0]
+        harness.add_separation(track.source_id)
+        user.find(marker=f"track-row-{track.track_id}").click()
+        await user.should_see(marker="output-row-vocals")
+
+        user.find(marker="open-settings").click()
+        await user.should_see(marker="settings-dialog")
+        user.find(marker="settings-model-remove-htdemucs").click()
+        await user.should_see(marker="settings-model-remove-dialog")
+        user.find(marker="settings-model-remove-confirm").click()
+        await user.should_not_see(marker="settings-model-remove-dialog")
+        user.find(marker="settings-close").click()
+        await asyncio.sleep(0)
+
+        await user.should_see(marker="output-row-vocals")
+        await user.should_see(marker="separation-gate")
+
+
 async def test_a_failed_reseparation_keeps_the_last_stems_playable(harness: Harness) -> None:
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
