@@ -255,17 +255,7 @@ class SeparationCard:
                 self._download_error(download_failure, model.name, busy=busy)
             elif download:
                 assert self._job is not None
-                percent = round(max(0.0, min(1.0, self._job.progress)) * 100)
-                detail = formatting.job_detail(self._job)
-                progress = (
-                    i18n.t(
-                        "separation.model.downloading_detail",
-                        detail=detail,
-                        percent=percent,
-                    )
-                    if detail
-                    else i18n.t("separation.model.downloading_progress", percent=percent)
-                )
+                progress = formatting.model_download_progress(self._job)
                 ui.label(progress).classes("sf-separation-status").mark("model-download-progress")
                 (
                     ui.button(

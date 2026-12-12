@@ -615,6 +615,7 @@
   },
   "settings.restore_empty": "Nothing to restore",
   "settings.restore_label": "Restore list",
+  "settings.separation_models.download": "Download",
   "settings.separation_models.row_absent": {
     "one": "{count} stem · {size} · Not installed",
     "other": "{count} stems · {size} · Not installed"

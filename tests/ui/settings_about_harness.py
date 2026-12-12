@@ -21,6 +21,7 @@ from stemforge.artifacts import ArtifactStore
 from stemforge.errors import StemForgeError
 from stemforge.jobs.runner import JobRunner
 from stemforge.models import ModelCatalog, ModelSpec
+from stemforge.pipeline.model_job import Transport
 from stemforge.platform.paths import AppPaths
 from stemforge.settings import SettingsStore
 from stemforge.ui import page
@@ -61,6 +62,7 @@ class Harness:
     root: Path
     bundle_root: Path | None = None
     model_specs: Sequence[ModelSpec] | None = None
+    model_transport: Transport | None = None
     paths: AppPaths = field(init=False)
     settings: SettingsStore = field(init=False)
     runner: JobRunner = field(init=False)
@@ -83,6 +85,7 @@ class Harness:
             runner=self.runner,
             engines=ServiceEngines(media=self.media),
             model_catalog=self.catalog,
+            model_transport=self.model_transport,
             youtube_delay=lambda _: None,
             bundle_root=self.bundle_root,
         )

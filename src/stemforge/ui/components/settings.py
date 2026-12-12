@@ -4,9 +4,11 @@ Five sections, in this order:
 
 * **Storage** — the 8 GiB cache meter, Clear cached audio (live tracks stay),
   Clear recent files, Clear the Restore list, and the YouTube tool cache.
-* **Separation models** — one read-only row per pinned model with its
-  user-facing label, Stem count, decimal-MB size, and installed state, plus the
-  installed and all-pin weight totals.
+* **Separation models** — one row per pinned model with its user-facing label,
+  Stem count, decimal-MB size, and installed state, plus the installed and
+  all-pin weight totals. An absent model offers Download through the shared
+  model-consent notice; its row carries the install Job's progress, Cancel, and
+  coded failure with Retry.
 * **Behaviour** — the Interface language selector, the persisted YouTube import
   toggle, the close/shutdown contract, and the force-quit export-partial note.
 * **Export** — the Export filename template field, token help, Reset, inline
@@ -20,6 +22,8 @@ manager; a missing or failing seam is the coded ``logging.open_failed`` message.
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from nicegui import app, ui
 from nicegui.events import ValueChangeEventArguments
@@ -29,15 +33,38 @@ from stemforge.application import WorkspaceService
 from stemforge.domain.export_template import ExportFilenameTemplateErrorReason
 from stemforge.domain.models import Track
 from stemforge.domain.section import Section
+from stemforge.errors import StemForgeError
 from stemforge.integration.shell import PathOpener
 from stemforge.ui import formatting
 from stemforge.ui.components.diagnostics import (
     ClipboardWriter,
     DiagnosticsProvider,
+    error_details,
     open_diagnostics_modal,
 )
 from stemforge.ui.components.dialog_support import CodedFailureNotice, FolderOpener
+from stemforge.ui.failure import JobFailure
 from stemforge.ui.toast import toast
+
+if TYPE_CHECKING:
+    from stemforge.application import JobView, SeparationModelView
+
+
+@dataclass
+class _ModelRow:
+    """One Settings model row's live widgets, never its rendered markup."""
+
+    status: ui.label
+    action: ui.element
+    failure: ui.element
+    action_state: str = ""
+    download: ui.button | None = None
+    progress_label: ui.label | None = None
+    cancel: ui.button | None = None
+    retry: ui.button | None = None
+    clear_cache: ui.button | None = None
+    failure_key: tuple[str, str | None, str | None] | None = None
+    progress_text: str | None = None
 
 
 class SettingsDialog:
@@ -77,6 +104,11 @@ class SettingsDialog:
         self._clear_youtube_button: ui.button | None = None
         self._opener: FolderOpener | None = None
         self._dialog: ui.dialog | None = None
+        self._model_total: ui.label | None = None
+        self._model_rows: dict[str, _ModelRow] = {}
+        self._model_failures: dict[str, JobFailure] = {}
+        self._reported_model_jobs: set[str] = set()
+        self._consent_accept: ui.button | None = None
 
     def open(self) -> None:
         with (
@@ -179,11 +211,15 @@ class SettingsDialog:
         return any(snapshot.active for snapshot in self._service.jobs())
 
     def _sync_job_actions(self) -> None:
-        """The two cache clears are disabled while any Job runs."""
-        busy = self._any_job_active()
+        """Mirror model rows and disable Job-submitting actions while any Job runs."""
+        snapshots = self._service.jobs()
+        busy = any(snapshot.active for snapshot in snapshots)
+        self._sync_separation_models(snapshots)
         for button in (self._clear_cache_button, self._clear_youtube_button):
             if button is not None:
                 button.set_enabled(not busy)
+        if self._consent_accept is not None:
+            self._consent_accept.set_enabled(not busy)
 
     def _clear_cache(self) -> None:
         if self._any_job_active():
@@ -257,20 +293,270 @@ class SettingsDialog:
             "settings-separation-models"
         )
         models = self._service.separation_models()
-        ui.label(formatting.separation_models_total(models)).classes("sf-fineprint").mark(
-            "settings-model-weights-total"
+        self._model_total = (
+            ui.label(formatting.separation_models_total(models))
+            .classes("sf-fineprint")
+            .mark("settings-model-weights-total")
         )
         for model in models:
-            with (
-                ui.element("div").classes("sf-setting-row").mark(f"settings-model-{model.name}"),
-                ui.element("div").classes("sf-setting-main"),
-            ):
-                ui.label(formatting.separation_model_label(model)).classes("sf-setting-label")
-                (
-                    ui.label(formatting.separation_model_row(model))
-                    .classes("sf-fineprint")
-                    .mark(f"settings-model-{model.name}-status")
+            with ui.element("div").classes("sf-setting-row").mark(f"settings-model-{model.name}"):
+                with ui.element("div").classes("sf-setting-main"):
+                    ui.label(formatting.separation_model_label(model)).classes("sf-setting-label")
+                    status = (
+                        ui.label(formatting.separation_model_row(model))
+                        .classes("sf-fineprint")
+                        .mark(f"settings-model-{model.name}-status")
+                    )
+                action = ui.row().classes("items-center gap-3")
+            failure = (
+                ui.element("div").classes("sf-notice").mark(f"settings-model-error-{model.name}")
+            )
+            failure.set_visibility(False)
+            row = _ModelRow(status=status, action=action, failure=failure)
+            self._model_rows[model.name] = row
+            self._show_model_action(row, model.name, "installed" if model.installed else "download")
+
+    def _show_model_action(
+        self,
+        row: _ModelRow,
+        name: str,
+        state: str,
+        *,
+        busy: bool = False,
+    ) -> None:
+        """Replace the one right-side action only when its state actually changes."""
+        if row.action_state == state:
+            if state == "download" and row.download is not None:
+                row.download.set_enabled(not busy)
+            return
+        row.action.clear()
+        row.action_state = state
+        row.download = None
+        row.progress_label = None
+        row.progress_text = None
+        row.cancel = None
+        if state == "download":
+            with row.action:
+                row.download = (
+                    ui.button(
+                        i18n.t("settings.separation_models.download"),
+                        on_click=lambda _=None, model=name: self._open_model_consent(model),
+                        color=None,
+                    )
+                    .props("flat no-caps")
+                    .mark(f"settings-model-download-{name}")
                 )
+            row.download.set_enabled(not busy)
+        elif state == "progress":
+            with row.action:
+                row.progress_label = (
+                    ui.label("")
+                    .classes("sf-fineprint")
+                    .mark(f"settings-model-download-progress-{name}")
+                )
+                row.cancel = (
+                    ui.button(
+                        i18n.t("common.cancel"),
+                        on_click=lambda _=None, model=name: self._cancel_model_download(model),
+                        color=None,
+                    )
+                    .props("flat no-caps size=sm")
+                    .mark(f"settings-model-download-cancel-{name}")
+                )
+
+    def _show_model_progress(
+        self,
+        row: _ModelRow,
+        name: str,
+        job: JobView,
+        *,
+        busy: bool,
+    ) -> None:
+        self._show_model_action(row, name, "progress", busy=busy)
+        text = formatting.model_download_progress(job)
+        if row.progress_label is not None and text != row.progress_text:
+            row.progress_text = text
+            row.progress_label.set_text(text)
+
+    def _show_model_failure(
+        self,
+        row: _ModelRow,
+        name: str,
+        failure: JobFailure,
+        *,
+        busy: bool,
+    ) -> None:
+        key = (failure.code, failure.detail, failure.job_id)
+        if row.failure_key != key:
+            row.failure.clear()
+            row.retry = None
+            row.clear_cache = None
+            reason = formatting.reason_from_detail(failure.detail)
+            copy = formatting.copy_for(failure.code, reason, context=failure.context)
+            with row.failure:
+                ui.label(copy.headline).classes("sf-notice-headline")
+                ui.label(copy.action).classes("sf-notice-action")
+                error_details(
+                    code=failure.code,
+                    marker=f"settings-model-error-details-{name}",
+                    job_id=failure.job_id,
+                    log_path=failure.log_path,
+                    diagnostics=self._diagnostics,
+                    clipboard=self._clipboard,
+                    open_path=self._open_path,
+                )
+                row.retry = (
+                    ui.button(
+                        i18n.t("separation.model.retry"),
+                        on_click=lambda _=None, model=name: self._open_model_consent(model),
+                        color=None,
+                    )
+                    .props("unelevated no-caps size=sm")
+                    .mark(f"settings-model-download-retry-{name}")
+                )
+                if failure.code in {errors.STORAGE_DISK_FULL, errors.STORAGE_CACHE_FULL}:
+                    row.clear_cache = (
+                        ui.button(
+                            i18n.t("settings.cache.clear"),
+                            on_click=lambda _=None: self._clear_cache(),
+                            color=None,
+                        )
+                        .props("flat dense no-caps size=sm")
+                        .mark(f"settings-model-clear-cache-{name}")
+                    )
+            row.failure_key = key
+        row.failure.set_visibility(True)
+        if row.retry is not None:
+            row.retry.set_enabled(not busy)
+        if row.clear_cache is not None:
+            row.clear_cache.set_enabled(not busy)
+
+    def _hide_model_failure(self, row: _ModelRow) -> None:
+        row.failure.set_visibility(False)
+
+    def _sync_separation_models(self, snapshots: tuple[JobView, ...]) -> None:
+        """Mirror Settings rows and totals from the same Job snapshots the page reads."""
+        active: dict[str, JobView] = {}
+        for snapshot in snapshots:
+            if snapshot.kind.value != "model_install":
+                continue
+            if snapshot.active:
+                active[snapshot.title] = snapshot
+                continue
+            if snapshot.job_id in self._reported_model_jobs:
+                continue
+            self._reported_model_jobs.add(snapshot.job_id)
+            name = snapshot.title
+            if name not in self._model_rows:
+                continue
+            if snapshot.state.value == "failed":
+                self._model_failures[name] = JobFailure.from_job(
+                    snapshot,
+                    fallback_code=errors.SEPARATION_MODEL_DOWNLOAD_FAILED,
+                )
+            else:
+                self._model_failures.pop(name, None)
+        for name in active:
+            self._model_failures.pop(name, None)
+
+        models = self._service.separation_models()
+        busy = any(snapshot.active for snapshot in snapshots)
+        if self._model_total is not None:
+            self._model_total.set_text(formatting.separation_models_total(models))
+        for model in models:
+            row = self._model_rows.get(model.name)
+            if row is None:
+                continue
+            row.status.set_text(formatting.separation_model_row(model))
+            job = active.get(model.name)
+            failure = self._model_failures.get(model.name)
+            if job is not None:
+                self._show_model_progress(row, model.name, job, busy=busy)
+                self._hide_model_failure(row)
+            elif model.installed:
+                self._model_failures.pop(model.name, None)
+                self._show_model_action(row, model.name, "installed", busy=busy)
+                self._hide_model_failure(row)
+            elif failure is not None:
+                self._show_model_action(row, model.name, "failure", busy=busy)
+                self._show_model_failure(row, model.name, failure, busy=busy)
+            else:
+                self._show_model_action(row, model.name, "download", busy=busy)
+                self._hide_model_failure(row)
+
+    def _open_model_consent(self, name: str) -> None:
+        """Show the full licence notice before every download, Retry included."""
+        if self._any_job_active():
+            return
+        models = {model.name: model for model in self._service.separation_models()}
+        model: SeparationModelView | None = models.get(name)
+        if model is None or model.installed:
+            return
+        spec = self._service.model_spec(name)
+        copy = formatting.model_licence_copy(spec, formatting.separation_model_label(model))
+        with (
+            ui.dialog() as dialog,
+            ui.card().classes("sf-card").mark("settings-model-consent-dialog"),
+        ):
+            ui.label(copy.title).classes("sf-title").mark("settings-model-consent-title")
+            ui.label(copy.summary).classes("sf-lede").mark("settings-model-consent-summary")
+            ui.label(copy.identity).classes("sf-gate-meta").mark("settings-model-consent-identity")
+            ui.label(copy.files).classes("sf-fineprint").mark("settings-model-consent-files")
+            ui.label(copy.details_label).classes("sf-card-title")
+            ui.label(copy.notice).classes("sf-gate-notice").mark("settings-model-consent-notice")
+            ui.label(i18n.t("separation.model.consent")).classes("sf-fineprint").mark(
+                "settings-model-consent-consent"
+            )
+            with ui.row().classes("w-full justify-end gap-2"):
+                (
+                    ui.button(
+                        i18n.t("common.cancel"),
+                        on_click=lambda: self._dismiss_model_consent(dialog),
+                        color=None,
+                    )
+                    .props("flat no-caps")
+                    .mark("settings-model-consent-cancel")
+                )
+                self._consent_accept = (
+                    ui.button(
+                        copy.accept_label,
+                        on_click=lambda: self._confirm_model_download(name, dialog),
+                    )
+                    .props("unelevated no-caps")
+                    .mark("settings-model-consent-accept")
+                )
+        self._consent_accept.set_enabled(not self._any_job_active())
+        dialog.open()
+
+    def _dismiss_model_consent(self, dialog: ui.dialog) -> None:
+        """Close and drop the one-shot notice; the next download builds a fresh one."""
+        self._consent_accept = None
+        dialog.close()
+        dialog.delete()
+
+    def _confirm_model_download(self, name: str, dialog: ui.dialog) -> None:
+        self._dismiss_model_consent(dialog)
+        if self._any_job_active():
+            return
+        try:
+            self._service.install_model(name, accept_licence=True)
+        except StemForgeError as error:
+            self._model_failures[name] = JobFailure.from_error(error)
+        else:
+            self._model_failures.pop(name, None)
+        self._sync_job_actions()
+
+    def _cancel_model_download(self, name: str) -> None:
+        for snapshot in self._service.jobs():
+            if (
+                snapshot.active
+                and snapshot.kind.value == "model_install"
+                and snapshot.title == name
+            ):
+                self._service.cancel_job(snapshot.job_id)
+                toast(i18n.t("page.model_download_cancelled"), type="info")
+                self._sync_job_actions()
+                return
 
     # -- Behaviour ---------------------------------------------------------
 

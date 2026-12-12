@@ -655,8 +655,9 @@ change what it will submit.
 **Do.** Use a dialog for a flow that needs confirmation: Export, YouTube consent, remove, licence
 documents, diagnostics. Keep the toast for transient acknowledgement.
 
-**Don't.** Do not use a modal for an inline failure, do not nest dialogs, and do not put page
-scrolling inside a dialog. Do not add a scope group, a batch, or Save original to Mixdown mode.
+**Don't.** Do not use a modal for an inline failure, do not put page scrolling inside a dialog,
+and do not stack a third dialog layer: confirmation, consent, and licence documents may open over
+one dialog, and nothing may open over those.
 
 ### Settings, format, and YouTube rows
 
@@ -673,9 +674,14 @@ lists every pinned model in pin order: one `sf-setting-row` per model with the u
 (Standard, Fine-tuned, Six stems) over a `sf-fineprint` line carrying the Stem count, the decimal-MB
 size, and **Installed** or **Not installed**. A `sf-fineprint` total under the section title reads
 **Model weights: {installed} installed · {all} for all models**; the first figure sums the installed
-pins and the second every pin, and zero installed reads 0 MB. The section has no action, selector,
-or preferred-model marker; the Separation card remains the only place that chooses the model. Model
-sizes use decimal MB and are never added to the Cache's binary MB/GB figures. Export holds the
+pins and the second every pin, and zero installed reads 0 MB. An absent model's row carries one flat
+**Download** action; an installed row carries none until removal lands. The section has no selector
+or preferred-model marker; the Separation card remains the only place that chooses the model.
+Download opens the full model-licence notice in a `ui.dialog` over Settings, reusing the gate's
+title, summary, identity, files, notice, and consent line with **Download model** and **Cancel**;
+the notice omits the gate's **Licence details** button because the notice is already complete. One
+accepted notice covers every pinned model. Model sizes use decimal MB and are never added to the
+Cache's binary MB/GB figures. Export holds the
 Export filename template: one setting row with the label and hint on the left and the text field
 plus a flat **Reset to default** on the right. Below the row, a `sf-fineprint` block lists the six
 tokens, the optional `[...]` group rule, and the doubled brace and bracket escapes; an inline
@@ -694,10 +700,19 @@ disclaimer 11 px `dim` at line-height 1.45.
 busy (input and button disabled), declined (disabled with a status line), and error (inline
 `sf-yt-error` plus Details). The Restore list row is present with a recorded count and a flat
 enabled Clear, or empty with **Nothing to restore** and the Clear disabled; clearing it toasts
-and leaves cached audio and Recent files untouched. An Export template field is default, valid
-(typing persists and re-renders the preview), or invalid (inline `sf-field-error`; the stored value
-and preview keep the last valid template). Reset restores and persists the shipped template. The
-preview follows the selected Track's title, or the fixed example when no Track is open.
+and leaves cached audio and Recent files untouched. A model row is absent (Download), installing
+(the same model-download progress sentence as the Separation card plus **Cancel**), installed (no
+action), or failed (an inline `sf-notice` with the coded headline and action, Details, and
+**Retry download**). The installing state also mirrors an install started from the Separation card
+or the service, matched by the Job's model title. Download, Retry, and Clear cached audio are
+disabled while any Job is queued or running; Cancel stays enabled for that row's install. An
+offline failure shows the
+existing no-connection copy. A disk-full failure also shows **Clear cached audio**. The timer updates
+the status line, action, and total in place from the Job snapshots; it never re-hashes weights or
+rebuilds the dialog, so an open Details disclosure stays open. An Export template field is default,
+valid (typing persists and re-renders the preview), or invalid (inline `sf-field-error`; the stored
+value and preview keep the last valid template). Reset restores and persists the shipped template.
+The preview follows the selected Track's title, or the fixed example when no Track is open.
 
 **Classes.** `sf-setting-row`, `sf-setting-main`, `sf-setting-label`; `sf-format-list`,
 `sf-format-row`, `sf-format-radio`, `sf-format-main`, `sf-format-name`, `sf-format-size`,

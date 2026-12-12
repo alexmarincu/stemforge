@@ -535,6 +535,19 @@ def job_detail(job: JobView) -> str | None:
     return detail.text
 
 
+def model_download_progress(job: JobView) -> str:
+    """The one in-flight model-download sentence the card and Settings share."""
+    percent = round(max(0.0, min(1.0, job.progress)) * 100)
+    detail = job_detail(job)
+    if detail:
+        return i18n.t(
+            "separation.model.downloading_detail",
+            detail=detail,
+            percent=percent,
+        )
+    return i18n.t("separation.model.downloading_progress", percent=percent)
+
+
 def _int_value(value: object, default: int) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         return default
