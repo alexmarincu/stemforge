@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+from collections.abc import Mapping
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -1488,6 +1489,7 @@ def test_submit_export_batch_queues_one_export_batch_job_in_plan_order(
         ExportFormat.FLAC24.value,
         f"template:{DEFAULT_EXPORT_FILENAME_TEMPLATE}",
         str(destination),
+        "normalize:none",
         "stem:vocals",
         "instrumental",
         "stem:drums",
@@ -1513,6 +1515,78 @@ def test_submit_export_batch_keeps_plan_order_for_a_subset(tmp_path: Path) -> No
     )
 
     assert runner.submitted[0].identity[-2:] == ("stem:vocals", "stem:other")
+
+
+def test_export_batch_normalize_is_part_of_the_job_identity(tmp_path: Path) -> None:
+    service, store, runner, workspace = _service(tmp_path)
+    _commit_source(store)
+    _commit_separation(store)
+    track = _add_track(store, workspace)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+
+    service.submit_export_batch(track, "original", ExportFormat.WAV24, destination)
+    service.submit_export_batch(
+        track,
+        "original",
+        ExportFormat.WAV24,
+        destination,
+        normalize=True,
+    )
+
+    plain, normalized = runner.submitted
+    assert plain.identity != normalized.identity
+    assert "normalize:none" in plain.identity
+    assert "normalize:peak" in normalized.identity
+
+
+def test_submit_export_batch_forwards_the_full_plan_and_the_normalize_choice(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from stemforge.application.collaborators import export as export_collaborator
+
+    service, store, runner, workspace = _service(tmp_path, media=object())
+    _commit_source(store)
+    _commit_separation(store)
+    track = _add_track(store, workspace)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    seen: dict[str, object] = {}
+
+    def fake_run(ctx: JobContext, **kwargs: object) -> Mapping[str, str]:
+        del ctx
+        seen.update(kwargs)
+        return {}
+
+    monkeypatch.setattr(export_collaborator, "run_export_batch_job", fake_run)
+
+    service.submit_export_batch(
+        track,
+        "original",
+        ExportFormat.WAV24,
+        destination,
+        target_keys=("stem:vocals",),
+        normalize=True,
+    )
+    context = JobContext(
+        job_id="job",
+        kind=JobKind.EXPORT_BATCH,
+        cancel=CancelToken(),
+        log=LOG,
+        update=lambda progress: None,
+    )
+    runner.submitted[0].run(context)
+
+    assert [target.key for target in seen["targets"]] == ["stem:vocals"]
+    assert [target.key for target in seen["plan"]] == [
+        "stem:vocals",
+        "instrumental",
+        "stem:drums",
+        "stem:bass",
+        "stem:other",
+    ]
+    assert seen["normalize_peak"] is True
 
 
 def test_submit_export_batch_uses_the_stored_template_in_the_identity(
@@ -1714,6 +1788,7 @@ def test_a_section_batch_puts_one_shared_span_before_the_target_keys(tmp_path: P
         f"template:{DEFAULT_EXPORT_FILENAME_TEMPLATE}",
         str(destination),
         "section:22050-66150",
+        "normalize:none",
         "stem:vocals",
         "stem:other",
     )

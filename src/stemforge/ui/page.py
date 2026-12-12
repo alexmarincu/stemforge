@@ -4354,6 +4354,7 @@ class WorkspacePage:
                 target_keys=keys,
                 section=spec.section,
                 template=spec.template,
+                normalize=spec.normalize,
             )
         except StemForgeError as error:
             self._show_error(error)

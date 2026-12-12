@@ -127,6 +127,7 @@ class ExportBatchSpec:
     target_keys: tuple[str, ...]
     template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE
     section: Section | None = None
+    normalize: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -515,6 +516,8 @@ class ExportSheet:
                     duration_s=self._section_length_s(section),
                     count=len(targets),
                 )
+            if section is None:
+                self._normalize_checkbox(track, set_scope=True, busy=busy)
             self._batch_summary(track, targets, busy=busy, section=section)
             self._submit_error_block()
             self._footer(
@@ -699,7 +702,7 @@ class ExportSheet:
                 )
 
     def _normalize_checkbox(self, track: Track, *, set_scope: bool, busy: bool) -> None:
-        """Offer peak normalization for the one file a single Export writes.
+        """Offer peak normalization for one file or for a whole batch's Artifact set.
 
         The value is remembered per Track for the session, like the format, and
         survives every format or scope re-render. A busy sheet or an open save
@@ -1127,6 +1130,7 @@ class ExportSheet:
         targets = self._batch_targets(track)
         fmt = self._formats.get(track.track_id, DEFAULT_FORMAT)
         section = self._section if self._section_mode else None
+        normalize = self._normalizations.get(track.track_id, False)
         if not targets:
             return
         keys = tuple(target.key for target in targets)
@@ -1139,6 +1143,7 @@ class ExportSheet:
             target_keys=keys,
             template=self._template(),
             section=section,
+            normalize=normalize,
         )
         try:
             job_id = self._service.submit_export_batch(
@@ -1149,6 +1154,7 @@ class ExportSheet:
                 target_keys=keys,
                 section=section,
                 template=spec.template,
+                normalize=spec.normalize,
             )
         except StemForgeError as error:
             self._submit_error = JobFailure.from_error(error)

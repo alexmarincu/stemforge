@@ -56,6 +56,7 @@ __all__ = [
     "STAGE_EXPORT_BATCH_ITEM",
     "STAGE_EXPORT_ENCODING",
     "STAGE_EXPORT_MEASURING_PEAK",
+    "STAGE_EXPORT_MEASURING_PEAKS",
     "STAGE_EXPORT_MIXING",
     "STAGE_EXPORT_TAGGING",
     "STAGE_EXPORT_WRITING",
@@ -124,6 +125,7 @@ STAGE_PITCH_DONE: Final = "job.stage.pitch.done"
 
 STAGE_EXPORT_ENCODING: Final = "job.stage.export.encoding"
 STAGE_EXPORT_MEASURING_PEAK: Final = "job.stage.export.measuring_peak"
+STAGE_EXPORT_MEASURING_PEAKS: Final = "job.stage.export.measuring_peaks"
 STAGE_EXPORT_MIXING: Final = "job.stage.export.mixing"
 STAGE_EXPORT_TAGGING: Final = "job.stage.export.tagging"
 STAGE_EXPORT_WRITING: Final = "job.stage.export.writing"
@@ -166,6 +168,7 @@ STAGE_CODES: Final[frozenset[str]] = frozenset(
         STAGE_PITCH_DONE,
         STAGE_EXPORT_ENCODING,
         STAGE_EXPORT_MEASURING_PEAK,
+        STAGE_EXPORT_MEASURING_PEAKS,
         STAGE_EXPORT_MIXING,
         STAGE_EXPORT_TAGGING,
         STAGE_EXPORT_WRITING,

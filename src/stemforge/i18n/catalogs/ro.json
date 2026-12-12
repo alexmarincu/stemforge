@@ -268,6 +268,7 @@
   "job.detail.youtube.writing_manifest": "Se scrie manifestul",
   "job.stage.export.encoding": "Se codifică",
   "job.stage.export.measuring_peak": "Se măsoară vârful",
+  "job.stage.export.measuring_peaks": "Se măsoară vârfurile",
   "job.stage.export.mixing": "Se însumează",
   "job.stage.export.tagging": "Se aplică etichete",
   "job.stage.export.writing": "Se scrie fișierul",
