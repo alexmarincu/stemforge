@@ -26,6 +26,8 @@ The harness is not committed. It is a local Python script outside the repository
 imports the shipped modules, builds real Source and Separation manifests through
 `ArtifactStore`, and calls the real `run_export_job`, `run_export_batch_job`, and
 `run_mixdown_job` with `FfmpegTool`. This record is the evidence, not a benchmark suite.
+The harness was rerun on the review-fix commit after the internal batch and Mixdown
+boolean was renamed to `normalize`; the measurement tables below were unchanged.
 
 ## Host
 
@@ -36,7 +38,7 @@ imports the shipped modules, builds real Source and Separation manifests through
 | Python | 3.14.6 in the `uv` project venv |
 | FFmpeg and ffprobe | system `n9.1` from `PATH`; the pinned vendor set was not present |
 | Data | `/tmp` (tmpfs, 12 GiB) |
-| App code | integration tip `1007de1` plus this verification record |
+| App code | review-fix commit `bf8bc8e` on integration tip `1007de1`; harness rerun confirms the measurements below |
 | App home | `/tmp/opencode/140-verify/run/home`; no user home or cache was read or written |
 
 The pinned vendor set (`vendor/ffmpeg`, `vendor/deno`) is absent in this environment, so
@@ -243,11 +245,11 @@ The final run below exited 0:
 | `generate_notices.py --check-release` | `release.toml: ok`. |
 | `generate_notices.py --check` | 205 files match. |
 | `pytest -m licensing` | 28 passed. |
-| `pytest -m unit` | 1984 passed, 3 skipped. |
+| `pytest -m unit` | 1985 passed, 3 skipped. |
 | `pytest -m ui` | 412 passed. |
 | `stemforge --self-test` | 17 ok, 2 skipped, 0 failed; exit 0. |
 | vendor verify | Skipped because `vendor/ffmpeg` and `vendor/deno` are not present; development tools resolve from `PATH`. |
-| `pytest -m integration` | 257 passed, 12 skipped. |
+| `pytest -m integration` | 259 passed, 12 skipped. |
 
 ## Decision
 
