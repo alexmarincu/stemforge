@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -140,6 +140,31 @@ def model_licence_copy(spec: ModelSpec, label: str = "") -> ModelLicenceCopy:
 def separation_model_label(model: SeparationModelView) -> str:
     """The model's user label, falling back to its pin name."""
     return label_text(model.label, fallback=model.name)
+
+
+def separation_model_row(model: SeparationModelView) -> str:
+    """One Settings row's Stem count, pinned size, and installed state."""
+    key = (
+        "settings.separation_models.row_installed"
+        if model.installed
+        else "settings.separation_models.row_absent"
+    )
+    return i18n.t(
+        key,
+        count=model.stem_count,
+        size=model_size(model.total_size_bytes),
+    )
+
+
+def separation_models_total(models: Sequence[SeparationModelView]) -> str:
+    """The installed and all-pin weight sums, never the Cache's binary figures."""
+    installed = sum(model.total_size_bytes for model in models if model.installed)
+    pinned = sum(model.total_size_bytes for model in models)
+    return i18n.t(
+        "settings.separation_models.total",
+        installed=model_size(installed),
+        all=model_size(pinned),
+    )
 
 
 def render_pair_label(

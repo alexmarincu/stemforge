@@ -662,20 +662,27 @@ scrolling inside a dialog. Do not add a scope group, a batch, or Save original t
 
 **Anatomy.** `sf-setting-row` is a flex row with space-between, a 16 px gap, and 8 px vertical
 padding. `sf-setting-main` is a 2 px-gap column: a 12.5 px weight-550 label and a 10 px `dim` value
-or hint. There is no divider; the spacing carries the grouping. Settings orders Storage, Behaviour,
-Export, and Support; About holds the app mark, the version rows, and the licence rows. Behaviour
-opens with the Language row: a setting row whose action is a dense select offering System, English,
-and Română in their own names. Storage places the Restore list row after Clear recent files: the
-label is **Restore list**, the value is the recorded count with the "from last time" hint or
-**Nothing to restore**, and the action is a flat **Clear list** that is disabled when the count is
-zero. It reads the recorded count only and never scans manifests. Export holds the Export filename
-template: one setting row with the label and hint on the left and the text field plus a flat
-**Reset to default** on the right. Below the row, a `sf-fineprint` block lists the six tokens, the
-optional `[...]` group rule, and the doubled brace and bracket escapes; an inline `sf-field-error`
-reports invalid syntax without replacing the last valid template. The preview sits under an
-`sf-versions-label` subheading and is a block of five `sf-fact` rows (Original, Stem, shifted and
-slowed Stem, Mixdown, Section) rendering base names through the same tool, followed by a
-`sf-fineprint` that the Format row supplies the extension and long Track titles are shortened.
+or hint. There is no divider; the spacing carries the grouping. Settings orders Storage, Separation
+models, Behaviour, Export, and Support; About holds the app mark, the version rows, and the licence
+rows. Behaviour opens with the Language row: a setting row whose action is a dense select offering
+System, English, and Română in their own names. Storage places the Restore list row after Clear
+recent files: the label is **Restore list**, the value is the recorded count with the "from last
+time" hint or **Nothing to restore**, and the action is a flat **Clear list** that is disabled when
+the count is zero. It reads the recorded count only and never scans manifests. Separation models
+lists every pinned model in pin order: one `sf-setting-row` per model with the user-facing label
+(Standard, Fine-tuned, Six stems) over a `sf-fineprint` line carrying the Stem count, the decimal-MB
+size, and **Installed** or **Not installed**. A `sf-fineprint` total under the section title reads
+**Model weights: {installed} installed · {all} for all models**; the first figure sums the installed
+pins and the second every pin, and zero installed reads 0 MB. The section has no action, selector,
+or preferred-model marker; the Separation card remains the only place that chooses the model. Model
+sizes use decimal MB and are never added to the Cache's binary MB/GB figures. Export holds the
+Export filename template: one setting row with the label and hint on the left and the text field
+plus a flat **Reset to default** on the right. Below the row, a `sf-fineprint` block lists the six
+tokens, the optional `[...]` group rule, and the doubled brace and bracket escapes; an inline
+`sf-field-error` reports invalid syntax without replacing the last valid template. The preview sits
+under an `sf-versions-label` subheading and is a block of five `sf-fact` rows (Original, Stem,
+shifted and slowed Stem, Mixdown, Section) rendering base names through the same tool, followed by
+a `sf-fineprint` that the Format row supplies the extension and long Track titles are shortened.
 `sf-format-row` is a `well` field with a `line2` border, 9 px radius, 7 px by 10 px padding, and a 10 px gap: a 12 px radio, a
 `sf-format-main` column with a 12.5 px name and a 10.5 px `muted` size estimate. `sf-yt` is a 7
 px-gap column; `sf-yt-row` is a stretch flex row with an 8 px gap, a dense outlined input, and a
