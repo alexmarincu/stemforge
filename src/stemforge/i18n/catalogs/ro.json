@@ -637,6 +637,7 @@
   },
   "settings.restore_empty": "Nimic de restabilit",
   "settings.restore_label": "Lista de restabilire",
+  "settings.separation_models.download": "Descarcă",
   "settings.separation_models.row_absent": {
     "few": "{count} stemuri · {size} · Neinstalat",
     "one": "{count} stem · {size} · Neinstalat",

@@ -67,6 +67,9 @@ class JobView(Protocol):
     def job_id(self) -> str: ...
 
     @property
+    def title(self) -> str: ...
+
+    @property
     def kind(self) -> JobKindValue: ...
 
     @property

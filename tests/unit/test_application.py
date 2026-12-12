@@ -112,6 +112,19 @@ def test_accepting_the_model_licence_records_the_pinned_version(tmp_path: Path) 
 
 
 @pytest.mark.unit
+def test_one_accepted_notice_covers_every_pinned_model(tmp_path: Path) -> None:
+    service, settings, _ = _service(tmp_path)
+
+    consent = service.accept_model_licence("htdemucs")
+
+    assert service.model_consent() == consent
+    assert settings.model_consent() == consent
+    assert service.model_consent_is_current("htdemucs") is True
+    assert service.model_consent_is_current("htdemucs_ft") is True
+    assert service.model_consent_is_current("htdemucs_6s") is True
+
+
+@pytest.mark.unit
 def test_youtube_toggle_and_notice_are_delegated_to_settings(tmp_path: Path) -> None:
     service, _, paths = _service(tmp_path)
 

@@ -1,77 +1,90 @@
-"""Headless tests for Settings' read-only Separation models inventory.
+"""Headless tests for Settings' Separation models inventory and download action.
 
 Every pinned model appears once, in pin order, with its user-facing label, Stem
 count, decimal size, and installed state, plus the installed and all-pin totals.
-The harness uses tiny test specs, so installing a model writes a few bytes under
+An absent model offers Download through the shared model-consent notice; an
+installed model offers no action until removal lands. The harness uses tiny test
+specs and an in-memory transport, so installing a model writes a few bytes under
 ``tmp_path`` and never reaches the network.
 """
 
 from __future__ import annotations
 
-import hashlib
-from collections.abc import Iterator
+import asyncio
+import errno
+import threading
+import time
+import urllib.error
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
-from settings_about_harness import Harness, only_element, open_page, open_settings
+from model_fakes import (
+    FINE_TUNED_PAYLOAD,
+    SIX_STEMS_PAYLOAD,
+    STANDARD_PAYLOAD,
+    MemoryResponse,
+    ScriptedTransport,
+    tiny_specs,
+)
+from settings_about_harness import (
+    Harness,
+    is_enabled,
+    only_element,
+    open_page,
+    open_settings,
+)
 
-from stemforge import i18n
-from stemforge.models import ModelSpec, ModelWeightFile
+from stemforge import errors, i18n
+from stemforge.jobs import Job, JobKind
+from stemforge.models import ModelSpec
+from stemforge.ui.components import settings as settings_component
 
 pytestmark = pytest.mark.ui
-
-FOUR_STEMS = ("vocals", "drums", "bass", "other")
-SIX_STEMS = (*FOUR_STEMS, "guitar", "piano")
-
-STANDARD_PAYLOAD = b"standard" * 125_000
-FINE_TUNED_PAYLOAD = b"fine" * 1_000_000
-SIX_STEMS_PAYLOAD = b"si" * 1_000_000
-
-
-def _tiny_spec(
-    name: str,
-    *,
-    payload: bytes,
-    stems: tuple[str, ...],
-) -> ModelSpec:
-    digest = hashlib.sha256(payload).hexdigest()
-    filename = f"{name}.safetensors"
-    return ModelSpec(
-        name=name,
-        repo_id=f"example/{name}",
-        revision=f"{name}-revision",
-        stems=stems,
-        files=(
-            ModelWeightFile(
-                filename=filename,
-                size_bytes=len(payload),
-                sha256=digest,
-                download_url=f"https://example.invalid/models/{filename}",
-                source_url=f"https://example.invalid/models/{filename}",
-            ),
-        ),
-        licence="test licence",
-        licence_notice="test notice",
-        licence_notice_version=1,
-    )
-
-
-def _tiny_specs() -> tuple[ModelSpec, ...]:
-    return (
-        _tiny_spec("htdemucs", payload=STANDARD_PAYLOAD, stems=FOUR_STEMS),
-        _tiny_spec("htdemucs_ft", payload=FINE_TUNED_PAYLOAD, stems=FOUR_STEMS),
-        _tiny_spec("htdemucs_6s", payload=SIX_STEMS_PAYLOAD, stems=SIX_STEMS),
-    )
 
 
 @pytest.fixture
 def harness(tmp_path: Path) -> Iterator[Harness]:
-    item = Harness(root=tmp_path, model_specs=_tiny_specs())
+    item = Harness(root=tmp_path, model_specs=tiny_specs())
     item.runner.start()
     try:
         yield item
     finally:
         item.runner.stop(timeout=10)
+
+
+def _download_harness(
+    tmp_path: Path,
+    outcomes: list[object],
+    *,
+    model_specs: tuple[ModelSpec, ...] | None = None,
+) -> Harness:
+    return Harness(
+        root=tmp_path,
+        model_specs=model_specs or tiny_specs(),
+        model_transport=ScriptedTransport(outcomes),
+    )
+
+
+async def _wait_for(predicate: Callable[[], bool], *, timeout: float = 5.0) -> None:
+    """Wait for the Settings timer to publish a state; never sleep the loop."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return
+        await asyncio.sleep(0.02)
+    raise AssertionError("the Settings model row never reached the expected state")
+
+
+def _visible(user, marker: str) -> bool:
+    try:
+        return any(element.visible for element in user.find(marker=marker).elements)
+    except AssertionError:
+        return False
+
+
+def _enabled(user, marker: str) -> bool:
+    return is_enabled(user, marker)
 
 
 def _dialog_children(user) -> list:
@@ -98,16 +111,22 @@ def _row_label(user, name: str) -> str:
     )
 
 
-def _assert_row_has_no_action(user, name: str) -> None:
+def _assert_row_action(user, name: str, expected: str | None) -> None:
+    """An installed row carries no action; an absent row carries exactly Download."""
     row = only_element(user, f"settings-model-{name}")
-    assert [set(child.classes) for child in row.default_slot.children] == [{"sf-setting-main"}]
-    offenders = [
+    buttons = [
         descendant
         for descendant in row.descendants()
-        if {"q-btn", "q-select", "q-switch", "sf-model-choice", "is-active"}
-        & set(descendant.classes)
+        if type(descendant).__name__ == "Button" and descendant.visible
     ]
-    assert offenders == []
+    if expected is None:
+        assert buttons == []
+        return
+    assert len(buttons) == 1, f"{name} should carry exactly {expected}, found {len(buttons)}"
+    assert buttons[0].text == expected
+    assert any("q-select" in set(item.classes) for item in row.descendants()) is False
+    assert any("q-switch" in set(item.classes) for item in row.descendants()) is False
+    assert any("sf-model-choice" in set(item.classes) for item in row.descendants()) is False
 
 
 def _row_positions(user, names: tuple[str, ...]) -> list[int]:
@@ -136,22 +155,38 @@ async def test_settings_lists_each_pinned_model_with_its_label_size_and_state(
         )
 
         expected = (
-            ("htdemucs", "Standard", "4 stems · 1 MB · Installed"),
-            ("htdemucs_ft", "Fine-tuned", "4 stems · 4 MB · Not installed"),
-            ("htdemucs_6s", "Six stems", "6 stems · 2 MB · Not installed"),
+            ("htdemucs", "Standard", "4 stems · 1 MB · Installed", None),
+            ("htdemucs_ft", "Fine-tuned", "4 stems · 4 MB · Not installed", "Download"),
+            ("htdemucs_6s", "Six stems", "6 stems · 2 MB · Not installed", "Download"),
         )
-        for name, label, state in expected:
+        for name, label, state, action in expected:
             assert _row_label(user, name) == label
             status = only_element(user, f"settings-model-{name}-status")
             assert status.text == state
             assert "sf-fineprint" in set(status.classes)
-            _assert_row_has_no_action(user, name)
+            _assert_row_action(user, name, action)
 
-        positions = _row_positions(user, tuple(name for name, _, _ in expected))
+        positions = _row_positions(user, tuple(name for name, _, _, _ in expected))
         assert positions == list(range(positions[0], positions[0] + len(expected)))
 
-        await user.should_not_see("Download")
         await user.should_not_see("Remove weights")
+
+
+async def test_opening_settings_never_re_hashes_model_weights(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    harness.catalog.store("htdemucs").install_bytes(STANDARD_PAYLOAD)
+
+    def unexpected(*args: object, **kwargs: object) -> None:
+        raise AssertionError("opening Settings re-hashed the model weights")
+
+    monkeypatch.setattr("stemforge.models.store.sha256_file", unexpected)
+    monkeypatch.setattr("stemforge.models.store.ModelStore.verify", unexpected)
+
+    async for user, _workspace_page in open_page(harness):
+        await open_settings(user)
+
+        assert only_element(user, "settings-model-htdemucs-status").text.endswith("Installed")
 
 
 async def test_the_total_sums_installed_pins_and_every_pin(harness: Harness) -> None:
@@ -204,3 +239,285 @@ async def test_the_inventory_renders_in_romanian(harness: Harness) -> None:
         }
         for name, state in expected.items():
             assert only_element(user, f"settings-model-{name}-status").text == state
+        _assert_row_action(user, "htdemucs", None)
+        _assert_row_action(user, "htdemucs_ft", "Descarcă")
+        _assert_row_action(user, "htdemucs_6s", "Descarcă")
+
+        user.find(marker="settings-model-download-htdemucs_ft").click()
+        await user.should_see(marker="settings-model-consent-dialog")
+        assert only_element(user, "settings-model-consent-title").text == i18n.t(
+            "separation.model.title"
+        )
+        assert only_element(user, "settings-model-consent-accept").text == i18n.t(
+            "separation.model.accept"
+        )
+        assert only_element(user, "settings-model-consent-cancel").text == i18n.t("common.cancel")
+
+
+async def test_download_opens_the_full_notice_over_settings_and_cancel_starts_nothing(
+    harness: Harness,
+) -> None:
+    async for user, _workspace_page in open_page(harness):
+        await open_settings(user)
+
+        user.find(marker="settings-model-download-htdemucs").click()
+
+        await user.should_see(marker="settings-model-consent-dialog")
+        assert only_element(user, "settings-model-consent-title").text == i18n.t(
+            "separation.model.title"
+        )
+        summary = only_element(user, "settings-model-consent-summary").text
+        assert "Standard" in summary
+        assert "1 file" in summary
+        assert "1 MB" in summary
+        assert "htdemucs" in only_element(user, "settings-model-consent-identity").text
+        assert "htdemucs.safetensors" in only_element(user, "settings-model-consent-files").text
+        assert (
+            i18n.t("separation.model.notice")
+            == only_element(user, "settings-model-consent-notice").text
+        )
+        assert (
+            i18n.t("separation.model.consent")
+            == only_element(user, "settings-model-consent-consent").text
+        )
+        assert only_element(user, "settings-model-consent-accept").text == i18n.t(
+            "separation.model.accept"
+        )
+        await user.should_not_see(marker="model-licence-details")
+
+        user.find(marker="settings-model-consent-cancel").click()
+        await user.should_not_see(marker="settings-model-consent-dialog")
+
+        assert [job for job in harness.runner.jobs() if job.kind.value == "model_install"] == []
+        assert harness.service.model_consent() is None
+
+
+async def test_confirming_the_notice_starts_the_existing_install_job(tmp_path: Path) -> None:
+    harness = _download_harness(tmp_path, [MemoryResponse(STANDARD_PAYLOAD)])
+    harness.runner.start()
+    try:
+        async for user, _workspace_page in open_page(harness):
+            await open_settings(user)
+
+            user.find(marker="settings-model-download-htdemucs").click()
+            await user.should_see(marker="settings-model-consent-dialog")
+            user.find(marker="settings-model-consent-accept").click()
+
+            await user.should_not_see(marker="settings-model-consent-dialog")
+            jobs = [job for job in harness.runner.jobs() if job.kind.value == "model_install"]
+            assert len(jobs) == 1
+            assert jobs[0].title == "htdemucs"
+            assert harness.service.model_consent_is_current("htdemucs") is True
+            assert harness.service.model_consent_is_current("htdemucs_ft") is True
+    finally:
+        harness.runner.stop(timeout=10)
+
+
+async def test_the_row_shows_progress_and_cancel_while_the_install_runs(tmp_path: Path) -> None:
+    gate = threading.Event()
+    response = MemoryResponse(STANDARD_PAYLOAD, gate=gate, gate_after=2)
+    harness = _download_harness(tmp_path, [response])
+    harness.runner.start()
+    try:
+        async for user, _workspace_page in open_page(harness):
+            await open_settings(user)
+            user.find(marker="settings-model-download-htdemucs").click()
+            await user.should_see(marker="settings-model-consent-dialog")
+            user.find(marker="settings-model-consent-accept").click()
+            assert await asyncio.to_thread(response.blocked.wait, 5)
+
+            marker = "settings-model-download-progress-htdemucs"
+            await _wait_for(lambda user=user, marker=marker: _visible(user, marker))
+            progress = only_element(user, marker).text
+            assert progress.startswith("Downloading the model… · ")
+            assert progress.endswith("%")
+            assert _visible(user, "settings-model-download-cancel-htdemucs") is True
+            assert _visible(user, "settings-model-download-htdemucs") is False
+            assert _enabled(user, "settings-model-download-htdemucs_ft") is False
+            assert _enabled(user, "settings-model-download-htdemucs_6s") is False
+            assert only_element(user, "settings-model-htdemucs-status").text.endswith(
+                "Not installed"
+            )
+
+            user.find(marker="settings-model-download-cancel-htdemucs").click()
+            gate.set()
+            assert await asyncio.to_thread(harness.runner.wait_idle, 10) is True
+            await _wait_for(lambda user=user: _visible(user, "settings-model-download-htdemucs"))
+
+            assert _visible(user, "settings-model-download-progress-htdemucs") is False
+            assert _visible(user, "settings-model-error-htdemucs") is False
+            assert harness.catalog.store("htdemucs").is_installed() is False
+    finally:
+        gate.set()
+        harness.runner.stop(timeout=10)
+
+
+async def test_an_install_started_through_the_service_appears_in_the_matching_row(
+    tmp_path: Path,
+) -> None:
+    gate = threading.Event()
+    response = MemoryResponse(FINE_TUNED_PAYLOAD, gate=gate, gate_after=2)
+    harness = _download_harness(tmp_path, [response])
+    harness.runner.start()
+    try:
+        harness.service.install_model("htdemucs_ft", accept_licence=True)
+        assert await asyncio.to_thread(response.blocked.wait, 5)
+
+        async for user, _workspace_page in open_page(harness):
+            await open_settings(user)
+
+            marker = "settings-model-download-progress-htdemucs_ft"
+            await _wait_for(lambda user=user, marker=marker: _visible(user, marker))
+            assert _visible(user, "settings-model-download-htdemucs_ft") is False
+            assert _visible(user, "settings-model-download-cancel-htdemucs_ft") is True
+            assert _visible(user, "settings-model-download-htdemucs") is True
+
+            user.find(marker="settings-model-download-cancel-htdemucs_ft").click()
+            gate.set()
+            assert await asyncio.to_thread(harness.runner.wait_idle, 10) is True
+            await _wait_for(lambda user=user: _visible(user, "settings-model-download-htdemucs_ft"))
+    finally:
+        gate.set()
+        harness.runner.stop(timeout=10)
+
+
+async def test_a_card_started_install_appears_in_the_matching_row(tmp_path: Path) -> None:
+    gate = threading.Event()
+    response = MemoryResponse(STANDARD_PAYLOAD, gate=gate, gate_after=2)
+    harness = _download_harness(tmp_path, [response])
+    harness.runner.start()
+    harness.import_local_track()
+    try:
+        async for user, _workspace_page in open_page(harness):
+            track = harness.service.snapshot().tracks[0]
+            user.find(marker=f"track-row-{track.track_id}").click()
+            await user.should_see(marker="separation-gate")
+
+            user.find(marker="model-download").click()
+            assert await asyncio.to_thread(response.blocked.wait, 5)
+
+            await open_settings(user)
+            marker = "settings-model-download-progress-htdemucs"
+            await _wait_for(lambda user=user, marker=marker: _visible(user, marker))
+            assert _visible(user, "settings-model-download-cancel-htdemucs") is True
+    finally:
+        gate.set()
+        harness.runner.stop(timeout=10)
+
+
+async def test_model_actions_are_disabled_while_another_job_runs(harness: Harness) -> None:
+    gate = threading.Event()
+    started = threading.Event()
+
+    def wait(ctx) -> None:
+        del ctx
+        started.set()
+        gate.wait(10)
+
+    harness.runner.submit(Job(kind=JobKind.SEPARATE, identity=("model-busy",), run=wait))
+    try:
+        assert await asyncio.to_thread(started.wait, 5) is True
+
+        async for user, _workspace_page in open_page(harness):
+            await open_settings(user)
+
+            for name in ("htdemucs", "htdemucs_ft", "htdemucs_6s"):
+                assert _enabled(user, f"settings-model-download-{name}") is False
+
+            gate.set()
+            assert await asyncio.to_thread(harness.runner.wait_idle, 10) is True
+            marker = "settings-model-download-htdemucs"
+            await _wait_for(lambda user=user, marker=marker: _enabled(user, marker) is True)
+    finally:
+        gate.set()
+        harness.runner.stop(timeout=10)
+
+
+async def test_an_offline_failure_shows_retry_details_and_the_installed_state(
+    tmp_path: Path,
+) -> None:
+    harness = _download_harness(
+        tmp_path,
+        [urllib.error.URLError(OSError("offline")), MemoryResponse(STANDARD_PAYLOAD)],
+    )
+    harness.runner.start()
+    try:
+        async for user, _workspace_page in open_page(harness):
+            await open_settings(user)
+            user.find(marker="settings-model-download-htdemucs").click()
+            await user.should_see(marker="settings-model-consent-dialog")
+            user.find(marker="settings-model-consent-accept").click()
+            assert await asyncio.to_thread(harness.runner.wait_idle, 10) is True
+
+            await _wait_for(lambda user=user: _visible(user, "settings-model-error-htdemucs"))
+            await user.should_see("The model download failed.")
+            await user.should_see("No connection. Check your network and try again.")
+            assert (
+                errors.SEPARATION_MODEL_DOWNLOAD_FAILED
+                in only_element(user, "settings-model-error-details-htdemucs-code").text
+            )
+            assert _visible(user, "settings-model-download-retry-htdemucs") is True
+            assert _enabled(user, "settings-model-download-retry-htdemucs") is True
+
+            user.find(marker="settings-model-download-retry-htdemucs").click()
+            await user.should_see(marker="settings-model-consent-dialog")
+            assert (
+                len([job for job in harness.runner.jobs() if job.kind.value == "model_install"])
+                == 1
+            )
+
+            user.find(marker="settings-model-consent-accept").click()
+            assert await asyncio.to_thread(harness.runner.wait_idle, 10) is True
+            status = only_element(user, "settings-model-htdemucs-status")
+            await _wait_for(lambda user=user, status=status: status.text.endswith("Installed"))
+
+            assert only_element(user, "settings-model-weights-total").text == (
+                "Model weights: 1 MB installed · 7 MB for all models"
+            )
+            assert _visible(user, "settings-model-download-htdemucs") is False
+            assert _visible(user, "settings-model-error-htdemucs") is False
+            assert harness.catalog.store("htdemucs").is_installed() is True
+    finally:
+        harness.runner.stop(timeout=10)
+
+
+async def test_a_disk_full_failure_offers_clear_cached_audio(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real_open = Path.open
+
+    def no_space(self: Path, *args: object, **kwargs: object):
+        if self.name.endswith(".partial"):
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return real_open(self, *args, **kwargs)  # type: ignore[arg-type]
+
+    toasts: list[str] = []
+    monkeypatch.setattr(
+        settings_component,
+        "toast",
+        lambda message, *, type=None: toasts.append(message),
+    )
+    monkeypatch.setattr(Path, "open", no_space)
+
+    harness = _download_harness(tmp_path, [MemoryResponse(STANDARD_PAYLOAD)])
+    harness.runner.start()
+    try:
+        async for user, _workspace_page in open_page(harness):
+            await open_settings(user)
+            user.find(marker="settings-model-download-htdemucs").click()
+            await user.should_see(marker="settings-model-consent-dialog")
+            user.find(marker="settings-model-consent-accept").click()
+            assert await asyncio.to_thread(harness.runner.wait_idle, 10) is True
+
+            await _wait_for(lambda user=user: _visible(user, "settings-model-error-htdemucs"))
+            assert (
+                errors.STORAGE_DISK_FULL
+                in only_element(user, "settings-model-error-details-htdemucs-code").text
+            )
+            assert _visible(user, "settings-model-clear-cache-htdemucs") is True
+            assert _enabled(user, "settings-model-clear-cache-htdemucs") is True
+
+            user.find(marker="settings-model-clear-cache-htdemucs").click()
+            assert any("Cleared" in message for message in toasts)
+    finally:
+        harness.runner.stop(timeout=10)
