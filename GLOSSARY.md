@@ -102,7 +102,7 @@ _Avoid_: volume, level, fader.
 
 ## Model weights
 
-The pretrained parameters of a Separation model, downloaded separately for each model. They are a third-party download, not part of StemForge's licensed bundle, and are not covered by its GPL-3.0 licence.
+The pretrained parameters of a Separation model, downloaded separately for each model. A model's weights are installed when they are present locally and a Separation can use them; they are absent otherwise. Installing or removing them changes neither the model's place in the catalogue nor any cached Separation: existing Stems stay. They are a third-party download, not part of StemForge's licensed bundle, and are not covered by its GPL-3.0 licence.
 
 ## Native file
 
