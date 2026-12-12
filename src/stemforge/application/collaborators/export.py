@@ -532,11 +532,13 @@ class ExportService:
         *,
         destination_name: str | None = None,
         template: str | None = None,
+        normalize: bool = False,
     ) -> str:
         """Refuse silence, build the dedupe identity, and submit the Job.
 
         The identity carries the frozen fingerprint, every channel's controls,
-        the format, template, destination, Section, and chosen name.
+        the format, template, destination, Section, chosen name, and whether the
+        mixdown will be peak-normalized.
         """
         found = self._find_track(track)
         if found is None:
@@ -575,6 +577,7 @@ class ExportService:
         )
         if snapshot.section is not None:
             identity += (f"section:{snapshot.section.start_sample}-{snapshot.section.end_sample}",)
+        identity += (f"normalize:{'peak' if normalize else 'none'}",)
         identity += (destination_name or "-",)
         job = Job(
             kind=JobKind.EXPORT,
@@ -587,6 +590,7 @@ class ExportService:
                 media,
                 destination_name,
                 selected_template,
+                normalize,
             ),
         )
         return self._ledger.submit(
@@ -763,6 +767,7 @@ class ExportService:
         media: MediaTool,
         destination_name: str | None = None,
         template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE,
+        normalize: bool = False,
     ) -> JobRun:
         def run(ctx: JobContext) -> Mapping[str, str]:
             result = run_mixdown_job(
@@ -774,6 +779,7 @@ class ExportService:
                 destination_dir=destination,
                 destination_name=destination_name,
                 template=template,
+                normalize_peak=normalize,
             )
             return _result_keys(result)
 

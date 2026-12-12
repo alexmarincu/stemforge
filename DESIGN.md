@@ -627,11 +627,13 @@ export's save dialog starts from the suffixed name but stays editable.
 
 Mixdown mode is the sheet's third mode. It shows the Output version, one balance row per mixed
 Stem (the Stem name, its Mixer gain, and Muted, Soloed, or Muted by Solo), the Section facts (In,
-Out, Length) when the snapshot carries one, the three formats, the destination, and the default
-name. The balance is a tight column with a 2 px row gap; each 22 px-minimum row flexes the Stem
+Out, Length) when the snapshot carries one, the three formats, the peak-normalize choice, the
+destination, and the default name. The balance is a tight column with a 2 px row gap; each 22 px-minimum row flexes the Stem
 name, puts the gain in a fixed 46 px mono readout, and right-aligns the state label, and `is-muted`
-sets the Stem name and gain readout to `muted`. A positive last measured Preview peak adds the Clipping warning as an `sf-stall`; it
-never blocks the Export. When no channel is audible the sheet shows "Nothing is audible" and
+sets the Stem name and gain readout to `muted`. With Peak normalize off, a positive last measured
+Preview peak adds the Clipping warning as an `sf-stall`; with it on, a neutral fineprint note
+replaces the warning because the written copy is brought to −1 dBFS. Neither blocks the Export.
+When no channel is audible the sheet shows "Nothing is audible" and
 disables Confirm. Mixdown mode has no scope group, no Save original block, and no batch: it writes
 one file. The sheet freezes the balance when it opens, so editing the Mixer underneath cannot
 change what it will submit.

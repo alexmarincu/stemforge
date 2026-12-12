@@ -648,6 +648,7 @@ class WorkspaceService:
         *,
         destination_name: str | None = None,
         template: str | None = None,
+        normalize: bool = False,
     ) -> str:
         """Queue one Mixdown Job for a frozen snapshot and return its id."""
         return self._export.submit_mixdown(
@@ -657,6 +658,7 @@ class WorkspaceService:
             destination_dir,
             destination_name=destination_name,
             template=template,
+            normalize=normalize,
         )
 
     def preview_export(

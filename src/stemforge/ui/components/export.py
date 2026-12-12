@@ -113,6 +113,7 @@ class MixdownSpec:
     destination_name: str
     template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE
     corrected: bool = False
+    normalize: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -547,12 +548,18 @@ class ExportSheet:
             self._mixdown_balance(snapshot)
             ui.label(i18n.t("export.format")).classes("sf-versions-label")
             self._format_rows(track, duration_s=duration_s)
+            self._normalize_checkbox(track, set_scope=False, busy=busy)
             self._mixdown_summary(track, snapshot)
             if not audible:
                 ui.label(i18n.t("export.mixdown.nothing_audible")).classes("sf-lede").mark(
                     "export-mixdown-nothing-audible"
                 )
-            self._mixdown_clipping()
+            if self._normalizations.get(track.track_id, False):
+                ui.label(i18n.t("export.normalize.mixdown_note")).classes("sf-fineprint").mark(
+                    "export-mixdown-normalize-note"
+                )
+            else:
+                self._mixdown_clipping()
             self._submit_error_block()
             self._footer(busy=busy, can_submit=audible, on_confirm=self._confirm_mixdown)
 
@@ -1021,6 +1028,7 @@ class ExportSheet:
             return
         fmt = self._formats.get(track.track_id, DEFAULT_FORMAT)
         template = self._template()
+        normalize = self._normalizations.get(track.track_id, False)
         self._saving = True
         self._render(busy=True)
         selection = await self._save_dialog.save_audio_file(
@@ -1051,6 +1059,7 @@ class ExportSheet:
             destination_name=selection.path.name,
             template=template,
             corrected=selection.corrected,
+            normalize=normalize,
         )
         try:
             job_id = self._service.submit_mixdown(
@@ -1060,6 +1069,7 @@ class ExportSheet:
                 spec.destination_dir,
                 destination_name=spec.destination_name,
                 template=spec.template,
+                normalize=spec.normalize,
             )
         except StemForgeError as error:
             self._submit_error = JobFailure.from_error(error)
