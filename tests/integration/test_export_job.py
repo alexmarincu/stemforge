@@ -16,7 +16,8 @@ import shutil
 import struct
 import subprocess
 from collections import namedtuple
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -27,6 +28,7 @@ from stemforge.artifacts import ArtifactStore
 from stemforge.domain.cancellation import CancelToken
 from stemforge.domain.export_template import DEFAULT_EXPORT_FILENAME_TEMPLATE
 from stemforge.domain.models import (
+    ExportBatchItemState,
     JobKind,
     JobState,
     OriginKind,
@@ -41,14 +43,21 @@ from stemforge.errors import StemForgeError
 from stemforge.jobs.job import JobContext
 from stemforge.jobs.runner import JobRunner
 from stemforge.pipeline import export_job
+from stemforge.pipeline.export_batch_job import (
+    STAGE_MEASURING_PEAKS,
+    batch_targets,
+    run_export_batch_job,
+)
 from stemforge.pipeline.export_job import (
     STAGE_ENCODING,
+    STAGE_MEASURING_PEAK,
     STAGE_TAGGING,
     STAGE_WRITING,
     export_targets,
     run_export_job,
 )
 from stemforge.pipeline.export_names import required_export_space
+from stemforge.pipeline.gain import presentation_gain
 from stemforge.platform import binaries
 from stemforge.platform.paths import AppPaths
 from stemforge.settings import SettingsStore
@@ -83,6 +92,7 @@ WAV_INFO_TAGS = (
 )
 STEMS = ("vocals", "drums", "bass", "other")
 ALL_STEMS = (*STEMS, "instrumental")
+_UNSET = object()
 
 
 # ---------------------------------------------------------------------------
@@ -230,25 +240,26 @@ def _commit_separation(
     *,
     gain_db: float = -2.0,
     roles: Sequence[str] = ALL_STEMS,
+    audio: Mapping[str, Path] | None = None,
+    peak_dbfs: object = _UNSET,
 ) -> None:
     staging = store.stage("separation-job")
     files = []
     for role in roles:
         target = staging / f"{role}.wav"
-        shutil.copyfile(canonical, target)
+        shutil.copyfile(canonical if audio is None else audio[role], target)
         files.append(_entry(target, role))
-    store.commit_separation(
-        staging,
-        SOURCE_ID,
-        {
-            "schema_version": 1,
-            "kind": "separation",
-            "source_id": SOURCE_ID,
-            "created_at": "2026-11-16T09:05:00+00:00",
-            "gain_db": gain_db,
-            "files": files,
-        },
-    )
+    manifest: dict[str, object] = {
+        "schema_version": 1,
+        "kind": "separation",
+        "source_id": SOURCE_ID,
+        "created_at": "2026-11-16T09:05:00+00:00",
+        "gain_db": gain_db,
+        "files": files,
+    }
+    if peak_dbfs is not _UNSET:
+        manifest["peak_dbfs"] = peak_dbfs
+    store.commit_separation(staging, SOURCE_ID, manifest)
 
 
 def _commit_render(
@@ -320,6 +331,8 @@ def _export(
     destination_name: str | None = None,
     section: Section | None = None,
     template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE,
+    normalize: bool = False,
+    normalization: export_job.PeakNormalization | None = None,
 ):
     return run_export_job(
         _job_context(events, job_id=job_id),
@@ -332,6 +345,8 @@ def _export(
         destination_name=destination_name,
         section=section,
         template=template,
+        normalize=normalize,
+        normalization=normalization,
     )
 
 
@@ -396,6 +411,19 @@ def _read_samples(ffmpeg_path: Path, path: Path) -> tuple[float, ...]:
 
 def _assert_no_partial(directory: Path) -> None:
     assert not list(directory.glob("*.partial")), list(directory.iterdir())
+
+
+def _logged_manifests(snapshot) -> list[dict[str, object]]:
+    log_path = snapshot.log_path
+    assert log_path is not None
+    manifests: list[dict[str, object]] = []
+    for line in Path(log_path).read_text(encoding="utf-8").splitlines():
+        marker = "export manifest "
+        if marker in line:
+            payload = json.loads(line.split(marker, 1)[1])
+            assert isinstance(payload, dict)
+            manifests.append(payload)
+    return manifests
 
 
 # ---------------------------------------------------------------------------
@@ -497,7 +525,261 @@ def test_the_recorded_shared_gain_is_applied_once_and_recorded(
     assert abs(output_peak - (source_peak - 7.0)) <= 0.1
     assert result.manifest["gain_db"] == pytest.approx(-7.0)
     assert result.manifest["normalization"] == "none"
+    assert result.manifest["applied_gain_db"] == pytest.approx(-7.0)
+    assert "normalization_target_dbfs" not in result.manifest
+    assert "normalization_peak_dbfs" not in result.manifest
+    assert "normalization_gain_db" not in result.manifest
+    assert result.normalization_gain_db == 0.0
+    assert result.applied_gain_db == pytest.approx(-7.0)
     assert result.manifest["target"] == "master"
+
+
+@pytest.mark.parametrize(
+    ("fmt", "suffix", "tolerance"),
+    [
+        (ExportFormat.WAV24, ".wav", 0.05),
+        (ExportFormat.FLAC24, ".flac", 0.05),
+        (ExportFormat.MP3_320, ".mp3", 0.6),
+    ],
+)
+def test_peak_normalize_lifts_a_quiet_file_to_the_target(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+    fmt: ExportFormat,
+    suffix: str,
+    tolerance: float,
+) -> None:
+    store = _store(tmp_path)
+    canonical = _make_tone(
+        ffmpeg_path,
+        tmp_path / "quiet.wav",
+        expression="0.1*sin(2*PI*440*t)|0.1*sin(2*PI*440*t)",
+    )
+    _commit_source(store, canonical)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+
+    result = _export(store, media, "master", fmt, destination, normalize=True)
+
+    assert result.path.name == f"{TITLE}{suffix}"
+    assert result.gain_db == 0.0
+    assert result.normalization_gain_db == pytest.approx(
+        -1.0 - result.manifest["normalization_peak_dbfs"]
+    )
+    assert result.applied_gain_db == pytest.approx(result.normalization_gain_db)
+    assert result.manifest["normalization"] == "peak"
+    assert result.manifest["normalization_target_dbfs"] == -1.0
+    assert result.manifest["normalization_peak_dbfs"] == pytest.approx(-20.0, abs=0.1)
+    assert result.manifest["normalization_gain_db"] == pytest.approx(result.normalization_gain_db)
+    assert result.manifest["applied_gain_db"] == pytest.approx(result.normalization_gain_db)
+    output_peak = _peaks(media, result.path)
+    assert abs(output_peak - (-1.0)) <= tolerance, (fmt, output_peak)
+    assert output_peak < 0.0
+
+
+def test_peak_normalize_leaves_a_hot_file_at_the_target_unchanged(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    store = _store(tmp_path)
+    canonical = _make_tone(
+        ffmpeg_path,
+        tmp_path / "hot.wav",
+        expression="2*sin(2*PI*440*t)|2*sin(2*PI*440*t)",
+    )
+    source_peak = _peaks(media, canonical)
+    set_gain_db = presentation_gain([source_peak])
+    assert set_gain_db < -7.0
+    _commit_source(store, canonical, gain_db=set_gain_db)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+
+    plain = _export(store, media, "master", ExportFormat.WAV24, destination, job_id="plain")
+    normalized = _export(
+        store,
+        media,
+        "master",
+        ExportFormat.WAV24,
+        destination,
+        job_id="normalized",
+        normalize=True,
+    )
+
+    plain_peak = _peaks(media, plain.path)
+    normalized_peak = _peaks(media, normalized.path)
+    assert abs(plain_peak - normalized_peak) <= 0.05
+    assert normalized.manifest["gain_db"] == pytest.approx(set_gain_db)
+    assert normalized.manifest["normalization_peak_dbfs"] == pytest.approx(-1.0, abs=0.05)
+    assert normalized.manifest["normalization_gain_db"] == pytest.approx(0.0, abs=0.05)
+    assert normalized.manifest["applied_gain_db"] == pytest.approx(set_gain_db, abs=0.05)
+
+
+def test_peak_normalize_lifts_a_quiet_section_of_a_hot_set(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    store = _store(tmp_path)
+    canonical = _make_tone(
+        ffmpeg_path,
+        tmp_path / "hot-tail.wav",
+        expression=(
+            "0.1*sin(2*PI*440*t)+1.9*sin(2*PI*440*t)*gte(t\\,1.5)"
+            "|0.1*sin(2*PI*440*t)+1.9*sin(2*PI*440*t)*gte(t\\,1.5)"
+        ),
+    )
+    _commit_source(store, canonical, gain_db=-7.0)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    section = Section(0, 44_100)
+
+    result = _export(
+        store,
+        media,
+        "master",
+        ExportFormat.WAV24,
+        destination,
+        section=section,
+        normalize=True,
+    )
+
+    assert result.manifest["section"]["start_sample"] == 0
+    assert result.manifest["normalization_peak_dbfs"] == pytest.approx(-27.0, abs=0.1)
+    assert result.manifest["normalization_gain_db"] == pytest.approx(26.0, abs=0.1)
+    assert result.manifest["applied_gain_db"] == pytest.approx(19.0, abs=0.1)
+    assert _peaks(media, result.path) == pytest.approx(-1.0, abs=0.05)
+
+
+def test_a_silent_file_normalizes_to_a_null_peak_and_no_gain(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    store = _store(tmp_path)
+    canonical = _make_tone(
+        ffmpeg_path,
+        tmp_path / "silence.wav",
+        expression="0|0",
+    )
+    _commit_source(store, canonical, gain_db=-3.0)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+
+    result = _export(store, media, "master", ExportFormat.WAV24, destination, normalize=True)
+
+    assert result.manifest["normalization"] == "peak"
+    assert result.manifest["normalization_peak_dbfs"] is None
+    assert result.manifest["normalization_gain_db"] == 0.0
+    assert result.manifest["applied_gain_db"] == pytest.approx(-3.0)
+    assert result.normalization_gain_db == 0.0
+    assert result.applied_gain_db == pytest.approx(-3.0)
+    assert _peaks(media, result.path) == float("-inf")
+
+
+def test_a_normalized_export_leaves_the_source_artifacts_and_manifests_untouched(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    store = _store(tmp_path)
+    canonical = _make_tone(
+        ffmpeg_path,
+        tmp_path / "quiet-untouched.wav",
+        expression="0.1*sin(2*PI*440*t)|0.1*sin(2*PI*440*t)",
+    )
+    _commit_source(store, canonical)
+    _commit_separation(store, canonical, gain_db=-2.0)
+    source = store.find_source(SOURCE_ID)
+    separation = store.find_separation(SOURCE_ID)
+    assert source is not None
+    assert source.canonical_path is not None
+    assert separation is not None
+    stem = separation.path_for("vocals")
+    assert stem is not None
+    captured = {
+        source.canonical_path: source.canonical_path.read_bytes(),
+        source.manifest_path: source.manifest_path.read_bytes(),
+        separation.manifest_path: separation.manifest_path.read_bytes(),
+        stem: stem.read_bytes(),
+    }
+    destination = tmp_path / "exports"
+    destination.mkdir()
+
+    result = _export(store, media, "stem:vocals", ExportFormat.WAV24, destination, normalize=True)
+
+    assert result.manifest["normalization"] == "peak"
+    assert result.manifest["normalization_gain_db"] > 0.0
+    for path, content in captured.items():
+        assert path.read_bytes() == content, path
+
+
+def test_peak_normalize_reports_measuring_before_encoding(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    store = _store(tmp_path)
+    canonical = _make_tone(
+        ffmpeg_path,
+        tmp_path / "quiet-stage.wav",
+        expression="0.1*sin(2*PI*440*t)|0.1*sin(2*PI*440*t)",
+    )
+    _commit_source(store, canonical)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    events: list[tuple[float, str | None, str | None]] = []
+
+    _export(
+        store,
+        media,
+        "master",
+        ExportFormat.WAV24,
+        destination,
+        events=events,
+        normalize=True,
+    )
+
+    stages = [stage for _, stage, _ in events]
+    assert STAGE_MEASURING_PEAK in stages
+    encode_index = len(stages) - 1 - stages[::-1].index(STAGE_ENCODING)
+    assert stages.index(STAGE_MEASURING_PEAK) < encode_index
+
+
+def test_a_supplied_normalization_skips_the_measurement(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    store = _store(tmp_path)
+    canonical = _make_tone(
+        ffmpeg_path,
+        tmp_path / "quiet-supplied.wav",
+        expression="0.1*sin(2*PI*440*t)|0.1*sin(2*PI*440*t)",
+    )
+    _commit_source(store, canonical)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    events: list[tuple[float, str | None, str | None]] = []
+
+    result = _export(
+        store,
+        media,
+        "master",
+        ExportFormat.WAV24,
+        destination,
+        events=events,
+        normalization=export_job.PeakNormalization(gain_db=19.0, peak_dbfs=-20.0),
+    )
+
+    stages = [stage for _, stage, _ in events]
+    assert STAGE_MEASURING_PEAK not in stages
+    assert result.manifest["normalization"] == "peak"
+    assert result.manifest["normalization_peak_dbfs"] == -20.0
+    assert result.manifest["normalization_gain_db"] == 19.0
+    assert result.manifest["applied_gain_db"] == pytest.approx(19.0)
+    assert _peaks(media, result.path) == pytest.approx(-1.0, abs=0.05)
 
 
 SECTION = Section(22_050, 66_150)
@@ -1327,11 +1609,21 @@ def _batch_service(
     media: FfmpegTool,
     *,
     roles: Sequence[str] = ALL_STEMS,
+    audio: Mapping[str, Path] | None = None,
+    gain_db: float = -2.0,
+    peak_dbfs: object = _UNSET,
 ):
     paths = AppPaths.for_home(tmp_path / "batch-home").ensure()
     store = ArtifactStore(paths)
     _commit_source(store, canonical)
-    _commit_separation(store, canonical, roles=roles)
+    _commit_separation(
+        store,
+        canonical,
+        gain_db=gain_db,
+        roles=roles,
+        audio=audio,
+        peak_dbfs=peak_dbfs,
+    )
     runner = JobRunner(paths=paths)
     workspace = Workspace()
     service = WorkspaceService(
@@ -1367,6 +1659,7 @@ def _run_batch(
     target_keys: Sequence[str] | None = None,
     section: Section | None = None,
     template: str | None = None,
+    normalize: bool = False,
 ) -> tuple[str, object]:
     runner.start()
     try:
@@ -1378,6 +1671,7 @@ def _run_batch(
             target_keys=target_keys,
             section=section,
             template=template,
+            normalize=normalize,
         )
         assert runner.wait_idle(timeout=120) is True
         snapshot = runner.snapshot(job_id)
@@ -1708,6 +2002,601 @@ def test_a_subset_resubmission_never_overwrites_the_files_already_written(
     assert len(list(destination.iterdir())) == 7
     _assert_no_partial(destination)
     assert first_id != second_id
+
+
+def test_a_normalized_batch_applies_one_set_gain_and_keeps_the_balance(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    loud = _make_tone(
+        ffmpeg_path,
+        tmp_path / "loud.wav",
+        expression="0.5*sin(2*PI*440*t)|0.5*sin(2*PI*440*t)",
+    )
+    quiet = _make_tone(
+        ffmpeg_path,
+        tmp_path / "quiet.wav",
+        expression="0.05*sin(2*PI*440*t)|0.05*sin(2*PI*440*t)",
+    )
+    recorded_peak = _peaks(media, loud)
+    service, runner, track, _store = _batch_service(
+        tmp_path,
+        loud,
+        media,
+        roles=("vocals", "instrumental"),
+        audio={"vocals": loud, "instrumental": quiet},
+        gain_db=-2.0,
+        peak_dbfs=recorded_peak,
+    )
+    destination = tmp_path / "exports"
+    destination.mkdir()
+
+    job_id, snapshot = _run_batch(service, runner, track, destination, normalize=True)
+
+    assert snapshot.state is JobState.SUCCEEDED, snapshot
+    result = service.export_batch_result(job_id)
+    assert result is not None
+    written = {item.key: item.path for item in result.written}
+    loud_peak = _peaks(media, written["stem:vocals"])
+    quiet_peak = _peaks(media, written["instrumental"])
+    assert loud_peak == pytest.approx(-1.0, abs=0.1)
+    assert quiet_peak == pytest.approx(-21.0, abs=0.1)
+    assert loud_peak - quiet_peak == pytest.approx(20.0, abs=0.05)
+
+    expected_peak = recorded_peak - 2.0
+    expected_gain = -1.0 - expected_peak
+    manifests = _logged_manifests(snapshot)
+    assert len(manifests) == 2
+    for manifest in manifests:
+        assert manifest["normalization"] == "peak"
+        assert manifest["gain_db"] == pytest.approx(-2.0)
+        assert manifest["normalization_peak_dbfs"] == pytest.approx(expected_peak)
+        assert manifest["normalization_gain_db"] == pytest.approx(expected_gain)
+        assert manifest["applied_gain_db"] == pytest.approx(-2.0 + expected_gain)
+
+
+def test_a_recorded_set_peak_needs_no_measurement_stage(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    loud = _make_tone(
+        ffmpeg_path,
+        tmp_path / "recorded-loud.wav",
+        expression="0.5*sin(2*PI*440*t)|0.5*sin(2*PI*440*t)",
+    )
+    quiet = _make_tone(
+        ffmpeg_path,
+        tmp_path / "recorded-quiet.wav",
+        expression="0.05*sin(2*PI*440*t)|0.05*sin(2*PI*440*t)",
+    )
+    recorded_peak = _peaks(media, loud)
+    store = _store(tmp_path)
+    _commit_source(store, loud)
+    _commit_separation(
+        store,
+        loud,
+        gain_db=-2.0,
+        roles=("vocals", "instrumental"),
+        audio={"vocals": loud, "instrumental": quiet},
+        peak_dbfs=recorded_peak,
+    )
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    targets = batch_targets(
+        export_targets(store, source_id=SOURCE_ID, title=TITLE),
+        version_key="original",
+    )
+    events: list[tuple[float, str | None, str | None]] = []
+
+    def fail_measure(*args: object, **kwargs: object) -> float:
+        raise AssertionError("the recorded peak must not be measured")
+
+    monkeypatch.setattr(media, "measure_peak", fail_measure)
+
+    run_export_batch_job(
+        _job_context(events),
+        artifacts=store,
+        media=media,
+        source_id=SOURCE_ID,
+        targets=targets,
+        fmt=ExportFormat.WAV24,
+        destination_dir=destination,
+        record=lambda outcome: None,
+        normalize=True,
+    )
+
+    stages = [stage for _, stage, _ in events]
+    assert STAGE_MEASURING_PEAKS not in stages
+    written = {path.name: path for path in destination.iterdir()}
+    assert _peaks(media, written[f"{TITLE} - Vocals.wav"]) == pytest.approx(-1.0, abs=0.1)
+    assert _peaks(media, written[f"{TITLE} - Instrumental.wav"]) == pytest.approx(-21.0, abs=0.1)
+
+
+def test_a_batch_without_a_recorded_peak_measures_the_full_plan_before_item_one(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    loud = _make_tone(
+        ffmpeg_path,
+        tmp_path / "measured-loud.wav",
+        expression="0.5*sin(2*PI*440*t)|0.5*sin(2*PI*440*t)",
+    )
+    quiet = _make_tone(
+        ffmpeg_path,
+        tmp_path / "measured-quiet.wav",
+        expression="0.05*sin(2*PI*440*t)|0.05*sin(2*PI*440*t)",
+    )
+    store = _store(tmp_path)
+    _commit_source(store, loud)
+    _commit_separation(
+        store,
+        loud,
+        gain_db=-2.0,
+        roles=("vocals", "instrumental"),
+        audio={"vocals": loud, "instrumental": quiet},
+    )
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    targets = batch_targets(
+        export_targets(store, source_id=SOURCE_ID, title=TITLE),
+        version_key="original",
+    )
+    events: list[tuple[float, str | None, str | None]] = []
+    measured: list[Path] = []
+    real_measure = media.measure_peak
+
+    def record_measure(path: Path, **kwargs: object) -> float:
+        measured.append(path)
+        return real_measure(path, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(media, "measure_peak", record_measure)
+
+    run_export_batch_job(
+        _job_context(events),
+        artifacts=store,
+        media=media,
+        source_id=SOURCE_ID,
+        targets=targets,
+        fmt=ExportFormat.WAV24,
+        destination_dir=destination,
+        record=lambda outcome: None,
+        normalize=True,
+    )
+
+    assert measured == [target.path for target in targets]
+    stages = [stage for _, stage, _ in events]
+    assert stages[0] == STAGE_MEASURING_PEAKS
+    assert stages.index(STAGE_MEASURING_PEAKS) < stages.index("1 of 2")
+    first_item = next(fraction for fraction, stage, _ in events if stage == "1 of 2")
+    assert first_item == pytest.approx(0.1)
+    assert events[-1][0] == pytest.approx(1.0)
+    written = {path.name: path for path in destination.iterdir()}
+    assert _peaks(media, written[f"{TITLE} - Vocals.wav"]) == pytest.approx(-1.0, abs=0.1)
+    assert _peaks(media, written[f"{TITLE} - Instrumental.wav"]) == pytest.approx(-21.0, abs=0.1)
+
+
+def test_a_normalized_batch_skips_a_plan_target_that_no_longer_resolves(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    loud = _make_tone(
+        ffmpeg_path,
+        tmp_path / "gone-target.wav",
+        expression="0.5*sin(2*PI*440*t)|0.5*sin(2*PI*440*t)",
+    )
+    store = _store(tmp_path)
+    _commit_source(store, loud)
+    _commit_separation(store, loud, gain_db=-2.0, roles=("vocals", "instrumental"))
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    plan = batch_targets(
+        export_targets(store, source_id=SOURCE_ID, title=TITLE),
+        version_key="original",
+    )
+    vocals = next(target for target in plan if target.key == "stem:vocals")
+    gone = replace(vocals, key="stem:drums", role="drums", path=tmp_path / "gone.wav")
+    recorded = []
+
+    with pytest.raises(StemForgeError) as raised:
+        run_export_batch_job(
+            _job_context(),
+            artifacts=store,
+            media=media,
+            source_id=SOURCE_ID,
+            targets=(vocals, gone),
+            fmt=ExportFormat.WAV24,
+            destination_dir=destination,
+            record=recorded.append,
+            normalize=True,
+        )
+
+    assert raised.value.code == errors.MEDIA_PROBE_FAILED
+    states = {item.key: item.state for item in recorded}
+    assert states == {
+        "stem:vocals": ExportBatchItemState.WRITTEN,
+        "stem:drums": ExportBatchItemState.FAILED,
+    }
+    written = list(destination.iterdir())
+    assert [path.name for path in written] == [f"{TITLE} - Vocals.wav"]
+    assert _peaks(media, written[0]) == pytest.approx(-1.0, abs=0.1)
+
+
+def test_a_silent_member_does_not_change_the_set_peak_or_its_bytes(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    loud = _make_tone(
+        ffmpeg_path,
+        tmp_path / "silent-set-loud.wav",
+        expression="0.5*sin(2*PI*440*t)|0.5*sin(2*PI*440*t)",
+    )
+    silence = _make_tone(ffmpeg_path, tmp_path / "silence.wav", expression="0|0")
+    recorded_peak = _peaks(media, loud)
+    service, runner, track, _store = _batch_service(
+        tmp_path,
+        loud,
+        media,
+        roles=("vocals", "instrumental"),
+        audio={"vocals": loud, "instrumental": silence},
+        gain_db=-2.0,
+        peak_dbfs=recorded_peak,
+    )
+    destination = tmp_path / "exports"
+    destination.mkdir()
+
+    job_id, snapshot = _run_batch(service, runner, track, destination, normalize=True)
+
+    assert snapshot.state is JobState.SUCCEEDED, snapshot
+    result = service.export_batch_result(job_id)
+    assert result is not None
+    written = {item.key: item.path for item in result.written}
+    assert _peaks(media, written["stem:vocals"]) == pytest.approx(-1.0, abs=0.1)
+    assert _peaks(media, written["instrumental"]) == float("-inf")
+    manifests = {manifest["target"]: manifest for manifest in _logged_manifests(snapshot)}
+    assert manifests["stem:vocals"]["normalization_gain_db"] == pytest.approx(
+        manifests["instrumental"]["normalization_gain_db"]
+    )
+    assert manifests["instrumental"]["normalization_peak_dbfs"] == pytest.approx(
+        recorded_peak - 2.0
+    )
+
+
+def test_a_normalized_subset_uses_the_full_plan_gain_and_keeps_the_ratio(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    loud = _make_tone(
+        ffmpeg_path,
+        tmp_path / "subset-loud.wav",
+        expression="0.5*sin(2*PI*440*t)|0.5*sin(2*PI*440*t)",
+    )
+    quiet = _make_tone(
+        ffmpeg_path,
+        tmp_path / "subset-quiet.wav",
+        expression="0.05*sin(2*PI*440*t)|0.05*sin(2*PI*440*t)",
+    )
+    recorded_peak = _peaks(media, loud)
+    service, runner, track, _store = _batch_service(
+        tmp_path,
+        loud,
+        media,
+        roles=("vocals", "instrumental"),
+        audio={"vocals": loud, "instrumental": quiet},
+        gain_db=-2.0,
+        peak_dbfs=recorded_peak,
+    )
+    destination = tmp_path / "exports"
+    destination.mkdir()
+
+    first_id, first_snapshot = _run_batch(service, runner, track, destination, normalize=True)
+    second_id, second_snapshot = _run_batch(
+        service,
+        runner,
+        track,
+        destination,
+        target_keys=("instrumental",),
+        normalize=True,
+    )
+
+    assert first_snapshot.state is JobState.SUCCEEDED
+    assert second_snapshot.state is JobState.SUCCEEDED
+    first = service.export_batch_result(first_id)
+    second = service.export_batch_result(second_id)
+    assert first is not None
+    assert second is not None
+    first_paths = {item.key: item.path for item in first.written}
+    assert [item.path.name for item in second.written] == [f"{TITLE} - Instrumental (2).wav"]
+    first_quiet = _peaks(media, first_paths["instrumental"])
+    retried_quiet = _peaks(media, second.written[0].path)
+    assert retried_quiet == pytest.approx(first_quiet, abs=0.05)
+    assert _peaks(media, first_paths["stem:vocals"]) - retried_quiet == pytest.approx(
+        20.0, abs=0.05
+    )
+    first_manifest = _logged_manifests(first_snapshot)[0]
+    retry_manifest = _logged_manifests(second_snapshot)[0]
+    assert retry_manifest["normalization_gain_db"] == pytest.approx(
+        first_manifest["normalization_gain_db"]
+    )
+    assert retry_manifest["gain_db"] == pytest.approx(-2.0)
+
+
+def test_a_section_batch_measures_each_section_even_with_a_recorded_whole_file_peak(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    loud_head = _make_tone(
+        ffmpeg_path,
+        tmp_path / "section-dynamic.wav",
+        expression=(
+            r"if(gte(t\,1)\,0.01\,0.5)*sin(2*PI*440*t)"
+            r"|if(gte(t\,1)\,0.01\,0.5)*sin(2*PI*440*t)"
+        ),
+    )
+    quiet = _make_tone(
+        ffmpeg_path,
+        tmp_path / "section-quiet.wav",
+        expression="0.005*sin(2*PI*440*t)|0.005*sin(2*PI*440*t)",
+    )
+    recorded_peak = _peaks(media, loud_head)
+    store = _store(tmp_path)
+    _commit_source(store, loud_head)
+    _commit_separation(
+        store,
+        loud_head,
+        gain_db=-2.0,
+        roles=("vocals", "instrumental"),
+        audio={"vocals": loud_head, "instrumental": quiet},
+        peak_dbfs=recorded_peak,
+    )
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    targets = batch_targets(
+        export_targets(store, source_id=SOURCE_ID, title=TITLE),
+        version_key="original",
+    )
+    section = Section(44_100, 66_150)
+    events: list[tuple[float, str | None, str | None]] = []
+    calls: list[tuple[Path, Section | None, float]] = []
+    real_measure = media.measure_peak
+
+    def record_measure(
+        path: Path,
+        *,
+        section: Section | None = None,
+        gain_db: float = 0.0,
+        cancel: CancelToken,
+        log: object,
+    ) -> float:
+        calls.append((path, section, gain_db))
+        return real_measure(
+            path,
+            section=section,
+            gain_db=gain_db,
+            cancel=cancel,
+            log=log,  # type: ignore[arg-type]
+        )
+
+    monkeypatch.setattr(media, "measure_peak", record_measure)
+
+    run_export_batch_job(
+        _job_context(events),
+        artifacts=store,
+        media=media,
+        source_id=SOURCE_ID,
+        targets=targets,
+        fmt=ExportFormat.WAV24,
+        destination_dir=destination,
+        record=lambda outcome: None,
+        section=section,
+        normalize=True,
+    )
+
+    assert [path for path, _, _ in calls] == [target.path for target in targets]
+    assert [measured for _, measured, _ in calls] == [section, section]
+    assert [gain for _, _, gain in calls] == [pytest.approx(-2.0)] * 2
+    stages = [stage for _, stage, _ in events]
+    assert stages[0] == STAGE_MEASURING_PEAKS
+    assert stages.index(STAGE_MEASURING_PEAKS) < stages.index("1 of 2")
+    first_item = next(fraction for fraction, stage, _ in events if stage == "1 of 2")
+    assert first_item == pytest.approx(0.1)
+    assert events[-1][0] == pytest.approx(1.0)
+
+    written = {path.name: path for path in destination.iterdir()}
+    suffix = " [0m01.000s-0m01.500s]"
+    assert _peaks(media, written[f"{TITLE} - Vocals{suffix}.wav"]) == pytest.approx(-1.0, abs=0.1)
+    assert _peaks(media, written[f"{TITLE} - Instrumental{suffix}.wav"]) == pytest.approx(
+        -7.0, abs=0.1
+    )
+
+
+def test_a_normalized_section_batch_applies_one_gain_and_keeps_the_ratio(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    loud = _make_tone(
+        ffmpeg_path,
+        tmp_path / "section-balance-loud.wav",
+        expression="0.5*sin(2*PI*440*t)|0.5*sin(2*PI*440*t)",
+    )
+    quiet = _make_tone(
+        ffmpeg_path,
+        tmp_path / "section-balance-quiet.wav",
+        expression="0.05*sin(2*PI*440*t)|0.05*sin(2*PI*440*t)",
+    )
+    service, runner, track, _store = _batch_service(
+        tmp_path,
+        loud,
+        media,
+        roles=("vocals", "instrumental"),
+        audio={"vocals": loud, "instrumental": quiet},
+        gain_db=-2.0,
+    )
+    destination = tmp_path / "exports"
+    destination.mkdir()
+
+    job_id, snapshot = _run_batch(
+        service,
+        runner,
+        track,
+        destination,
+        section=SECTION,
+        normalize=True,
+    )
+
+    assert snapshot.state is JobState.SUCCEEDED, snapshot
+    result = service.export_batch_result(job_id)
+    assert result is not None
+    written = {item.key: item.path for item in result.written}
+    loud_peak = _peaks(media, written["stem:vocals"])
+    quiet_peak = _peaks(media, written["instrumental"])
+    assert loud_peak == pytest.approx(-1.0, abs=0.1)
+    assert quiet_peak == pytest.approx(-21.0, abs=0.1)
+    assert loud_peak - quiet_peak == pytest.approx(20.0, abs=0.05)
+
+    manifests = _logged_manifests(snapshot)
+    assert len(manifests) == 2
+    gains = [manifest["normalization_gain_db"] for manifest in manifests]
+    assert gains[0] == pytest.approx(gains[1])
+    for manifest in manifests:
+        assert manifest["gain_db"] == pytest.approx(-2.0)
+        assert manifest["normalization"] == "peak"
+        assert manifest["normalization_peak_dbfs"] == pytest.approx(-8.0, abs=0.1)
+        assert manifest["applied_gain_db"] == pytest.approx(
+            -2.0 + manifest["normalization_gain_db"]
+        )
+
+
+def test_a_silent_section_does_not_change_the_set_peak_and_writes_silence(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    loud = _make_tone(
+        ffmpeg_path,
+        tmp_path / "section-silent-loud.wav",
+        expression="0.5*sin(2*PI*440*t)|0.5*sin(2*PI*440*t)",
+    )
+    silence = _make_tone(ffmpeg_path, tmp_path / "section-silence.wav", expression="0|0")
+    service, runner, track, _store = _batch_service(
+        tmp_path,
+        loud,
+        media,
+        roles=("vocals", "instrumental"),
+        audio={"vocals": loud, "instrumental": silence},
+        gain_db=-2.0,
+    )
+    destination = tmp_path / "exports"
+    destination.mkdir()
+
+    job_id, snapshot = _run_batch(
+        service,
+        runner,
+        track,
+        destination,
+        section=SECTION,
+        normalize=True,
+    )
+
+    assert snapshot.state is JobState.SUCCEEDED, snapshot
+    result = service.export_batch_result(job_id)
+    assert result is not None
+    written = {item.key: item.path for item in result.written}
+    assert _peaks(media, written["stem:vocals"]) == pytest.approx(-1.0, abs=0.1)
+    assert _peaks(media, written["instrumental"]) == float("-inf")
+    assert all(sample == 0.0 for sample in _read_samples(ffmpeg_path, written["instrumental"]))
+    manifests = {manifest["target"]: manifest for manifest in _logged_manifests(snapshot)}
+    assert manifests["stem:vocals"]["normalization_peak_dbfs"] == pytest.approx(-8.0, abs=0.1)
+    assert manifests["instrumental"]["normalization_peak_dbfs"] == pytest.approx(-8.0, abs=0.1)
+    assert manifests["stem:vocals"]["normalization_gain_db"] == pytest.approx(
+        manifests["instrumental"]["normalization_gain_db"]
+    )
+
+
+def test_a_section_subset_retry_measures_the_full_plan_and_keeps_the_ratio(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    loud = _make_tone(
+        ffmpeg_path,
+        tmp_path / "section-subset-loud.wav",
+        expression="0.5*sin(2*PI*440*t)|0.5*sin(2*PI*440*t)",
+    )
+    quiet = _make_tone(
+        ffmpeg_path,
+        tmp_path / "section-subset-quiet.wav",
+        expression="0.05*sin(2*PI*440*t)|0.05*sin(2*PI*440*t)",
+    )
+    service, runner, track, _store = _batch_service(
+        tmp_path,
+        loud,
+        media,
+        roles=("vocals", "instrumental"),
+        audio={"vocals": loud, "instrumental": quiet},
+        gain_db=-2.0,
+    )
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    plan = service.export_batch_targets(track, "original")
+    measured: list[Path] = []
+    real_measure = media.measure_peak
+
+    def record_measure(path: Path, **kwargs: object) -> float:
+        measured.append(path)
+        return real_measure(path, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(media, "measure_peak", record_measure)
+
+    first_id, first_snapshot = _run_batch(
+        service,
+        runner,
+        track,
+        destination,
+        section=SECTION,
+        normalize=True,
+    )
+    second_id, second_snapshot = _run_batch(
+        service,
+        runner,
+        track,
+        destination,
+        target_keys=("instrumental",),
+        section=SECTION,
+        normalize=True,
+    )
+
+    assert first_snapshot.state is JobState.SUCCEEDED
+    assert second_snapshot.state is JobState.SUCCEEDED
+    assert measured == [target.path for target in plan] * 2
+    first = service.export_batch_result(first_id)
+    second = service.export_batch_result(second_id)
+    assert first is not None
+    assert second is not None
+    first_paths = {item.key: item.path for item in first.written}
+    first_quiet = _peaks(media, first_paths["instrumental"])
+    retried_quiet = _peaks(media, second.written[0].path)
+    assert retried_quiet == pytest.approx(first_quiet, abs=0.05)
+    assert _peaks(media, first_paths["stem:vocals"]) - retried_quiet == pytest.approx(
+        20.0, abs=0.05
+    )
+    first_manifest = _logged_manifests(first_snapshot)[0]
+    retry_manifest = _logged_manifests(second_snapshot)[0]
+    assert retry_manifest["normalization_gain_db"] == pytest.approx(
+        first_manifest["normalization_gain_db"]
+    )
+    assert retry_manifest["gain_db"] == pytest.approx(-2.0)
 
 
 def test_a_destination_failure_stops_the_batch_after_the_first_file(

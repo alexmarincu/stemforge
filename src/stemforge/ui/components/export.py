@@ -99,6 +99,7 @@ class ExportSpec:
     corrected: bool = False
     section: Section | None = None
     version_key: str | None = None
+    normalize: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,6 +113,7 @@ class MixdownSpec:
     destination_name: str
     template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE
     corrected: bool = False
+    normalize: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,6 +128,7 @@ class ExportBatchSpec:
     target_keys: tuple[str, ...]
     template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE
     section: Section | None = None
+    normalize: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -235,6 +238,7 @@ class ExportSheet:
         self._clipboard = clipboard
         self._open_path = open_path
         self._formats: dict[str, ExportFormat] = {}
+        self._normalizations: dict[str, bool] = {}
         self._target_key: str | None = None
         self._track: Track | None = None
         self._dialog: ui.dialog | None = None
@@ -452,6 +456,7 @@ class ExportSheet:
                 track,
                 duration_s=duration_or(selected_target.duration_s, track.duration_s),
             )
+            self._normalize_checkbox(track, set_scope=False, busy=busy)
             self._summary(track, selected_target)
             self._imported_file_block(track, selected_target, busy=busy)
             self._submit_error_block()
@@ -474,6 +479,7 @@ class ExportSheet:
             self._scope_choice(track, busy=busy)
             ui.label(i18n.t("export.format")).classes("sf-versions-label")
             self._format_rows(track, duration_s=section_s)
+            self._normalize_checkbox(track, set_scope=False, busy=busy)
             self._section_summary(track, selected_target, section)
             self._submit_error_block()
             self._footer(busy=busy, can_submit=True)
@@ -511,6 +517,7 @@ class ExportSheet:
                     duration_s=self._section_length_s(section),
                     count=len(targets),
                 )
+            self._normalize_checkbox(track, set_scope=True, busy=busy)
             self._batch_summary(track, targets, busy=busy, section=section)
             self._submit_error_block()
             self._footer(
@@ -543,12 +550,18 @@ class ExportSheet:
             self._mixdown_balance(snapshot)
             ui.label(i18n.t("export.format")).classes("sf-versions-label")
             self._format_rows(track, duration_s=duration_s)
+            self._normalize_checkbox(track, set_scope=False, busy=busy)
             self._mixdown_summary(track, snapshot)
             if not audible:
                 ui.label(i18n.t("export.mixdown.nothing_audible")).classes("sf-lede").mark(
                     "export-mixdown-nothing-audible"
                 )
-            self._mixdown_clipping()
+            if self._normalizations.get(track.track_id, False):
+                ui.label(i18n.t("export.normalize.mixdown_note")).classes("sf-fineprint").mark(
+                    "export-mixdown-normalize-note"
+                )
+            else:
+                self._mixdown_clipping()
             self._submit_error_block()
             self._footer(busy=busy, can_submit=audible, on_confirm=self._confirm_mixdown)
 
@@ -693,6 +706,31 @@ class ExportSheet:
                     "keydown.space",
                     lambda _=None, item=fmt: self._choose_format(track, item),
                 )
+
+    def _normalize_checkbox(self, track: Track, *, set_scope: bool, busy: bool) -> None:
+        """Offer peak normalization for one file or for a whole batch's Artifact set.
+
+        The value is remembered per Track for the session, like the format, and
+        survives every format or scope re-render. A busy sheet or an open save
+        dialog disables the control so a submission cannot change under it.
+        """
+        label_key = "export.normalize.set_label" if set_scope else "export.normalize.label"
+        with ui.element("div").classes("sf-export-normalize"):
+            checkbox = ui.checkbox(
+                i18n.t(label_key),
+                value=self._normalizations.get(track.track_id, False),
+                on_change=lambda event: self._set_normalize(track, bool(event.value)),
+            ).mark("export-normalize")
+            checkbox.set_enabled(not busy and not self._saving)
+            ui.label(i18n.t("export.normalize.hint")).classes("sf-fineprint").mark(
+                "export-normalize-hint"
+            )
+
+    def _set_normalize(self, track: Track, normalize: bool) -> None:
+        if self._saving:
+            return
+        self._normalizations[track.track_id] = normalize
+        self._render(busy=False)
 
     def _batch_summary(
         self,
@@ -933,6 +971,7 @@ class ExportSheet:
         target = self._selected_target(track, targets)
         fmt = self._formats.get(track.track_id, DEFAULT_FORMAT)
         section = self._section if self._section_mode else None
+        normalize = self._normalizations.get(track.track_id, False)
         template = self._template()
         if target is None:
             return
@@ -962,7 +1001,7 @@ class ExportSheet:
                     ),
                     type="info",
                 )
-        spec = self._spec(track, target, fmt, selection)
+        spec = self._spec(track, target, fmt, selection, normalize=normalize)
         try:
             job_id = self._service.submit_export(
                 track,
@@ -972,6 +1011,7 @@ class ExportSheet:
                 destination_name=spec.destination_name,
                 section=spec.section,
                 template=spec.template,
+                normalize=spec.normalize,
             )
         except StemForgeError as error:
             self._submit_error = JobFailure.from_error(error)
@@ -990,6 +1030,7 @@ class ExportSheet:
             return
         fmt = self._formats.get(track.track_id, DEFAULT_FORMAT)
         template = self._template()
+        normalize = self._normalizations.get(track.track_id, False)
         self._saving = True
         self._render(busy=True)
         selection = await self._save_dialog.save_audio_file(
@@ -1020,6 +1061,7 @@ class ExportSheet:
             destination_name=selection.path.name,
             template=template,
             corrected=selection.corrected,
+            normalize=normalize,
         )
         try:
             job_id = self._service.submit_mixdown(
@@ -1029,6 +1071,7 @@ class ExportSheet:
                 spec.destination_dir,
                 destination_name=spec.destination_name,
                 template=spec.template,
+                normalize=spec.normalize,
             )
         except StemForgeError as error:
             self._submit_error = JobFailure.from_error(error)
@@ -1096,6 +1139,7 @@ class ExportSheet:
         targets = self._batch_targets(track)
         fmt = self._formats.get(track.track_id, DEFAULT_FORMAT)
         section = self._section if self._section_mode else None
+        normalize = self._normalizations.get(track.track_id, False)
         if not targets:
             return
         keys = tuple(target.key for target in targets)
@@ -1108,6 +1152,7 @@ class ExportSheet:
             target_keys=keys,
             template=self._template(),
             section=section,
+            normalize=normalize,
         )
         try:
             job_id = self._service.submit_export_batch(
@@ -1118,6 +1163,7 @@ class ExportSheet:
                 target_keys=keys,
                 section=section,
                 template=spec.template,
+                normalize=spec.normalize,
             )
         except StemForgeError as error:
             self._submit_error = JobFailure.from_error(error)
@@ -1154,6 +1200,8 @@ class ExportSheet:
         target: ExportTarget,
         fmt: ExportFormat,
         selection: SaveSelection,
+        *,
+        normalize: bool,
     ) -> ExportSpec:
         return ExportSpec(
             track_id=track.track_id,
@@ -1165,6 +1213,7 @@ class ExportSheet:
             corrected=selection.corrected,
             section=self._section if self._section_mode else None,
             version_key=self._batch_version_key if self._section_mode else None,
+            normalize=normalize,
         )
 
     def _default_directory(self) -> Path | None:

@@ -3,10 +3,12 @@
 One Export Job reads one committed artifact (the master, one stem, the
 Instrumental, or one member of a pitch render set), encodes WAV 24 / FLAC 24 /
 MP3 320 with the record-driven tags and the import cover, and writes the result
-beside the user's chosen destination. It never normalizes: the chosen set's
-recorded presentation gain (ADR 0002) is applied once and recorded in the
-result manifest. No peak is measured here, so an export can never invent a
-different gain from the one the source set committed.
+beside the user's chosen destination. The chosen set's recorded presentation
+gain (ADR 0002) is applied once. On request the Job also peak-normalizes the
+derived copy (ADR 0025): it measures the exact audio after the Section cut and
+the Presentation gain, then the encoder applies both gains once. The manifest
+records the Artifact set's Presentation gain separately from the normalization
+gain.
 
 The encoder writes inside ``staging/<job_id>/`` first. The destination sees only
 ``<final-name>.partial``; after a successful copy, ``fsync``, and collision-safe
@@ -51,6 +53,7 @@ from stemforge.domain.progress import (
     DETAIL_EXPORT_VERIFYING_TAGS,
     DETAIL_EXPORT_WRITING_FILE,
     STAGE_EXPORT_ENCODING,
+    STAGE_EXPORT_MEASURING_PEAK,
     STAGE_EXPORT_TAGGING,
     STAGE_EXPORT_WRITING,
     CodedText,
@@ -87,15 +90,18 @@ from stemforge.pipeline.export_names import (
     section_suffix,
     unique_export_path,
 )
+from stemforge.pipeline.gain import PEAK_TARGET_DBFS, normalization_gain
 
 __all__ = [
     "INSTRUMENTAL_ROLE",
     "STAGE_ENCODING",
+    "STAGE_MEASURING_PEAK",
     "STAGE_TAGGING",
     "STAGE_WRITING",
     "STEM_ROLES",
     "ExportResult",
     "ExportTarget",
+    "PeakNormalization",
     "encode_export_target",
     "english_target_label",
     "export_targets",
@@ -127,11 +133,13 @@ def english_target_label(
 
 
 STAGE_ENCODING: Final = "Encoding"
+STAGE_MEASURING_PEAK: Final = "Measuring peak"
 STAGE_TAGGING: Final = "Tagging"
 STAGE_WRITING: Final = "Writing file"
 
 _STAGE_CODE_BY_TEXT: Final[Mapping[str, str]] = {
     STAGE_ENCODING: STAGE_EXPORT_ENCODING,
+    STAGE_MEASURING_PEAK: STAGE_EXPORT_MEASURING_PEAK,
     STAGE_TAGGING: STAGE_EXPORT_TAGGING,
     STAGE_WRITING: STAGE_EXPORT_WRITING,
 }
@@ -203,6 +211,31 @@ class ExportTarget:
 
 
 @dataclass(frozen=True, slots=True)
+class PeakNormalization:
+    """The gain and measured peak of one peak-normalized selection.
+
+    ``gain_db`` is what the encoder adds on top of the set's presentation gain;
+    it is ``0.0`` for a silent selection, whose ``peak_dbfs`` is ``None``.
+    """
+
+    gain_db: float
+    peak_dbfs: float | None
+
+    @classmethod
+    def from_peak(cls, peak_dbfs: float | None) -> PeakNormalization:
+        """The normalization for one measured post-gain peak.
+
+        ``None`` and ``-inf`` are digital silence: zero gain and no measured
+        peak. Any other finite peak gets the gain that brings it to the shared
+        target. NaN and ``+inf`` are measurement bugs, not silence, so
+        :func:`normalization_gain` rejects them.
+        """
+        if peak_dbfs is None or peak_dbfs == float("-inf"):
+            return cls(gain_db=0.0, peak_dbfs=None)
+        return cls(gain_db=normalization_gain(peak_dbfs), peak_dbfs=peak_dbfs)
+
+
+@dataclass(frozen=True, slots=True)
 class ExportResult:
     """The committed file, its measured facts, and the export manifest."""
 
@@ -211,6 +244,8 @@ class ExportResult:
     source_id: str
     target_key: str
     gain_db: float
+    normalization_gain_db: float
+    applied_gain_db: float
     duration_s: float
     size_bytes: int
     sha256: str
@@ -313,6 +348,8 @@ def run_export_job(
     destination_name: str | None = None,
     section: Section | None = None,
     template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE,
+    normalize: bool = False,
+    normalization: PeakNormalization | None = None,
 ) -> ExportResult:
     """Encode one selection and atomically write it to ``destination_dir``.
 
@@ -324,7 +361,10 @@ def run_export_job(
     destination directory must already exist and be writable; the Job never
     creates a directory on the user's behalf. Free space is checked against the
     encoded length — the Section length for a Section export — before any
-    destination file is touched.
+    destination file is touched. ``normalize`` measures the exact audio this
+    Export will write and lifts it to :data:`PEAK_TARGET_DBFS`; a supplied
+    ``normalization`` is used instead, which lets a batch apply one measured
+    gain without measuring each item.
     """
     export_format = ExportFormat(fmt)
     target_key = target.key if isinstance(target, ExportTarget) else str(target)
@@ -362,6 +402,8 @@ def run_export_job(
         destination_name=destination_name,
         section=section,
         template=template,
+        normalize=normalize,
+        normalization=normalization,
     )
 
 
@@ -380,6 +422,8 @@ def encode_export_target(
     extra_manifest: Mapping[str, object] | None = None,
     staging: Path | None = None,
     template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE,
+    normalize: bool = False,
+    normalization: PeakNormalization | None = None,
 ) -> ExportResult:
     """Probe, encode, verify, hash, and commit one already-resolved target.
 
@@ -389,7 +433,9 @@ def encode_export_target(
     its tag/cover verification, the atomic write, and the manifest. ``progress``
     maps the internal fractions (checking, encoding, tagging, writing) linearly
     into the caller's Job slice. ``extra_manifest`` is merged at the manifest's
-    top level so a derived copy can record its own derivation.
+    top level so a derived copy can record its own derivation. Peak
+    normalization is applied after the Section cut and the set's presentation
+    gain, and the encoder applies both gains once.
     """
     export_format = ExportFormat(fmt)
     cancel = ctx.cancel
@@ -432,6 +478,31 @@ def encode_export_target(
     require_free_space(destination, required_bytes, floor=0)
     cancel.check()
 
+    if normalization is None and normalize:
+        emit(
+            at(0.04),
+            STAGE_MEASURING_PEAK,
+            CodedText(
+                english_target_label(
+                    target.role,
+                    target.semitones,
+                    target.speed_percent,
+                ),
+                code=target.label.key,
+                context=target.label.context,
+            ),
+        )
+        measured = media.measure_peak(
+            target.path,
+            section=section,
+            gain_db=target.gain_db,
+            cancel=cancel,
+            log=log,
+        )
+        normalization = PeakNormalization.from_peak(measured)
+    normalization_gain_db = 0.0 if normalization is None else normalization.gain_db
+    applied_gain_db = target.gain_db + normalization_gain_db
+
     staging_dir = staging if staging is not None else artifacts.stage(ctx.job_id)
     try:
         encoded = staging_dir / f"export{export_format.suffix}"
@@ -454,7 +525,7 @@ def encode_export_target(
                 encoded,
                 fmt=export_format,
                 metadata=_metadata_record(source.manifest),
-                gain_db=target.gain_db,
+                gain_db=applied_gain_db,
                 cover=_cover_for(source, export_format),
                 cancel=cancel,
                 log=log,
@@ -511,6 +582,8 @@ def encode_export_target(
             metadata=_metadata_record(source.manifest),
             cover=_cover_for(source, export_format),
             section=section,
+            normalization=normalization,
+            applied_gain_db=applied_gain_db,
             extra_manifest=extra_manifest,
         )
         log.info("export manifest %s", json.dumps(manifest, sort_keys=True, ensure_ascii=False))
@@ -520,6 +593,8 @@ def encode_export_target(
             source_id=source.source_id,
             target_key=target.key,
             gain_db=target.gain_db,
+            normalization_gain_db=normalization_gain_db,
+            applied_gain_db=applied_gain_db,
             duration_s=output_info.duration_s,
             size_bytes=size_bytes,
             sha256=digest,
@@ -908,6 +983,8 @@ def _manifest(
     metadata: CanonicalMetadata,
     cover: Path | None,
     section: Section | None,
+    normalization: PeakNormalization | None,
+    applied_gain_db: float,
     extra_manifest: Mapping[str, object] | None = None,
 ) -> dict[str, object]:
     manifest: dict[str, object] = {
@@ -927,7 +1004,8 @@ def _manifest(
         "bit_rate": info.bit_rate,
         "duration_s": info.duration_s,
         "gain_db": target.gain_db,
-        "normalization": "none",
+        "normalization": "none" if normalization is None else "peak",
+        "applied_gain_db": applied_gain_db,
         "tags": dict(metadata.tags()),
         "cover": cover.name if cover is not None else None,
         "file": destination.name,
@@ -935,6 +1013,10 @@ def _manifest(
         "sha256": sha256,
         "validation": {"ok": True},
     }
+    if normalization is not None:
+        manifest["normalization_target_dbfs"] = PEAK_TARGET_DBFS
+        manifest["normalization_peak_dbfs"] = normalization.peak_dbfs
+        manifest["normalization_gain_db"] = normalization.gain_db
     if section is not None:
         manifest["section"] = {
             "start_sample": section.start_sample,

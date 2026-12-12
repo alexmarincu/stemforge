@@ -615,7 +615,13 @@ empty state, and toasts. A failed entry after confirmation adds a warning toast 
 count; a full restore closes without a toast. A record with no valid entries shows neither
 the modal nor a note and is pruned. The single-mode Export sheet's Imported file block reuses
 the summary column and places one flat action at its start; it is secondary to the format choice
-and the Export button.
+and the Export button. Below the format list and above the summary, every single, Section, and
+Batch mode carries one `sf-export-normalize` checkbox: **Normalize peak to −1 dBFS** for a
+single Export or a single Section, **Normalize set peak to −1 dBFS** for a Batch or Section
+Batch, with the `sf-fineprint` hint "Brings the loudest sample to −1 dBFS. MP3 can decode
+slightly above it." The choice is off by default, remembered per Track for the session alongside
+the format, survives a format or scope re-render, and is disabled while the sheet is busy or a
+save dialog is open.
 Section mode replaces that block with the Section facts (In, Out, Length) and, when the version
 has batch targets, a `sf-export-scope` group of two `sf-control` choices: This output and All
 outputs in this version. The chosen scope carries `is-active` and `aria-pressed`; switching to
@@ -627,18 +633,20 @@ export's save dialog starts from the suffixed name but stays editable.
 
 Mixdown mode is the sheet's third mode. It shows the Output version, one balance row per mixed
 Stem (the Stem name, its Mixer gain, and Muted, Soloed, or Muted by Solo), the Section facts (In,
-Out, Length) when the snapshot carries one, the three formats, the destination, and the default
-name. The balance is a tight column with a 2 px row gap; each 22 px-minimum row flexes the Stem
+Out, Length) when the snapshot carries one, the three formats, the peak-normalize choice, the
+destination, and the default name. The balance is a tight column with a 2 px row gap; each 22 px-minimum row flexes the Stem
 name, puts the gain in a fixed 46 px mono readout, and right-aligns the state label, and `is-muted`
-sets the Stem name and gain readout to `muted`. A positive last measured Preview peak adds the Clipping warning as an `sf-stall`; it
-never blocks the Export. When no channel is audible the sheet shows "Nothing is audible" and
+sets the Stem name and gain readout to `muted`. With Peak normalize off, a positive last measured
+Preview peak adds the Clipping warning as an `sf-stall`; with it on, a neutral fineprint note
+replaces the warning because the written copy is brought to −1 dBFS. Neither blocks the Export.
+When no channel is audible the sheet shows "Nothing is audible" and
 disables Confirm. Mixdown mode has no scope group, no Save original block, and no batch: it writes
 one file. The sheet freezes the balance when it opens, so editing the Mixer underneath cannot
 change what it will submit.
 
 **Classes.** `sf-export-modal`, `sf-export-body`, `sf-export-footer`, `sf-export-confirm`,
-`sf-imported-action`, `sf-export-scope`, `sf-export-section-facts`, `sf-export-batch-names`,
-`sf-export-batch-name`; `sf-mixdown-balance`,
+`sf-imported-action`, `sf-export-scope`, `sf-export-section-facts`, `sf-export-normalize`,
+`sf-export-batch-names`, `sf-export-batch-name`; `sf-mixdown-balance`,
 `sf-mixdown-row`, `is-muted`, `sf-mixdown-stem`, `sf-mixdown-db`, `sf-mixdown-state`; `sf-settings`,
 `sf-about`, `sf-about-mark`, `sf-licence-text`; `sf-youtube-modal`, `sf-gate`,
 `sf-gate-title`, `sf-gate-summary`, `sf-gate-meta`, `sf-gate-notice`; `sf-restore-modal`,

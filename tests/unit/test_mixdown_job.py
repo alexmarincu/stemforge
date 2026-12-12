@@ -178,10 +178,17 @@ class _EncodeCall:
 class _RecordingMedia:
     """A MediaTool double: records both stages and writes real stand-in bytes."""
 
-    def __init__(self, *, peak_dbfs: float = -3.0) -> None:
+    def __init__(
+        self,
+        *,
+        peak_dbfs: float = -3.0,
+        measured_peak_dbfs: float = -3.0,
+    ) -> None:
         self.peak_dbfs = peak_dbfs
+        self.measured_peak_dbfs = measured_peak_dbfs
         self.mix_calls: list[_MixCall] = []
         self.encode_calls: list[_EncodeCall] = []
+        self.measure_peak_calls: list[tuple[Path, Section | None, float]] = []
         self._tags: dict[Path, dict[str, str]] = {}
         self.cancel_in_encode = False
 
@@ -251,6 +258,20 @@ class _RecordingMedia:
             )
         )
 
+    def measure_peak(
+        self,
+        path: Path,
+        *,
+        section: Section | None = None,
+        gain_db: float = 0.0,
+        cancel: CancelToken,
+        log: logging.Logger,
+    ) -> float:
+        del log
+        cancel.check()
+        self.measure_peak_calls.append((path, section, gain_db))
+        return self.measured_peak_dbfs
+
 
 def _context(
     events: list[tuple[float, str | None, str | None]] | None = None,
@@ -286,6 +307,7 @@ def _run(
     events: list[tuple[float, str | None, str | None]] | None = None,
     cancel: CancelToken | None = None,
     fmt: ExportFormat = ExportFormat.WAV24,
+    normalize: bool = False,
 ) -> SimpleNamespace:
     return run_mixdown_job(
         _context(events, cancel=cancel),
@@ -294,6 +316,7 @@ def _run(
         snapshot=snapshot,
         fmt=fmt,
         destination_dir=destination,
+        normalize=normalize,
     )
 
 
@@ -472,6 +495,122 @@ def test_a_hot_mixdown_records_a_positive_post_gain_peak(tmp_path: Path) -> None
     assert isinstance(mixdown, dict)
     assert mixdown["peak_dbfs"] == pytest.approx(1.5)
     assert mixdown["clipping"] is True
+
+
+def test_normalization_without_a_section_uses_the_post_gain_sum_peak(
+    tmp_path: Path,
+) -> None:
+    store = _store(tmp_path)
+    _commit_source(store)
+    _commit_separation(store)
+    media = _RecordingMedia(peak_dbfs=-3.0)
+    events: list[tuple[float, str | None, str | None]] = []
+
+    result = _run(
+        store,
+        media,
+        _snapshot(store),
+        _destination(tmp_path),
+        events=events,
+        normalize=True,
+    )
+
+    assert media.measure_peak_calls == []
+    assert [stage for _, stage, _ in events].count("job.stage.export.measuring_peak") == 0
+    assert media.encode_calls[0].gain_db == pytest.approx(2.0)
+    manifest = result.manifest
+    assert manifest["gain_db"] == STAGING_GAIN_DB
+    assert manifest["normalization"] == "peak"
+    assert manifest["normalization_target_dbfs"] == -1.0
+    assert manifest["normalization_peak_dbfs"] == pytest.approx(-5.0)
+    assert manifest["normalization_gain_db"] == pytest.approx(4.0)
+    assert manifest["applied_gain_db"] == pytest.approx(2.0)
+    mixdown = manifest["mixdown"]
+    assert isinstance(mixdown, dict)
+    assert mixdown["sum_peak_dbfs"] == pytest.approx(-3.0)
+    assert mixdown["peak_dbfs"] == pytest.approx(-5.0)
+
+
+def test_a_peak_already_at_the_target_needs_no_normalization_gain(
+    tmp_path: Path,
+) -> None:
+    store = _store(tmp_path)
+    _commit_source(store)
+    _commit_separation(store)
+    media = _RecordingMedia(peak_dbfs=1.0)
+
+    result = _run(
+        store,
+        media,
+        _snapshot(store),
+        _destination(tmp_path),
+        normalize=True,
+    )
+
+    assert result.manifest["normalization_peak_dbfs"] == pytest.approx(-1.0)
+    assert result.manifest["normalization_gain_db"] == 0.0
+    assert result.manifest["applied_gain_db"] == STAGING_GAIN_DB
+    assert media.encode_calls[0].gain_db == STAGING_GAIN_DB
+
+
+def test_a_section_normalization_measures_after_the_set_gain(
+    tmp_path: Path,
+) -> None:
+    store = _store(tmp_path)
+    _commit_source(store)
+    _commit_separation(store)
+    media = _RecordingMedia(peak_dbfs=-3.0, measured_peak_dbfs=-7.0)
+    section = Section(44_100, 88_200)
+    events: list[tuple[float, str | None, str | None]] = []
+
+    result = _run(
+        store,
+        media,
+        _snapshot(store, section=section),
+        _destination(tmp_path),
+        events=events,
+        normalize=True,
+    )
+
+    assert media.measure_peak_calls == [(media.mix_calls[0].dst, section, STAGING_GAIN_DB)]
+    assert media.encode_calls[0].gain_db == pytest.approx(4.0)
+    manifest = result.manifest
+    assert manifest["normalization"] == "peak"
+    assert manifest["normalization_peak_dbfs"] == pytest.approx(-7.0)
+    assert manifest["normalization_gain_db"] == pytest.approx(6.0)
+    assert manifest["applied_gain_db"] == pytest.approx(4.0)
+    mixdown = manifest["mixdown"]
+    assert isinstance(mixdown, dict)
+    assert mixdown["peak_dbfs"] == pytest.approx(-5.0)
+    measuring = [event for event in events if event[1] == "job.stage.export.measuring_peak"]
+    assert len(measuring) == 1
+    encoding = [event for event in events if event[1] == "job.stage.export.encoding"]
+    assert measuring[0][0] < encoding[-1][0]
+
+
+def test_a_silent_sum_normalizes_with_no_gain_and_a_null_peak(
+    tmp_path: Path,
+) -> None:
+    store = _store(tmp_path)
+    _commit_source(store)
+    _commit_separation(store)
+    media = _RecordingMedia(peak_dbfs=float("-inf"))
+
+    result = _run(
+        store,
+        media,
+        _snapshot(store),
+        _destination(tmp_path),
+        normalize=True,
+    )
+
+    assert media.measure_peak_calls == []
+    manifest = result.manifest
+    assert manifest["normalization"] == "peak"
+    assert manifest["normalization_peak_dbfs"] is None
+    assert manifest["normalization_gain_db"] == 0.0
+    assert manifest["applied_gain_db"] == STAGING_GAIN_DB
+    assert media.encode_calls[0].gain_db == STAGING_GAIN_DB
 
 
 def test_the_mixing_stage_is_reported_before_the_encoder(tmp_path: Path) -> None:
