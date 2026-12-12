@@ -638,6 +638,10 @@
   "settings.restore_empty": "Nimic de restabilit",
   "settings.restore_label": "Lista de restabilire",
   "settings.separation_models.download": "Descarcă",
+  "settings.separation_models.remove": "Elimină ponderile",
+  "settings.separation_models.remove_body": "Aceasta șterge {size} de ponderi de model. Stemurile existente sunt păstrate și le poți descărca din nou mai târziu.",
+  "settings.separation_models.remove_title": "Elimini ponderile modelului {model}?",
+  "settings.separation_models.removed": "Au fost eliminate {size} de ponderi de model.",
   "settings.separation_models.row_absent": {
     "few": "{count} stemuri · {size} · Neinstalat",
     "one": "{count} stem · {size} · Neinstalat",

@@ -616,6 +616,10 @@
   "settings.restore_empty": "Nothing to restore",
   "settings.restore_label": "Restore list",
   "settings.separation_models.download": "Download",
+  "settings.separation_models.remove": "Remove weights",
+  "settings.separation_models.remove_body": "This deletes {size} of model weights. Existing Stems are kept, and you can download them again later.",
+  "settings.separation_models.remove_title": "Remove {model} weights?",
+  "settings.separation_models.removed": "Removed {size} of model weights.",
   "settings.separation_models.row_absent": {
     "one": "{count} stem · {size} · Not installed",
     "other": "{count} stems · {size} · Not installed"

@@ -16,6 +16,7 @@ import pytest
 
 from stemforge import errors
 from stemforge.application import WorkspaceService
+from stemforge.artifacts import ArtifactStore
 from stemforge.domain.models import JobState
 from stemforge.errors import StemForgeError
 from stemforge.models import ModelSpec, ModelStore, ModelWeightFile
@@ -104,6 +105,48 @@ def _service(paths: AppPaths) -> WorkspaceService:
     )
 
 
+def _entry(path: str, role: str, payload: bytes) -> dict[str, object]:
+    return {
+        "path": path,
+        "role": role,
+        "size": len(payload),
+        "sha256": hashlib.sha256(payload).hexdigest(),
+    }
+
+
+def _commit_source(store: ArtifactStore, source_id: str) -> None:
+    staging = store.stage("round-trip-source")
+    (staging / "canonical.wav").write_bytes(b"canonical audio")
+    store.commit_source(
+        staging,
+        source_id,
+        {
+            "title": "Round trip",
+            "files": [_entry("canonical.wav", "canonical", b"canonical audio")],
+        },
+    )
+
+
+def _commit_separation(store: ArtifactStore, source_id: str) -> None:
+    staging = store.stage("round-trip-separation")
+    vocals = b"vocals audio"
+    instrumental = b"instrumental audio"
+    (staging / "vocals.wav").write_bytes(vocals)
+    (staging / "instrumental.wav").write_bytes(instrumental)
+    store.commit_separation(
+        staging,
+        source_id,
+        {
+            "model": "htdemucs",
+            "stems": ["vocals", "drums", "bass", "other"],
+            "files": [
+                _entry("vocals.wav", "vocals", vocals),
+                _entry("instrumental.wav", "instrumental", instrumental),
+            ],
+        },
+    )
+
+
 def test_model_store_lives_under_stemforge_home(
     home: tuple[AppPaths, Path], payload_file: Path
 ) -> None:
@@ -179,6 +222,57 @@ def test_tampering_after_install_is_caught_before_use(
     assert not service.models.path().exists()
     assert not service.models.marker_path().exists()
     assert service.model_status().needs_download is True
+
+
+def test_install_remove_reinstall_round_trip_keeps_the_cached_separation(
+    home: tuple[AppPaths, Path], payload_file: Path
+) -> None:
+    paths, _ = home
+    service = _service(paths)
+    store = service.models
+    transport = _file_transport(payload_file)
+    service.accept_model_licence()
+    runner = service.runner
+    runner.start()
+    try:
+        first = service.install_model(transport=transport)
+        assert runner.wait_idle(timeout=30) is True
+        assert runner.snapshot(first).state is JobState.SUCCEEDED
+
+        assert store.path().read_bytes() == PAYLOAD
+        assert store.marker_path().is_file()
+        assert store.partial_path().exists() is False
+        assert store.verify().verified is True
+
+        store.partial_path().write_bytes(b"leftover")
+        _commit_source(service.artifacts, "src-round-trip")
+        _commit_separation(service.artifacts, "src-round-trip")
+
+        freed = service.remove_model()
+
+        assert freed == len(PAYLOAD)
+        assert store.path().exists() is False
+        assert store.partial_path().exists() is False
+        assert store.marker_path().exists() is False
+        assert service.model_status().needs_download is True
+        cached = service.artifacts.find_separation("src-round-trip")
+        assert cached is not None
+        vocals = cached.path_for("vocals")
+        assert vocals is not None
+        assert vocals.read_bytes() == b"vocals audio"
+        assert service.artifacts.find_source("src-round-trip") is not None
+
+        second = service.install_model(transport=transport)
+        assert runner.wait_idle(timeout=30) is True
+        assert runner.snapshot(second).state is JobState.SUCCEEDED
+    finally:
+        runner.stop()
+
+    assert store.verify().verified is True
+    assert store.path().read_bytes() == PAYLOAD
+    assert store.marker_path().is_file()
+    assert store.partial_path().exists() is False
+    assert service.artifacts.find_separation("src-round-trip") is not None
 
 
 def test_install_bytes_diagnostic_uses_the_real_install_path(
