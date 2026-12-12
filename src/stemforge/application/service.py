@@ -756,11 +756,12 @@ class WorkspaceService:
         return self._model.install_model(name, accept_licence=accept_licence, transport=transport)
 
     def remove_model(self, name: str | None = None) -> int:
-        """Delete one model's weights, partials, and marker; return the bytes freed.
+        """Remove one model's downloaded weights and return the bytes freed.
 
-        Removal is synchronous and never a Job. It is refused while any Job is
-        queued or running, and it leaves cached Stems, Separations, the model's
-        catalogue place, and the preferred-model setting untouched.
+        Synchronous, never a Job. Cached Stems and Separations, the model's
+        catalogue place, and the preferred-model setting survive, so a later
+        Separation returns to the download gate for this model. Refused while a
+        Job is queued or running.
         """
         return self._model.remove_model(name)
 

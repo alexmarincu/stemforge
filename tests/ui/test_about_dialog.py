@@ -88,6 +88,15 @@ async def test_about_shows_version_licence_notices_and_source_offer(harness: Har
         await user.should_not_see(marker="clear-cached-audio")
         await user.should_not_see(marker="settings-copy-diagnostics")
         await user.should_not_see(marker="language-select")
+        for marker in (
+            "settings-separation-models",
+            "settings-model-weights-total",
+            "settings-model-download-htdemucs",
+            "settings-model-remove-htdemucs",
+            "settings-model-consent-dialog",
+            "settings-model-remove-dialog",
+        ):
+            await user.should_not_see(marker=marker)
 
 
 async def test_about_opens_without_opening_settings_first(harness: Harness) -> None:

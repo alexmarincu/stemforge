@@ -109,10 +109,6 @@ def _visible(user, marker: str) -> bool:
         return False
 
 
-def _enabled(user, marker: str) -> bool:
-    return is_enabled(user, marker)
-
-
 def _dialog_children(user) -> list:
     return list(only_element(user, "settings-dialog").default_slot.children)
 
@@ -138,11 +134,12 @@ def _row_label(user, name: str) -> str:
 
 
 def _assert_row_action(user, name: str, expected: str) -> None:
-    """One row carries exactly one action: Download, Remove weights, or neither."""
+    """The right-side action slot carries exactly one visible action."""
     row = only_element(user, f"settings-model-{name}")
+    action = only_element(user, f"settings-model-action-{name}")
     buttons = [
         descendant
-        for descendant in row.descendants()
+        for descendant in action.descendants()
         if type(descendant).__name__ == "Button" and descendant.visible
     ]
     assert len(buttons) == 1, f"{name} should carry exactly {expected}, found {len(buttons)}"
@@ -354,8 +351,8 @@ async def test_the_row_shows_progress_and_cancel_while_the_install_runs(tmp_path
             assert progress.endswith("%")
             assert _visible(user, "settings-model-download-cancel-htdemucs") is True
             assert _visible(user, "settings-model-download-htdemucs") is False
-            assert _enabled(user, "settings-model-download-htdemucs_ft") is False
-            assert _enabled(user, "settings-model-download-htdemucs_6s") is False
+            assert is_enabled(user, "settings-model-download-htdemucs_ft") is False
+            assert is_enabled(user, "settings-model-download-htdemucs_6s") is False
             assert only_element(user, "settings-model-htdemucs-status").text.endswith(
                 "Not installed"
             )
@@ -443,16 +440,16 @@ async def test_model_actions_are_disabled_while_another_job_runs(harness: Harnes
         async for user, _workspace_page in open_page(harness):
             await open_settings(user)
 
-            assert _enabled(user, "settings-model-remove-htdemucs") is False
-            assert _enabled(user, "settings-model-download-htdemucs_ft") is False
-            assert _enabled(user, "settings-model-download-htdemucs_6s") is False
+            assert is_enabled(user, "settings-model-remove-htdemucs") is False
+            assert is_enabled(user, "settings-model-download-htdemucs_ft") is False
+            assert is_enabled(user, "settings-model-download-htdemucs_6s") is False
 
             gate.set()
             assert await asyncio.to_thread(harness.runner.wait_idle, 10) is True
             marker = "settings-model-remove-htdemucs"
-            await _wait_for(lambda user=user, marker=marker: _enabled(user, marker) is True)
+            await _wait_for(lambda user=user, marker=marker: is_enabled(user, marker) is True)
             await _wait_for(
-                lambda user=user: _enabled(user, "settings-model-download-htdemucs_ft") is True
+                lambda user=user: is_enabled(user, "settings-model-download-htdemucs_ft") is True
             )
     finally:
         gate.set()
@@ -483,7 +480,8 @@ async def test_an_offline_failure_shows_retry_details_and_the_installed_state(
                 in only_element(user, "settings-model-error-details-htdemucs-code").text
             )
             assert _visible(user, "settings-model-download-retry-htdemucs") is True
-            assert _enabled(user, "settings-model-download-retry-htdemucs") is True
+            assert is_enabled(user, "settings-model-download-retry-htdemucs") is True
+            _assert_row_action(user, "htdemucs", "Download")
 
             user.find(marker="settings-model-download-retry-htdemucs").click()
             await user.should_see(marker="settings-model-consent-dialog")
@@ -718,6 +716,7 @@ async def test_a_removal_failure_stays_visible_while_another_model_downloads(
                 errors.STORAGE_PERMISSION_DENIED
                 in only_element(user, "settings-model-error-details-htdemucs-code").text
             )
+            _assert_row_action(user, "htdemucs", "Remove weights")
 
             user.find(marker="settings-model-download-cancel-htdemucs_ft").click()
             gate.set()
@@ -762,7 +761,8 @@ async def test_a_disk_full_failure_offers_clear_cached_audio(
                 in only_element(user, "settings-model-error-details-htdemucs-code").text
             )
             assert _visible(user, "settings-model-clear-cache-htdemucs") is True
-            assert _enabled(user, "settings-model-clear-cache-htdemucs") is True
+            assert is_enabled(user, "settings-model-clear-cache-htdemucs") is True
+            _assert_row_action(user, "htdemucs", "Download")
 
             user.find(marker="settings-model-clear-cache-htdemucs").click()
             assert any("Cleared" in message for message in toasts)

@@ -4951,6 +4951,10 @@ class WorkspacePage:
         self.context.recovery_dismissed = True
         self._banner.refresh()
 
+    def _refresh_detail(self) -> None:
+        """Rebuild the detail region after the model inventory changes."""
+        self._detail.refresh()
+
     def _open_settings(self) -> None:
         self._open_in_dialog_host(
             lambda: SettingsDialog(
@@ -4958,6 +4962,7 @@ class WorkspacePage:
                 on_language_change=self.context.on_language_change or self._reload_page,
                 on_youtube_toggle=self._on_youtube_toggle,
                 on_keyboard_shortcuts_toggle=self._on_shortcuts_toggle,
+                on_model_change=self._refresh_detail,
                 preview_track=self._selected_track,
                 preview_section=self._selected_section,
                 open_path=self.context.open_path,

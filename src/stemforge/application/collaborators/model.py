@@ -135,12 +135,14 @@ class ModelService:
     # -- remove -------------------------------------------------------------
 
     def remove_model(self, name: str | None = None) -> int:
-        """Delete one model's weights, partials, and marker, returning bytes freed.
+        """Delete one model's store files and return the weight bytes that existed.
 
-        Refused while any Job is queued or running: a Separation or a download
-        may be reading those files, and removal never queues or cancels work.
-        The freed figure counts the weight files that exist at call time, so it
-        matches what the success message reports rather than the pin's size.
+        ``ModelStore.delete`` removes that model's weight files, partial
+        downloads, and marker. The returned figure sums the weight files present
+        at call time, so it matches what the success message reports rather than
+        the pin's size. Refused while any Job is queued or running, because a
+        Separation or a download may be reading those files; removal never
+        queues or cancels work.
         """
         resolved = self._resolve(name)
         if any(snapshot.active for snapshot in self._ledger.jobs()):

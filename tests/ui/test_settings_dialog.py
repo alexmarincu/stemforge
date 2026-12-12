@@ -220,7 +220,7 @@ async def test_settings_shows_storage_behaviour_and_support(harness: Harness) ->
             await user.should_not_see(marker=marker)
 
 
-async def test_the_export_section_renders_between_behaviour_and_support(
+async def test_the_settings_sections_render_in_order(
     harness: Harness,
 ) -> None:
     async for user, _workspace_page in open_page(harness):
