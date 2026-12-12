@@ -535,6 +535,27 @@ async def test_a_stored_template_drives_the_section_name_seed_and_typed_name_win
         assert (destination / "Typed Section.wav").is_file()
 
 
+async def test_a_section_export_name_with_no_base_is_refused(harness: Harness) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker="section-row")
+        await _set_section(user)
+        destination = harness.root / "exports"
+        destination.mkdir()
+        harness.save_backend.results = [str(destination / "   ")]
+
+        user.find(marker="section-export").click()
+        await user.should_see(marker="export-sheet")
+        user.find(marker="export-confirm").click()
+        await user.should_see(i18n.t("common.file_name_required"))
+
+        assert [job.kind.value for job in harness.runner.jobs()] == ["import_local"]
+        assert list(destination.iterdir()) == []
+        await user.should_see(marker="export-sheet")
+        assert _enabled(user, "export-confirm") is True
+
+
 async def test_a_failed_section_export_keeps_the_frozen_template_for_every_retry_path(
     harness: Harness,
 ) -> None:
@@ -883,6 +904,28 @@ async def test_a_typed_wrong_extension_is_corrected_without_switching_format(
             ).format
             is ExportFormat.WAV24
         )
+
+
+async def test_a_name_with_no_base_is_refused_and_the_sheet_stays_open(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        await _import(harness, user, workspace_page)
+        await _open_sheet(user)
+        destination = harness.root / "exports"
+        destination.mkdir()
+        harness.save_backend.results = [str(destination / ".wav")]
+
+        user.find(marker="export-confirm").click()
+        await user.should_see(i18n.t("common.file_name_required"))
+
+        assert [job.kind.value for job in harness.runner.jobs()] == ["import_local"]
+        assert list(destination.iterdir()) == []
+        await user.should_see(marker="export-sheet")
+        assert _enabled(user, "export-confirm") is True
+
+        user.find(marker="export-cancel").click()
+        await _assert_sheet_closed(user)
 
 
 async def test_cancelling_the_native_dialog_starts_no_job(harness: Harness) -> None:
@@ -1644,6 +1687,27 @@ async def test_save_original_ignores_a_custom_export_filename_template(
         await _assert_sheet_closed(user)
 
 
+async def test_a_save_original_name_with_no_base_is_refused(harness: Harness) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page, name="Song.flac")
+        with user:
+            workspace_page.poll()
+        user.find(marker=f"track-row-{track_id}").click()
+        await _open_sheet(user)
+        await user.should_see(marker="save-original")
+        destination = harness.root / "exports"
+        destination.mkdir()
+        harness.save_backend.results = [str(destination / ".flac")]
+
+        user.find(marker="save-original").click()
+        await user.should_see(i18n.t("common.file_name_required"))
+
+        assert [job.kind.value for job in harness.runner.jobs()] == ["import_local"]
+        assert list(destination.iterdir()) == []
+        await user.should_see(marker="export-sheet")
+        assert _enabled(user, "save-original") is True
+
+
 async def test_cancelling_the_save_original_dialog_starts_no_job(harness: Harness) -> None:
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
@@ -1804,6 +1868,38 @@ async def test_choosing_another_location_reopens_the_native_save_dialog(
         )
         await user.should_see(marker="save-original-success", retries=20)
         assert (second / "Song.wav").is_file()
+
+
+async def test_choosing_another_location_refuses_a_name_with_no_base(
+    harness: Harness,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        with user:
+            workspace_page.poll()
+        user.find(marker=f"track-row-{track_id}").click()
+        first = harness.root / "first"
+        first.mkdir()
+        harness.save_backend.results = [str(first / "Song.wav"), str(first / ".wav")]
+
+        def fail_once(_partial: Path, **_kwargs: object) -> Path:
+            raise PermissionError(errno.EACCES, "injected destination failure")
+
+        monkeypatch.setattr(save_original_job, "_commit_without_overwrite", fail_once)
+        await _open_sheet(user)
+        user.find(marker="save-original").click()
+        await _assert_sheet_closed(user)
+        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+
+        await user.should_see(marker="save-original-failure", retries=20)
+        before = [job.job_id for job in harness.runner.jobs()]
+        user.find(marker="save-original-choose-location").click()
+        await user.should_see(i18n.t("common.file_name_required"))
+
+        assert [job.job_id for job in harness.runner.jobs()] == before
+        assert list(first.iterdir()) == []
+        await user.should_see(marker="save-original-failure")
 
 
 # ---------------------------------------------------------------------------

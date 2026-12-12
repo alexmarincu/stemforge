@@ -32,6 +32,7 @@ __all__ = [
     "ROLE_LABELS",
     "destination_base_name",
     "export_filename",
+    "has_base_content",
     "render_export_base_name",
     "required_export_space",
     "sanitize_base_name",
@@ -77,8 +78,28 @@ def sanitize_base_name(name: str) -> str:
     Illegal characters, control characters, and DEL are replaced with ``_``.
     Leading/trailing dots and spaces are stripped, the base is capped at
     :data:`MAX_BASE_CHARS`, and a reserved device name is prefixed with ``_``
-    (so ``CON.txt`` becomes ``_CON.txt`` and stays a legal file).
+    (so ``CON.txt`` becomes ``_CON.txt`` and stays a legal file). An input that
+    leaves no content becomes the generic fallback; a caller that must refuse
+    such a name checks :func:`has_base_content` first.
     """
+    cleaned = _cleaned_base_name(name) or _FALLBACK_NAME
+    if _is_reserved(cleaned):
+        cleaned = f"_{cleaned}"[:MAX_BASE_CHARS].rstrip(" .")
+    return cleaned
+
+
+def has_base_content(name: str) -> bool:
+    """Whether any of ``name`` survives the base-name sanitizer.
+
+    This distinguishes a typed base that sanitises away from the fallback
+    :func:`sanitize_base_name` substitutes for it: a literal ``Export`` has
+    content, while an empty string, dots, or whitespace do not.
+    """
+    return bool(_cleaned_base_name(name))
+
+
+def _cleaned_base_name(name: str) -> str:
+    """Strip and cap a base name, returning an empty string when nothing remains."""
     cleaned = "".join(
         "_"
         if character in _INVALID_CHARS
@@ -91,9 +112,7 @@ def sanitize_base_name(name: str) -> str:
     cleaned = cleaned.strip(" .")
     cleaned = cleaned[:MAX_BASE_CHARS].rstrip(" .")
     if not cleaned or set(cleaned) <= {"."}:
-        cleaned = _FALLBACK_NAME
-    if _is_reserved(cleaned):
-        cleaned = f"_{cleaned}"[:MAX_BASE_CHARS].rstrip(" .")
+        return ""
     return cleaned
 
 

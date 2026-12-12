@@ -32,6 +32,7 @@
   "common.close": "Închide",
   "common.dismiss": "Închide",
   "common.export": "Exportă",
+  "common.file_name_required": "Introdu un nume de fișier.",
   "common.original": "Original",
   "common.remove": "Elimină",
   "common.retry": "Reîncearcă",

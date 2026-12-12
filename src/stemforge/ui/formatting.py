@@ -40,6 +40,7 @@ from stemforge.domain.models import NEUTRAL_SPEED_PERCENT, OriginKind
 if TYPE_CHECKING:
     from stemforge.application import JobView, SeparationModelView
     from stemforge.domain.models import Track
+    from stemforge.integration.dialogs import SaveRefusalReason
     from stemforge.models.spec import ModelSpec
 
 MAX_HEADLINE_LENGTH: Final = 90
@@ -100,6 +101,18 @@ REASON_VARIANTS: Final[frozenset[tuple[str, str]]] = frozenset(
         (errors.STORAGE_DISK_FULL, "export"),
     }
 )
+
+# Save original is not an Export, so the refused-name hint names neither
+# operation; every current refusal means the confirmed name had no usable
+# base (ADR 0017).
+SAVE_REFUSAL_KEYS: Final[Mapping[SaveRefusalReason, str]] = {
+    "empty_base": "common.file_name_required",
+}
+
+
+def save_refusal_copy(reason: SaveRefusalReason) -> str:
+    """Render the operation-neutral hint for a refused save-dialog name."""
+    return i18n.t(SAVE_REFUSAL_KEYS[reason])
 
 
 def model_size(size_bytes: int) -> str:

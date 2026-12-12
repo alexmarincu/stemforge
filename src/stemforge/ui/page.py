@@ -78,6 +78,7 @@ from stemforge.integration.dialogs import (
     NativeFolderDialog,
     NativeSaveDialog,
     SaveAudioFileDialog,
+    SaveRefusal,
     filter_drop_paths,
 )
 from stemforge.integration.shell import PathOpener
@@ -4479,6 +4480,9 @@ class WorkspacePage:
             directory=spec.destination_dir,
             native=True,
         )
+        if isinstance(selection, SaveRefusal):
+            toast(formatting.save_refusal_copy(selection.reason), type="warning")
+            return
         if selection is None:
             return
         updated = replace(

@@ -44,7 +44,12 @@ from stemforge.domain.export_template import DEFAULT_EXPORT_FILENAME_TEMPLATE
 from stemforge.domain.models import Track, duration_or
 from stemforge.domain.section import SECTION_SAMPLE_RATE, Section, section_length_samples
 from stemforge.errors import StemForgeError
-from stemforge.integration.dialogs import FolderDialog, SaveAudioFileDialog, SaveSelection
+from stemforge.integration.dialogs import (
+    FolderDialog,
+    SaveAudioFileDialog,
+    SaveRefusal,
+    SaveSelection,
+)
 from stemforge.integration.shell import PathOpener
 from stemforge.ui import formatting
 from stemforge.ui.components.diagnostics import (
@@ -427,6 +432,27 @@ class ExportSheet:
             return
         with dialog:
             callback()
+
+    def _accepted_selection(
+        self, selection: SaveSelection | SaveRefusal | None
+    ) -> SaveSelection | None:
+        """Return an accepted save result, reporting why the others stopped.
+
+        The await outlived the button slot that opened the dialog, so a refusal
+        re-renders the sheet and attaches its hint to the persistent body; a
+        cancel re-renders silently. Both keep the sheet open and enabled.
+        """
+        if isinstance(selection, SaveRefusal):
+            self._render(busy=False)
+            body = self._body
+            if body is not None:
+                with body:
+                    toast(formatting.save_refusal_copy(selection.reason), type="warning")
+            return None
+        if selection is None:
+            self._render(busy=False)
+            return None
+        return selection
 
     def _render(self, *, busy: bool) -> None:
         body = self._body
@@ -985,8 +1011,8 @@ class ExportSheet:
             directory=self._default_directory(),
         )
         self._saving = False
+        selection = self._accepted_selection(selection)
         if selection is None:
-            self._render(busy=False)
             return
         body = self._body
         if selection.corrected and body is not None:
@@ -1039,8 +1065,8 @@ class ExportSheet:
             directory=self._default_directory(),
         )
         self._saving = False
+        selection = self._accepted_selection(selection)
         if selection is None:
-            self._render(busy=False)
             return
         body = self._body
         if selection.corrected and body is not None:
@@ -1097,8 +1123,8 @@ class ExportSheet:
             native=True,
         )
         self._saving = False
+        selection = self._accepted_selection(selection)
         if selection is None:
-            self._render(busy=False)
             return
         body = self._body
         if selection.corrected and body is not None:

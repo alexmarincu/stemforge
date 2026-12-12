@@ -31,6 +31,7 @@
   "common.close": "Close",
   "common.dismiss": "Dismiss",
   "common.export": "Export",
+  "common.file_name_required": "Enter a file name.",
   "common.original": "Original",
   "common.remove": "Remove",
   "common.retry": "Retry",
