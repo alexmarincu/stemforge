@@ -16,6 +16,7 @@ from stemforge.domain.export_template import DEFAULT_EXPORT_FILENAME_TEMPLATE
 from stemforge.domain.models import ExportBatchItemState, JobKind
 from stemforge.domain.progress import (
     STAGE_EXPORT_BATCH_ITEM,
+    STAGE_EXPORT_MEASURING_PEAKS,
     Progress,
 )
 from stemforge.domain.section import Section
@@ -919,24 +920,60 @@ def test_a_measurement_failure_aborts_before_the_first_item(
     }
 
 
-def test_a_section_batch_cannot_normalize_before_the_section_pre_pass_exists(
+def test_a_section_batch_measures_sections_even_when_the_set_has_a_recorded_peak(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    targets = (_target("stem:vocals", "vocals"),)
+    targets = (
+        _target("stem:vocals", "vocals"),
+        _target("instrumental", "instrumental"),
+    )
+    media = ProbeMedia(peaks={"stem-vocals.wav": -10.0, "instrumental.wav": -30.0})
+    calls: list[dict[str, object]] = []
+    updates: list[Progress] = []
+    artifacts = SetArtifacts(separation=FakeSet(manifest={"peak_dbfs": -6.0}, gain_db=-2.0))
+    section = Section(0, 44_100)
+
+    _result, recorded, error = _run(
+        monkeypatch,
+        targets,
+        media=media,
+        artifacts=artifacts,
+        normalize_peak=True,
+        section=section,
+        calls=calls,
+        updates=updates,
+    )
+
+    assert error is None
+    assert media.measured == [target.path for target in targets]
+    assert [item.state for item in recorded] == [ExportBatchItemState.WRITTEN] * 2
+    assert calls[0]["normalization"] == PeakNormalization(gain_db=9.0, peak_dbfs=-10.0)
+    assert [update.stage_code for update in updates[:2]] == [STAGE_EXPORT_MEASURING_PEAKS] * 2
+
+
+def test_an_all_silent_section_batch_needs_no_gain_and_records_no_peak(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    targets = (
+        _target("stem:vocals", "vocals"),
+        _target("instrumental", "instrumental"),
+    )
+    media = ProbeMedia(peaks={"stem-vocals.wav": float("-inf"), "instrumental.wav": float("-inf")})
     calls: list[dict[str, object]] = []
 
     _result, recorded, error = _run(
         monkeypatch,
         targets,
+        media=media,
         normalize_peak=True,
         section=Section(0, 44_100),
         calls=calls,
     )
 
-    assert isinstance(error, StemForgeError)
-    assert error.code == errors.INTERNAL_UNEXPECTED
-    assert calls == []
-    assert recorded == []
+    assert error is None
+    assert media.measured == [target.path for target in targets]
+    assert [item.state for item in recorded] == [ExportBatchItemState.WRITTEN] * 2
+    assert calls[0]["normalization"] == PeakNormalization(gain_db=0.0, peak_dbfs=None)
 
 
 def test_an_empty_plan_is_a_coded_internal_failure() -> None:

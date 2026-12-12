@@ -7,10 +7,12 @@ single-target :func:`~stemforge.pipeline.export_job.run_export_job` per item.
 Item-level failures are recorded and the rest continue; a destination-level
 failure stops the batch because every remaining item would fail the same way.
 
-On request the batch peak-normalizes the whole Artifact set: one gain, derived
-from the set's recorded peak or a measurement of the full plan, is applied to
-every item so the balance between the files survives. A subset resubmission
-still derives that gain from the full plan.
+On request the batch peak-normalizes the whole Artifact set: one gain, applied
+to every item so the balance between the files survives. A full-file batch
+derives that gain from the set's recorded peak, or measures the full plan when
+the manifest has none; a Section batch always measures every Section in the
+full plan, because the set's recorded peak describes whole files. A subset
+resubmission still derives that gain from the full plan.
 
 Per-item outcomes are published through ``record`` as each item finishes. They
 cannot live in the runner's ``result_keys``: the runner keeps those only on
@@ -141,8 +143,10 @@ def run_export_batch_job(
 
     ``plan`` is the full batch plan and defaults to ``targets``; a recovery
     subset passes both so one normalization gain still covers the whole set.
-    ``normalize_peak`` derives that gain from the set's recorded peak, or
-    measures the full plan when the manifest has none.
+    ``normalize_peak`` derives that gain from the set's recorded peak for a
+    full-file batch, or measures the plan when the manifest has none. A Section
+    batch always measures every output's Section in the full plan, so its gain
+    never comes from the set's whole-file peak.
     """
     if not targets:
         raise StemForgeError(
@@ -157,16 +161,6 @@ def run_export_batch_job(
             "the batch plan has no exportable outputs",
             detail="target",
         )
-    if normalize_peak and section is not None:
-        # A Section batch must measure each output's Section before the set gain
-        # is known. Accepting the flag without that pre-pass would normalize
-        # from whole files and write a set that does not match its manifest.
-        raise StemForgeError(
-            errors.INTERNAL_UNEXPECTED,
-            "a Section batch cannot normalize without measuring every Section",
-            detail="normalize",
-        )
-
     export_format = ExportFormat(fmt)
     destination = Path(destination_dir).expanduser().absolute()
     total = len(targets)
@@ -197,14 +191,15 @@ def run_export_batch_job(
     set_normalization: PeakNormalization | None = None
     item_progress = (0.0, 1.0)
     if normalize_peak:
-        recorded, has_recorded = _recorded_set_normalization(
-            artifacts,
-            source_id=source_id,
-            plan=full_plan,
-        )
-        if has_recorded:
-            set_normalization = recorded
-        else:
+        if section is None:
+            recorded, has_recorded = _recorded_set_normalization(
+                artifacts,
+                source_id=source_id,
+                plan=full_plan,
+            )
+            if has_recorded:
+                set_normalization = recorded
+        if set_normalization is None:
             try:
                 set_normalization = _measure_set_normalization(
                     ctx,
