@@ -671,6 +671,25 @@ async def test_cancelling_the_native_dialog_starts_no_job(harness: Harness) -> N
         await user.should_not_see(marker="export-sheet", retries=20)
 
 
+async def test_a_mixdown_name_with_no_base_is_refused(harness: Harness) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        await _with_separation(harness, user, workspace_page, track_id)
+        destination = harness.root / "exports"
+        destination.mkdir()
+        harness.save_backend.results = [str(destination / ".flac")]
+
+        user.find(marker="mixer-export").click()
+        await user.should_see(marker="export-sheet")
+        user.find(marker="export-confirm").click()
+        await user.should_see(i18n.t("common.file_name_required"))
+
+        assert [job.kind.value for job in harness.runner.jobs()] == ["import_local"]
+        assert list(destination.iterdir()) == []
+        await user.should_see(marker="export-sheet")
+        assert _enabled(user, "export-confirm") is True
+
+
 async def test_cancelling_the_mixdown_job_leaves_no_file_or_partial(
     harness: Harness,
 ) -> None:

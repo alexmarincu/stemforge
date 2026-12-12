@@ -14,6 +14,8 @@ the folder chooser for a batch Export.
 * a save name is Windows-safe and always carries the chosen suffix. A known
   audio extension the user typed is replaced, never used to switch the chosen
   Export format or the Native file's container;
+* a confirmed save name whose base sanitises away is refused so the sheet can
+  ask for a name; only the dialog's own seed falls back to ``Export``;
 * a folder choice must be an absolute existing directory; the Job still refuses
   to create one.
 
@@ -28,11 +30,11 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final, Protocol
+from typing import Final, Literal, Protocol
 
 from stemforge import errors
 from stemforge.errors import StemForgeError
-from stemforge.pipeline.export_names import export_filename
+from stemforge.pipeline.export_names import export_filename, has_base_content
 
 AUDIO_EXTENSIONS: Final = (".wav", ".mp3", ".flac", ".m4a")
 AUDIO_FILTER: Final = "Audio (*.wav;*.mp3;*.flac;*.m4a)"
@@ -116,7 +118,7 @@ class SaveAudioFileDialog(Protocol):
         suffix: str,
         directory: Path | None = None,
         native: bool = False,
-    ) -> SaveSelection | None: ...
+    ) -> SaveSelection | SaveRefusal | None: ...
 
 
 class FolderDialog(Protocol):
@@ -127,10 +129,16 @@ class FolderDialog(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class SaveName:
-    """A Windows-safe filename the save dialog may be seeded with."""
+    """A Windows-safe filename the save dialog may be seeded with.
+
+    ``fallback`` reports that the input had no usable base and the generic
+    fallback was substituted. The dialog seed keeps that name, while a
+    confirmed selection with the same flag is refused.
+    """
 
     name: str
     corrected: bool
+    fallback: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,6 +148,17 @@ class SaveSelection:
     path: Path
     corrected: bool
     typed_name: str
+
+
+@dataclass(frozen=True, slots=True)
+class SaveRefusal:
+    """A confirmed save-dialog result the wrapper will not write.
+
+    ``reason`` is a stable code the caller maps to its own copy. A refusal is
+    distinct from ``None``, which always means the user cancelled the dialog.
+    """
+
+    reason: Literal["empty_base"] = "empty_base"
 
 
 @dataclass(frozen=True, slots=True)
@@ -233,15 +252,16 @@ class NativeSaveDialog:
         suffix: str,
         directory: Path | None = None,
         native: bool = False,
-    ) -> SaveSelection | None:
-        """Return a trusted destination, or ``None`` when the user cancelled.
+    ) -> SaveSelection | SaveRefusal | None:
+        """Return a trusted destination, a refusal, or ``None`` on cancel.
 
         The dialog is seeded with a sanitised default name and the chosen
         suffix's filter. ``native`` selects the Imported file's container
         wording instead of an Export format's. Whatever the user types comes
         back through :func:`normalize_save_path`, so Linux's missing extension
         and a typed wrong extension are both repaired here rather than in the
-        sheet.
+        sheet. A name whose base sanitises away is refused so the sheet can
+        stay open and ask for one instead of writing the seed's fallback.
         """
         normalized = normalize_save_name(default_name, suffix)
         target_dir = directory if directory is not None and directory.is_dir() else None
@@ -357,7 +377,9 @@ def normalize_save_name(name: str, suffix: str) -> SaveName:
 
     A known audio extension is removed first; when it differs from ``suffix`` the
     result is flagged ``corrected`` so the sheet can tell the user. The chosen
-    format is never changed to match what was typed.
+    format is never changed to match what was typed. ``fallback`` reports that
+    the base sanitised away and :func:`~stemforge.pipeline.export_names.sanitize_base_name`
+    substituted its generic name.
     """
     normalized_suffix = _normalize_save_suffix(suffix)
     text = str(name).strip()
@@ -371,16 +393,20 @@ def normalize_save_name(name: str, suffix: str) -> SaveName:
             break
     filename = export_filename(base, normalized_suffix)
     return SaveName(
-        name=filename, corrected=bool(typed_suffix) and typed_suffix != normalized_suffix
+        name=filename,
+        corrected=bool(typed_suffix) and typed_suffix != normalized_suffix,
+        fallback=not has_base_content(base),
     )
 
 
-def normalize_save_path(raw: object, suffix: str) -> SaveSelection | None:
-    """Normalise a dialog result to a trusted absolute path, or ``None``.
+def normalize_save_path(raw: object, suffix: str) -> SaveSelection | SaveRefusal | None:
+    """Normalise a dialog result to a trusted destination, a refusal, or ``None``.
 
     Browser fake paths, URLs, relative names, and empty results are rejected
-    exactly like the open dialog rejects them. The returned path always ends in
-    the selected format's suffix.
+    exactly like the open dialog rejects them, and ``None`` keeps meaning the
+    user cancelled. A confirmed name whose base sanitises to nothing is a
+    :class:`SaveRefusal`, never a fallback file. The returned path always ends
+    in the selected format's suffix.
     """
     text = str(raw).strip() if raw is not None else ""
     if not text or not is_native_path(text):
@@ -393,6 +419,8 @@ def normalize_save_path(raw: object, suffix: str) -> SaveSelection | None:
         return None
     typed_name = path.name
     normalized = normalize_save_name(typed_name, suffix)
+    if normalized.fallback:
+        return SaveRefusal(reason="empty_base")
     if normalized.name != typed_name:
         path = path.with_name(normalized.name)
     return SaveSelection(path=path, corrected=normalized.corrected, typed_name=typed_name)

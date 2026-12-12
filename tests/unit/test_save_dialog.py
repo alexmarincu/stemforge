@@ -18,6 +18,7 @@ from stemforge.integration.dialogs import (
     SAVE_AUDIO_EXTENSIONS,
     SAVE_FILTERS,
     NativeSaveDialog,
+    SaveRefusal,
     SaveSelection,
     normalize_save_name,
     normalize_save_path,
@@ -214,27 +215,74 @@ async def test_a_missing_extension_is_appended(tmp_path: Path) -> None:
     assert selection.corrected is False
 
 
+async def test_a_confirmed_name_with_no_base_is_refused_not_fallback_written(
+    tmp_path: Path,
+) -> None:
+    dialog = NativeSaveDialog(backend=FakeSaveBackend([str(tmp_path / ".wav")]))
+
+    selection = await dialog.save_audio_file(default_name="Song.wav", suffix=".wav")
+
+    assert selection == SaveRefusal(reason="empty_base")
+
+
 @pytest.mark.parametrize(
-    ("typed", "suffix", "expected", "corrected"),
+    ("default_name", "suffix", "seeded"),
+    [(".wav", ".wav", "Export.wav"), ("...", ".wav", "Export.wav"), ("   ", ".mp3", "Export.mp3")],
+)
+async def test_the_dialog_is_never_seeded_with_a_name_that_sanitises_away(
+    default_name: str, suffix: str, seeded: str
+) -> None:
+    backend = FakeSaveBackend(None)
+    dialog = NativeSaveDialog(backend=backend)
+
+    await dialog.save_audio_file(default_name=default_name, suffix=suffix)
+
+    assert backend.calls[0][0] == seeded
+
+
+@pytest.mark.parametrize(
+    ("typed", "suffix", "expected", "corrected", "fallback"),
     [
-        ("Song", ".wav", "Song.wav", False),
-        ("Song.flac", ".wav", "Song.wav", True),
-        ("Song.m4a", ".mp3", "Song.mp3", True),
-        ("Song.FLAC", ".flac", "Song.flac", False),
-        ("song.tar.gz", ".wav", "song.tar.gz.wav", False),
-        ("CON.wav", ".wav", "_CON.wav", False),
-        ("track: <bad> / name? * .wav", ".wav", "track_ _bad_ _ name_ _.wav", False),
-        ("...", ".wav", "Export.wav", False),
-        ("   ", ".mp3", "Export.mp3", False),
+        ("Song", ".wav", "Song.wav", False, False),
+        ("Song.flac", ".wav", "Song.wav", True, False),
+        ("Song.m4a", ".mp3", "Song.mp3", True, False),
+        ("Song.FLAC", ".flac", "Song.flac", False, False),
+        ("song.tar.gz", ".wav", "song.tar.gz.wav", False, False),
+        ("CON.wav", ".wav", "_CON.wav", False, False),
+        ("track: <bad> / name? * .wav", ".wav", "track_ _bad_ _ name_ _.wav", False, False),
+        ("Export", ".wav", "Export.wav", False, False),
+        ("Export.wav", ".wav", "Export.wav", False, False),
+        (".wav", ".wav", "Export.wav", False, True),
+        (".flac", ".wav", "Export.wav", True, True),
+        ("...", ".wav", "Export.wav", False, True),
+        ("   ", ".mp3", "Export.mp3", False, True),
     ],
 )
 def test_default_names_are_windows_safe_and_extension_normalized(
-    typed: str, suffix: str, expected: str, corrected: bool
+    typed: str, suffix: str, expected: str, corrected: bool, fallback: bool
 ) -> None:
     result = normalize_save_name(typed, suffix)
 
     assert result.name == expected
     assert result.corrected is corrected
+    assert result.fallback is fallback
+
+
+@pytest.mark.parametrize("typed", [".wav", "....wav", "...", " .wav"])
+def test_a_confirmed_name_that_sanitises_away_is_refused(tmp_path: Path, typed: str) -> None:
+    assert normalize_save_path(str(tmp_path / typed), ".wav") == SaveRefusal(reason="empty_base")
+
+
+def test_a_wrong_extension_with_no_base_is_refused_not_only_corrected(tmp_path: Path) -> None:
+    assert normalize_save_path(str(tmp_path / ".flac"), ".wav") == SaveRefusal(reason="empty_base")
+
+
+def test_a_literal_export_name_is_a_real_name_and_is_accepted(tmp_path: Path) -> None:
+    assert normalize_save_path(str(tmp_path / "Export.wav"), ".wav") == SaveSelection(
+        path=tmp_path / "Export.wav",
+        corrected=False,
+        typed_name="Export.wav",
+    )
 
 
 def test_a_name_is_capped_below_the_windows_filename_limit() -> None:

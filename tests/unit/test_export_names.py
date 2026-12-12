@@ -17,6 +17,7 @@ from stemforge.pipeline.export_names import (
     ROLE_LABELS,
     destination_base_name,
     export_filename,
+    has_base_content,
     render_export_base_name,
     required_export_space,
     sanitize_base_name,
@@ -59,6 +60,13 @@ def test_trailing_dots_and_spaces_are_removed() -> None:
 def test_an_all_dots_name_falls_back_to_a_safe_stem() -> None:
     assert sanitize_base_name("...") == "Export"
     assert sanitize_base_name("   ") == "Export"
+
+
+def test_a_base_with_no_content_is_reported_before_the_fallback() -> None:
+    assert has_base_content("Song") is True
+    assert has_base_content("Export") is True
+    assert has_base_content("...") is False
+    assert has_base_content("   ") is False
 
 
 def test_reserved_device_names_are_prefixed() -> None:

@@ -44,7 +44,12 @@ from stemforge.domain.export_template import DEFAULT_EXPORT_FILENAME_TEMPLATE
 from stemforge.domain.models import Track, duration_or
 from stemforge.domain.section import SECTION_SAMPLE_RATE, Section, section_length_samples
 from stemforge.errors import StemForgeError
-from stemforge.integration.dialogs import FolderDialog, SaveAudioFileDialog, SaveSelection
+from stemforge.integration.dialogs import (
+    FolderDialog,
+    SaveAudioFileDialog,
+    SaveRefusal,
+    SaveSelection,
+)
 from stemforge.integration.shell import PathOpener
 from stemforge.ui import formatting
 from stemforge.ui.components.diagnostics import (
@@ -73,6 +78,17 @@ _MB_PER_MINUTE: Final[Mapping[ExportFormat, float]] = {
 }
 DEFAULT_FORMAT: Final = ExportFormat.WAV24
 ORIGINAL_TARGET_KEY: Final = "master"
+
+# One operation-neutral hint per refusal reason: Save original is not an
+# Export, so the copy cannot name either action (ADR 0017).
+REFUSAL_KEYS: Final[Mapping[str, str]] = {
+    "empty_base": "common.file_name_required",
+}
+
+
+def refusal_copy(refusal: SaveRefusal) -> str:
+    """The operation-neutral hint for a refused save-dialog name."""
+    return i18n.t(REFUSAL_KEYS[refusal.reason])
 
 
 def _format_label(fmt: ExportFormat) -> str:
@@ -427,6 +443,20 @@ class ExportSheet:
             return
         with dialog:
             callback()
+
+    def _refuse_name(self, refusal: SaveRefusal) -> None:
+        """Keep the sheet open and ask for a usable file name.
+
+        The await outlived the button slot that opened the dialog, so the toast
+        attaches to the persistent body that this re-render leaves alive. The
+        sheet stays open with its actions enabled, exactly as after a cancel.
+        """
+        self._render(busy=False)
+        body = self._body
+        if body is None:
+            return
+        with body:
+            toast(refusal_copy(refusal), type="warning")
 
     def _render(self, *, busy: bool) -> None:
         body = self._body
@@ -985,6 +1015,9 @@ class ExportSheet:
             directory=self._default_directory(),
         )
         self._saving = False
+        if isinstance(selection, SaveRefusal):
+            self._refuse_name(selection)
+            return
         if selection is None:
             self._render(busy=False)
             return
@@ -1039,6 +1072,9 @@ class ExportSheet:
             directory=self._default_directory(),
         )
         self._saving = False
+        if isinstance(selection, SaveRefusal):
+            self._refuse_name(selection)
+            return
         if selection is None:
             self._render(busy=False)
             return
@@ -1097,6 +1133,9 @@ class ExportSheet:
             native=True,
         )
         self._saving = False
+        if isinstance(selection, SaveRefusal):
+            self._refuse_name(selection)
+            return
         if selection is None:
             self._render(busy=False)
             return

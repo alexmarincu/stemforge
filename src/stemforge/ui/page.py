@@ -78,6 +78,7 @@ from stemforge.integration.dialogs import (
     NativeFolderDialog,
     NativeSaveDialog,
     SaveAudioFileDialog,
+    SaveRefusal,
     filter_drop_paths,
 )
 from stemforge.integration.shell import PathOpener
@@ -107,6 +108,7 @@ from stemforge.ui.components.export import (
     SaveOriginalSpec,
     SaveOriginalStatusBar,
     SaveOriginalSuccess,
+    refusal_copy,
 )
 from stemforge.ui.components.mixer import MixerCard
 from stemforge.ui.components.pitch import PitchCard
@@ -4444,6 +4446,9 @@ class WorkspacePage:
             directory=spec.destination_dir,
             native=True,
         )
+        if isinstance(selection, SaveRefusal):
+            toast(refusal_copy(selection), type="warning")
+            return
         if selection is None:
             return
         updated = replace(
