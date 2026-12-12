@@ -17,6 +17,7 @@ import struct
 import subprocess
 from collections import namedtuple
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -27,6 +28,7 @@ from stemforge.artifacts import ArtifactStore
 from stemforge.domain.cancellation import CancelToken
 from stemforge.domain.export_template import DEFAULT_EXPORT_FILENAME_TEMPLATE
 from stemforge.domain.models import (
+    ExportBatchItemState,
     JobKind,
     JobState,
     OriginKind,
@@ -674,6 +676,43 @@ def test_a_silent_file_normalizes_to_a_null_peak_and_no_gain(
     assert result.normalization_gain_db == 0.0
     assert result.applied_gain_db == pytest.approx(-3.0)
     assert _peaks(media, result.path) == float("-inf")
+
+
+def test_a_normalized_export_leaves_the_source_artifacts_and_manifests_untouched(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    store = _store(tmp_path)
+    canonical = _make_tone(
+        ffmpeg_path,
+        tmp_path / "quiet-untouched.wav",
+        expression="0.1*sin(2*PI*440*t)|0.1*sin(2*PI*440*t)",
+    )
+    _commit_source(store, canonical)
+    _commit_separation(store, canonical, gain_db=-2.0)
+    source = store.find_source(SOURCE_ID)
+    separation = store.find_separation(SOURCE_ID)
+    assert source is not None
+    assert source.canonical_path is not None
+    assert separation is not None
+    stem = separation.path_for("vocals")
+    assert stem is not None
+    captured = {
+        source.canonical_path: source.canonical_path.read_bytes(),
+        source.manifest_path: source.manifest_path.read_bytes(),
+        separation.manifest_path: separation.manifest_path.read_bytes(),
+        stem: stem.read_bytes(),
+    }
+    destination = tmp_path / "exports"
+    destination.mkdir()
+
+    result = _export(store, media, "stem:vocals", ExportFormat.WAV24, destination, normalize=True)
+
+    assert result.manifest["normalization"] == "peak"
+    assert result.manifest["normalization_gain_db"] > 0.0
+    for path, content in captured.items():
+        assert path.read_bytes() == content, path
 
 
 def test_peak_normalize_reports_measuring_before_encoding(
@@ -2066,7 +2105,7 @@ def test_a_recorded_set_peak_needs_no_measurement_stage(
         fmt=ExportFormat.WAV24,
         destination_dir=destination,
         record=lambda outcome: None,
-        normalize_peak=True,
+        normalize=True,
     )
 
     stages = [stage for _, stage, _ in events]
@@ -2126,7 +2165,7 @@ def test_a_batch_without_a_recorded_peak_measures_the_full_plan_before_item_one(
         fmt=ExportFormat.WAV24,
         destination_dir=destination,
         record=lambda outcome: None,
-        normalize_peak=True,
+        normalize=True,
     )
 
     assert measured == [target.path for target in targets]
@@ -2139,6 +2178,53 @@ def test_a_batch_without_a_recorded_peak_measures_the_full_plan_before_item_one(
     written = {path.name: path for path in destination.iterdir()}
     assert _peaks(media, written[f"{TITLE} - Vocals.wav"]) == pytest.approx(-1.0, abs=0.1)
     assert _peaks(media, written[f"{TITLE} - Instrumental.wav"]) == pytest.approx(-21.0, abs=0.1)
+
+
+def test_a_normalized_batch_skips_a_plan_target_that_no_longer_resolves(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    loud = _make_tone(
+        ffmpeg_path,
+        tmp_path / "gone-target.wav",
+        expression="0.5*sin(2*PI*440*t)|0.5*sin(2*PI*440*t)",
+    )
+    store = _store(tmp_path)
+    _commit_source(store, loud)
+    _commit_separation(store, loud, gain_db=-2.0, roles=("vocals", "instrumental"))
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    plan = batch_targets(
+        export_targets(store, source_id=SOURCE_ID, title=TITLE),
+        version_key="original",
+    )
+    vocals = next(target for target in plan if target.key == "stem:vocals")
+    gone = replace(vocals, key="stem:drums", role="drums", path=tmp_path / "gone.wav")
+    recorded = []
+
+    with pytest.raises(StemForgeError) as raised:
+        run_export_batch_job(
+            _job_context(),
+            artifacts=store,
+            media=media,
+            source_id=SOURCE_ID,
+            targets=(vocals, gone),
+            fmt=ExportFormat.WAV24,
+            destination_dir=destination,
+            record=recorded.append,
+            normalize=True,
+        )
+
+    assert raised.value.code == errors.MEDIA_PROBE_FAILED
+    states = {item.key: item.state for item in recorded}
+    assert states == {
+        "stem:vocals": ExportBatchItemState.WRITTEN,
+        "stem:drums": ExportBatchItemState.FAILED,
+    }
+    written = list(destination.iterdir())
+    assert [path.name for path in written] == [f"{TITLE} - Vocals.wav"]
+    assert _peaks(media, written[0]) == pytest.approx(-1.0, abs=0.1)
 
 
 def test_a_silent_member_does_not_change_the_set_peak_or_its_bytes(
@@ -2312,7 +2398,7 @@ def test_a_section_batch_measures_each_section_even_with_a_recorded_whole_file_p
         destination_dir=destination,
         record=lambda outcome: None,
         section=section,
-        normalize_peak=True,
+        normalize=True,
     )
 
     assert [path for path, _, _ in calls] == [target.path for target in targets]

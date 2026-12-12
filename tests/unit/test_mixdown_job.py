@@ -316,7 +316,7 @@ def _run(
         snapshot=snapshot,
         fmt=fmt,
         destination_dir=destination,
-        normalize_peak=normalize,
+        normalize=normalize,
     )
 
 

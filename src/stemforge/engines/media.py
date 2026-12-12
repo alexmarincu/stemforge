@@ -5,7 +5,8 @@ validates what it produced with ffprobe before returning, writes only
 ``<name>.partial.<ext>`` files and renames them into place, raises coded
 :class:`~stemforge.errors.StemForgeError` values, and never touches manifests or
 the Workspace. A peak measurement cuts the optional Section before applying the
-set gain, so it matches the audio an Export writes; the result is a sample peak.
+Presentation gain, so it matches the audio an Export writes; the result is a
+sample peak.
 
 Policy: canonical audio, preview, export, the 30-minute cap, and ADR 0001.
 """
@@ -1181,7 +1182,7 @@ def _section_error(
 
 
 def _export_filter(gain_db: float, section: Section | None) -> str:
-    """The export audio chain; a Section is cut before its set gain is applied."""
+    """The export audio chain; a Section is cut before its Presentation gain is applied."""
     if section is None:
         return f"volume={gain_db}dB"
     return (

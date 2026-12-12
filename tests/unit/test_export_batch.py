@@ -264,7 +264,7 @@ def _run(
     section: Section | None = None,
     calls: list[dict[str, object]] | None = None,
     template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE,
-    normalize_peak: bool = False,
+    normalize: bool = False,
     plan: Sequence[ExportTarget] | None = None,
     artifacts: object | None = None,
 ) -> tuple[dict[str, str] | None, list[ExportBatchItemOutcome], BaseException | None]:
@@ -300,7 +300,7 @@ def _run(
             record=recorded.append,
             section=section,
             template=template,
-            normalize_peak=normalize_peak,
+            normalize=normalize,
             plan=plan,
         )
     except BaseException as exc:
@@ -778,6 +778,45 @@ def test_a_target_that_vanished_before_the_run_is_item_level(
     assert _states(recorded)["stem:vocals"] is ExportBatchItemState.WRITTEN
 
 
+def test_a_vanished_plan_target_is_skipped_by_the_set_pre_pass(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    targets = (
+        _target("stem:vocals", "vocals"),
+        _target("instrumental", "instrumental"),
+    )
+    media = ProbeMedia(peaks={"stem-vocals.wav": -6.0, "instrumental.wav": -26.0})
+    calls: list[dict[str, object]] = []
+
+    def resolve(artifacts, *, source_id, key, title=None):
+        del artifacts, source_id, title
+        if key == "instrumental":
+            return None
+        return next(item for item in targets if item.key == key)
+
+    _result, recorded, error = _run(
+        monkeypatch,
+        targets,
+        media=media,
+        artifacts=SetArtifacts(separation=FakeSet(manifest={}, gain_db=0.0)),
+        resolve=resolve,
+        normalize=True,
+        calls=calls,
+    )
+
+    assert isinstance(error, StemForgeError)
+    assert error.code == errors.MEDIA_PROBE_FAILED
+    assert error.context["written"] == 1
+    assert error.context["failed"] == 1
+    assert _states(recorded) == {
+        "stem:vocals": ExportBatchItemState.WRITTEN,
+        "instrumental": ExportBatchItemState.FAILED,
+    }
+    assert media.measured == [targets[0].path]
+    assert len(calls) == 1
+    assert calls[0]["normalization"] == PeakNormalization(gain_db=5.0, peak_dbfs=-6.0)
+
+
 def test_a_recorded_set_peak_is_derived_with_the_set_gain_and_no_measurement(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -794,7 +833,7 @@ def test_a_recorded_set_peak_is_derived_with_the_set_gain_and_no_measurement(
         targets,
         media=media,
         artifacts=artifacts,
-        normalize_peak=True,
+        normalize=True,
         calls=calls,
     )
 
@@ -817,7 +856,7 @@ def test_a_recorded_null_peak_is_a_silent_set_without_measurement(
         targets,
         media=media,
         artifacts=artifacts,
-        normalize_peak=True,
+        normalize=True,
         calls=calls,
     )
 
@@ -843,7 +882,7 @@ def test_a_missing_recorded_peak_measures_the_full_plan_and_shows_the_stage(
         targets,
         media=media,
         artifacts=artifacts,
-        normalize_peak=True,
+        normalize=True,
         events=events,
         calls=calls,
     )
@@ -876,7 +915,7 @@ def test_a_subset_uses_the_full_plan_for_the_set_gain(
         selected,
         media=media,
         artifacts=artifacts,
-        normalize_peak=True,
+        normalize=True,
         plan=plan,
         calls=calls,
     )
@@ -908,7 +947,7 @@ def test_a_measurement_failure_aborts_before_the_first_item(
         targets,
         media=ProbeMedia(measure_fail=failure),
         artifacts=artifacts,
-        normalize_peak=True,
+        normalize=True,
         calls=calls,
     )
 
@@ -938,7 +977,7 @@ def test_a_section_batch_measures_sections_even_when_the_set_has_a_recorded_peak
         targets,
         media=media,
         artifacts=artifacts,
-        normalize_peak=True,
+        normalize=True,
         section=section,
         calls=calls,
         updates=updates,
@@ -965,7 +1004,7 @@ def test_an_all_silent_section_batch_needs_no_gain_and_records_no_peak(
         monkeypatch,
         targets,
         media=media,
-        normalize_peak=True,
+        normalize=True,
         section=Section(0, 44_100),
         calls=calls,
     )

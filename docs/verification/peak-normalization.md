@@ -10,8 +10,8 @@ This is the in-tree verification record for the Peak normalize choice in
 
 1. Does the −1 dBFS target mean sample peak or true peak, and how far apart are they on
    inter-sample material?
-2. Does a hot Artifact set whose Presentation gain has already engaged get the set gain
-   applied twice?
+2. Does a hot Artifact set whose Presentation gain has already engaged get its
+   Presentation gain applied twice?
 3. How far can an MP3 320 decode overshoot the pre-encode target?
 4. Does a Section measure the Section rather than the whole file, even when the set is
    hot?
@@ -26,6 +26,8 @@ The harness is not committed. It is a local Python script outside the repository
 imports the shipped modules, builds real Source and Separation manifests through
 `ArtifactStore`, and calls the real `run_export_job`, `run_export_batch_job`, and
 `run_mixdown_job` with `FfmpegTool`. This record is the evidence, not a benchmark suite.
+The harness was rerun on the review-fix commit after the internal batch and Mixdown
+boolean was renamed to `normalize`; the measurement tables below were unchanged.
 
 ## Host
 
@@ -36,7 +38,7 @@ imports the shipped modules, builds real Source and Separation manifests through
 | Python | 3.14.6 in the `uv` project venv |
 | FFmpeg and ffprobe | system `n9.1` from `PATH`; the pinned vendor set was not present |
 | Data | `/tmp` (tmpfs, 12 GiB) |
-| App code | integration tip `1007de1` plus this verification record |
+| App code | review-fix commit `bf8bc8e` on integration tip `1007de1`; harness rerun confirms the measurements below |
 | App home | `/tmp/opencode/140-verify/run/home`; no user home or cache was read or written |
 
 The pinned vendor set (`vendor/ffmpeg`, `vendor/deno`) is absent in this environment, so
@@ -115,8 +117,8 @@ full scale.
 | Peak normalize on | −7.020598 | `peak` | 0.0 | −7.020598 | −0.9999997 dBFS | `1612cb9797a1b9fda8c44fc928d15ac37f0c43bef58c20d532dd39a30eac2cb6` |
 
 The measured post-gain peak is exactly −1.0 dBFS, so the normalization gain is zero and
-both runs write identical bytes. If the set gain were applied twice, the normalized file
-would land near −8.02 dBFS; it does not. The manifest records `normalization_peak_dbfs`
+both runs write identical bytes. If the Presentation gain were applied twice, the
+normalized file would land near −8.02 dBFS; it does not. The manifest records `normalization_peak_dbfs`
 −1.0 and `applied_gain_db` equal to `gain_db`.
 
 ### 3. MP3 decoded overshoot
@@ -136,21 +138,21 @@ at or above 0 dBFS.
 
 ### 4. A Section
 
-The hot set's whole file peaks at +6.020598 dBFS, so the set gain has already engaged at
-−7.020598 dB. The Section is samples 22,050 to 88,200, the quiet 0.02-amplitude tail from
-0.5 s to 2.0 s.
+The hot set's whole file peaks at +6.020598 dBFS, so its Presentation gain has already
+engaged at −7.020598 dB. The Section is samples 22,050 to 88,200, the quiet
+0.02-amplitude tail from 0.5 s to 2.0 s.
 
 | Measurement | Value |
 | --- | --- |
 | Whole-file peak | +6.020598 dBFS |
-| Set gain | −7.020598 dB |
+| Presentation gain | −7.020598 dB |
 | Manifest `normalization_peak_dbfs` | −41.0 dBFS |
 | Manifest `normalization_gain_db` | +40.0 dB |
 | Manifest `applied_gain_db` | +32.979402 dB |
 | Decoded Section peak | −0.9999997 dBFS |
 
-The Job measures the Section after the set gain (−41.0 dBFS), adds +40.0 dB, and applies
-−7.020598 + 40.0 = +32.979402 dB once. The written 1.5 second file decodes at −1 dBFS, so
+The Job measures the Section after the Presentation gain (−41.0 dBFS), adds +40.0 dB,
+and applies −7.020598 + 40.0 = +32.979402 dB once. The written 1.5 second file decodes at −1 dBFS, so
 the Section is honored rather than the full-file peak. The manifest carries the Section
 start, end, and duration with the normalization fields.
 
@@ -165,8 +167,8 @@ the measurement pass.
 | Vocals | −20.000002 dBFS | −20.000002 dBFS | +19.000002 dB | −0.9999997 dBFS |
 | Instrumental | ≈ −40.0 dBFS | −20.000002 dBFS | +19.000002 dB | −20.9999939 dBFS |
 
-One set gain, +19.000002 dB, is recorded on both per-item manifests; the 20 dB source
-spread survives as a 20.0 dB decoded spread. The failed-only retry exports only the
+One shared normalization gain, +19.000002 dB, is recorded on both per-item manifests;
+the 20 dB source spread survives as a 20.0 dB decoded spread. The failed-only retry exports only the
 Instrumental but passes the full two-target plan. Its manifest carries the same
 −20.000002 dBFS measured peak and +19.000002 dB gain, and its decoded peak matches the
 full run at −20.9999939 dBFS. The subset does not recenter the quiet file to −1 dBFS.
@@ -209,8 +211,8 @@ scale is 1.19 × 10⁻⁷. The remaining difference is numerical, not gain.
 
 The full Mixdown reuses stage one's post-gain sum peak, so it records the gain and writes
 −1 dBFS without a second measurement pass. The Section Mixdown measures the staged
-Section after the set gain, records the Section peak, and reports Measuring peak before
-Encoding. Both runs used `run_mixdown_job`, the real staging mix, and the real encoder.
+Section after the Presentation gain, records the Section peak, and reports Measuring peak
+before Encoding. Both runs used `run_mixdown_job`, the real staging mix, and the real encoder.
 
 ### Why the MP3 result is pre-encode
 
@@ -243,25 +245,25 @@ The final run below exited 0:
 | `generate_notices.py --check-release` | `release.toml: ok`. |
 | `generate_notices.py --check` | 205 files match. |
 | `pytest -m licensing` | 28 passed. |
-| `pytest -m unit` | 1984 passed, 3 skipped. |
+| `pytest -m unit` | 1985 passed, 3 skipped. |
 | `pytest -m ui` | 412 passed. |
 | `stemforge --self-test` | 17 ok, 2 skipped, 0 failed; exit 0. |
 | vendor verify | Skipped because `vendor/ffmpeg` and `vendor/deno` are not present; development tools resolve from `PATH`. |
-| `pytest -m integration` | 257 passed, 12 skipped. |
+| `pytest -m integration` | 259 passed, 12 skipped. |
 
 ## Decision
 
 The shipped Peak normalize passes the six checks in this record on this host. The target
 is the sample peak at −1 dBFS, and an inter-sample fixture shows the true peak about 3 dB
 above it, so true peak is not a guarantee. A hot set whose Presentation gain already
-reached the target is written unchanged, proving the set gain is not applied twice. A
-quiet file is lifted to −1 dBFS, and WAV 24 and FLAC 24 land there within 24-bit
+reached the target is written unchanged, proving the Presentation gain is not applied
+twice. A quiet file is lifted to −1 dBFS, and WAV 24 and FLAC 24 land there within 24-bit
 quantisation. MP3 320 records the pre-encode peak; a simple tone decoded at −0.998 dBFS
 with no meaningful overshoot, while a transient fixture decoded at −0.627 dBFS, still
 below full scale. A quiet Section of a hot set is measured on its own span and lifted to
-−1 dBFS. A Batch export applies one shared gain, preserves a 20 dB balance, and uses the
-full plan on a subset retry. A silent selection is written unchanged with a null measured
-peak and a zero gain. The Mixdown path reuses its stage-one sum peak for a full file and
+−1 dBFS. A Batch export applies one shared normalization gain, preserves a 20 dB
+balance, and uses the full plan on a subset retry. A silent selection is written
+unchanged with a null measured peak and a zero gain. The Mixdown path reuses its stage-one sum peak for a full file and
 measures a Section when one is committed.
 
 ## Limits
@@ -282,7 +284,7 @@ measures a Section when one is committed.
 - The subset retry uses the `run_export_batch_job` seam with `targets` set to the subset
   and `plan` set to the full two-target plan, the same call the service makes. It does not
   drive the results bar or the Retry button.
-- The Section fixture uses a synthetic amplitude step; the set gain is the same
+- The Section fixture uses a synthetic amplitude step; the Presentation gain is the same
   `presentation_gain` helper the pipeline records, not a full Separation run.
 - The fixture cache and outputs live on `/tmp` (tmpfs), so the disk figures are not a
   cache-on-disk measurement.

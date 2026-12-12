@@ -50,12 +50,12 @@ def presentation_gain(peaks_dbfs: Iterable[float]) -> float:
     return PEAK_TARGET_DBFS - loudest
 
 
-def normalization_gain(peak_dbfs: float | None, target_dbfs: float = PEAK_TARGET_DBFS) -> float:
-    """Return the gain that brings a measured peak to ``target_dbfs``.
+def normalization_gain(peak_dbfs: float | None) -> float:
+    """Return the gain that brings a measured peak to the shared target.
 
     ``peak_dbfs`` is the selection's sample peak after the Section cut and the
-    set's presentation gain. ``None`` and ``-inf`` are digital silence and need
-    no gain; a NaN is a measurement bug, not silence. The result is finite for
+    Presentation gain. ``None`` and ``-inf`` are digital silence and need no
+    gain; a NaN is a measurement bug, not silence. The result is finite for
     every accepted peak.
     """
     if peak_dbfs is None:
@@ -67,4 +67,4 @@ def normalization_gain(peak_dbfs: float | None, target_dbfs: float = PEAK_TARGET
         return 0.0
     if not math.isfinite(peak):
         raise ValueError("peak must be finite")
-    return target_dbfs - peak
+    return PEAK_TARGET_DBFS - peak

@@ -1586,7 +1586,7 @@ def test_submit_export_batch_forwards_the_full_plan_and_the_normalize_choice(
         "stem:bass",
         "stem:other",
     ]
-    assert seen["normalize_peak"] is True
+    assert seen["normalize"] is True
 
 
 def test_submit_export_batch_uses_the_stored_template_in_the_identity(

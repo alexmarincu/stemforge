@@ -328,7 +328,7 @@ def _mixdown(
         fmt=fmt,
         destination_dir=destination,
         template=template,
-        normalize_peak=normalize,
+        normalize=normalize,
     )
 
 
@@ -718,7 +718,7 @@ def test_a_section_cuts_a_hot_sum_before_the_gain_so_the_span_never_clamps(
     assert result.path.name == f"{TITLE} - Mixdown [0m00.250s-0m01.250s]{suffix}"
     assert result.manifest["gain_db"] == gain_db
     assert result.manifest["normalization"] == "none"
-    # The hot region after 1.5 s would clamp once the set gain is applied; the
+    # The hot region after 1.5 s would clamp once the Presentation gain is applied; the
     # clipped span is outside the Section, so the exported span stays unclipped.
     assert result.manifest["mixdown"]["clipping"] is True
     assert result.manifest["mixdown"]["peak_dbfs"] > 0.0

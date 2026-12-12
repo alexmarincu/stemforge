@@ -307,7 +307,7 @@ class ExportService:
         keeps the card's primary-first sequence. A Section is fixed at submit
         time and applied to every selected target, never rescaling per item. The
         whole plan travels with the Job so a normalized subset still derives its
-        one set gain from every output. ``normalize`` is part of the identity,
+        one shared normalization gain from every output. ``normalize`` is part of the identity,
         so the same subset with and without peak normalization never dedupes;
         the runner returns an existing job id for a duplicate identity and keeps
         the existing record.
@@ -434,7 +434,7 @@ class ExportService:
         )
         if section is not None:
             identity += (f"section:{section.start_sample}-{section.end_sample}",)
-        identity += (f"normalize:{'peak' if normalize else 'none'}",)
+        identity += (_normalize_part(normalize),)
         identity += (destination_name or "-",)
         job = Job(
             kind=JobKind.EXPORT,
@@ -582,7 +582,7 @@ class ExportService:
         )
         if snapshot.section is not None:
             identity += (f"section:{snapshot.section.start_sample}-{snapshot.section.end_sample}",)
-        identity += (f"normalize:{'peak' if normalize else 'none'}",)
+        identity += (_normalize_part(normalize),)
         identity += (destination_name or "-",)
         job = Job(
             kind=JobKind.EXPORT,
@@ -784,7 +784,7 @@ class ExportService:
                 destination_dir=destination,
                 destination_name=destination_name,
                 template=template,
-                normalize_peak=normalize,
+                normalize=normalize,
             )
             return _result_keys(result)
 
@@ -838,7 +838,7 @@ class ExportService:
                 record=outcome.record,
                 section=section,
                 template=template,
-                normalize_peak=normalize,
+                normalize=normalize,
                 plan=plan,
             )
 
@@ -904,6 +904,11 @@ def _template_part(template: str) -> str:
     return f"template:{template}"
 
 
+def _normalize_part(normalize: bool) -> str:
+    """The Job identity part that records the Peak normalize choice."""
+    return f"normalize:{'peak' if normalize else 'none'}"
+
+
 def _batch_identity(
     track_id: str,
     version_key: str,
@@ -914,7 +919,7 @@ def _batch_identity(
     section: Section | None,
     normalize: bool,
 ) -> tuple[str, ...]:
-    """The one batch Job's identity; a Section part exists only for a Section export."""
+    """The one batch Job's identity; the Section and normalize parts record those choices."""
     identity: tuple[str, ...] = (
         JobKind.EXPORT_BATCH.value,
         track_id,
@@ -925,7 +930,7 @@ def _batch_identity(
     )
     if section is not None:
         identity += (f"section:{section.start_sample}-{section.end_sample}",)
-    identity += (f"normalize:{'peak' if normalize else 'none'}",)
+    identity += (_normalize_part(normalize),)
     return identity + tuple(target.key for target in targets)
 
 

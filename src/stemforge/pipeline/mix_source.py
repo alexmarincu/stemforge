@@ -41,7 +41,7 @@ def mixer_channel_part(role: str, gain_db: float, muted: bool, soloed: bool) -> 
 
 @dataclass(frozen=True, slots=True)
 class MixSource:
-    """One version's resolved Stem masters and the set gain applied after the sum."""
+    """One version's resolved Stem masters and the Presentation gain applied after the sum."""
 
     version_key: str
     roles: tuple[str, ...]
@@ -139,7 +139,7 @@ def input_set_fingerprint(
     presentation_gain_db: float,
     files: Sequence[ManifestFile],
 ) -> str:
-    """A stable digest of the mixed masters' recorded digests and the set gain.
+    """A stable digest of the mixed masters' recorded digests and the Presentation gain.
 
     Formatting is deterministic so two resolutions of the same set agree: the
     version key, the gain at six decimal places, then each role in the order the

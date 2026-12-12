@@ -611,7 +611,7 @@ class WorkspaceService:
         template: str | None = None,
         normalize: bool = False,
     ) -> str:
-        """Submit one Export Job and return its id; ``normalize`` is remembered by Retry."""
+        """Submit one Export Job and return its id; ``normalize`` is part of the Job identity."""
         return self._export.submit_export(
             track,
             target,

@@ -7,7 +7,7 @@ set's one Presentation gain after the optional Section cut, then tags, covers,
 verifies, and commits the destination exactly as a full Export does (ADR 0025).
 On request the encoder also peak-normalizes the derived copy; a full-file mix
 reuses the post-gain sum peak stage one already measured, while a Section mix
-measures the staged Section after the set gain.
+measures the staged Section after the Artifact set's Presentation gain.
 
 The Job verifies the input-set fingerprint before writing, refuses an empty
 audible set, checks free space on both the staging and the destination volume,
@@ -56,7 +56,6 @@ from stemforge.pipeline.export_names import (
     render_export_base_name,
     section_suffix,
 )
-from stemforge.pipeline.gain import normalization_gain
 from stemforge.pipeline.mix_source import ORIGINAL_VERSION, resolve_mix_source
 
 __all__ = [
@@ -88,9 +87,10 @@ class MixdownChannel:
 class MixdownSnapshot:
     """The frozen inputs one Mixdown Job renders, independent of later edits.
 
-    ``fingerprint`` covers the version's own Stem masters and its set gain, so
-    the Job can prove the input set has not changed since submission. ``channels``
-    is in source role order and owns the per-Stem Mixer gain, mute, and solo.
+    ``fingerprint`` covers the version's own Stem masters and its Presentation
+    gain, so the Job can prove the input set has not changed since submission.
+    ``channels`` is in source role order and owns the per-Stem Mixer gain, mute,
+    and solo.
     """
 
     track_id: str
@@ -161,7 +161,7 @@ def run_mixdown_job(
     destination_dir: Path,
     destination_name: str | None = None,
     template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE,
-    normalize_peak: bool = False,
+    normalize: bool = False,
 ) -> ExportResult:
     """Render the frozen balance in two stages and commit one file.
 
@@ -169,10 +169,10 @@ def run_mixdown_job(
     snapshot at submit time; the snapshot itself carries only the frozen audio
     inputs and Section. The Job re-resolves the mix source and fails
     ``export.mixdown_source_changed`` when its fingerprint no longer matches.
-    ``normalize_peak`` scales the written copy to the shared sample-peak target
-    after the Section cut and the set gain; without a Section it reuses stage
-    one's post-gain sum peak, and with one the encoder measures the staged
-    Section.
+    ``normalize`` scales the written copy to the shared sample-peak target after
+    the Section cut and the Artifact set's Presentation gain; without a Section
+    it reuses stage one's post-gain sum peak, and with one the encoder measures
+    the staged Section.
     """
     cancel = ctx.cancel
     log = ctx.log
@@ -268,12 +268,9 @@ def run_mixdown_job(
         # the encoder measures there; a full mix already has its whole-version
         # post-gain peak and must not pay for a second measurement pass.
         normalization: PeakNormalization | None = None
-        if normalize_peak and snapshot.section is None:
-            normalization = PeakNormalization(
-                gain_db=normalization_gain(peak_dbfs),
-                peak_dbfs=peak_dbfs if math.isfinite(peak_dbfs) else None,
-            )
-        measure_peak = normalize_peak and snapshot.section is not None
+        if normalize and snapshot.section is None:
+            normalization = PeakNormalization.from_peak(peak_dbfs)
+        measure_peak = normalize and snapshot.section is not None
         emit(
             0.45,
             STAGE_MIXING,
@@ -336,7 +333,7 @@ def run_mixdown_job(
 
 
 def _post_gain_peak(peak_dbfs: float, gain_db: float) -> float:
-    """The pre-encode peak after stage two applies the set gain once.
+    """The pre-encode peak after stage two applies the Presentation gain once.
 
     Digital silence stays ``-inf`` rather than becoming a NaN when the gain is
     added; a finite sum simply shifts by the gain in decibels.
