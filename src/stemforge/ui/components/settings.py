@@ -8,7 +8,9 @@ Five sections, in this order:
   Stem count, decimal-MB size, and installed state, plus the installed and
   all-pin weight totals. An absent model offers Download through the shared
   model-consent notice; its row carries the install Job's progress, Cancel, and
-  coded failure with Retry.
+  coded failure with Retry. An installed model offers Remove weights through a
+  confirmation and deletes synchronously; a failed removal keeps the row
+  installed and shows the coded notice with Details but no Retry.
 * **Behaviour** — the Interface language selector, the persisted YouTube import
   toggle, the close/shutdown contract, and the force-quit export-partial note.
 * **Export** — the Export filename template field, token help, Reset, inline
@@ -59,11 +61,12 @@ class _ModelRow:
     failure: ui.element
     action_state: str = ""
     download: ui.button | None = None
+    remove: ui.button | None = None
     progress_label: ui.label | None = None
     cancel: ui.button | None = None
     retry: ui.button | None = None
     clear_cache: ui.button | None = None
-    failure_key: tuple[str, str | None, str | None] | None = None
+    failure_key: tuple[str, str | None, str | None, bool] | None = None
     progress_text: str | None = None
 
 
@@ -107,8 +110,10 @@ class SettingsDialog:
         self._model_total: ui.label | None = None
         self._model_rows: dict[str, _ModelRow] = {}
         self._model_failures: dict[str, JobFailure] = {}
+        self._model_removal_failures: dict[str, JobFailure] = {}
         self._reported_model_jobs: set[str] = set()
         self._consent_accept: ui.button | None = None
+        self._remove_confirm: ui.button | None = None
 
     def open(self) -> None:
         with (
@@ -220,6 +225,8 @@ class SettingsDialog:
                 button.set_enabled(not busy)
         if self._consent_accept is not None:
             self._consent_accept.set_enabled(not busy)
+        if self._remove_confirm is not None:
+            self._remove_confirm.set_enabled(not busy)
 
     def _clear_cache(self) -> None:
         if self._any_job_active():
@@ -328,10 +335,13 @@ class SettingsDialog:
         if row.action_state == state:
             if state == "download" and row.download is not None:
                 row.download.set_enabled(not busy)
+            elif state == "installed" and row.remove is not None:
+                row.remove.set_enabled(not busy)
             return
         row.action.clear()
         row.action_state = state
         row.download = None
+        row.remove = None
         row.progress_label = None
         row.progress_text = None
         row.cancel = None
@@ -347,6 +357,18 @@ class SettingsDialog:
                     .mark(f"settings-model-download-{name}")
                 )
             row.download.set_enabled(not busy)
+        elif state == "installed":
+            with row.action:
+                row.remove = (
+                    ui.button(
+                        i18n.t("settings.separation_models.remove"),
+                        on_click=lambda _=None, model=name: self._open_model_removal(model),
+                        color=None,
+                    )
+                    .props("flat no-caps")
+                    .mark(f"settings-model-remove-{name}")
+                )
+            row.remove.set_enabled(not busy)
         elif state == "progress":
             with row.action:
                 row.progress_label = (
@@ -385,8 +407,10 @@ class SettingsDialog:
         failure: JobFailure,
         *,
         busy: bool,
+        retry: bool = True,
     ) -> None:
-        key = (failure.code, failure.detail, failure.job_id)
+        """Render one coded failure under a row; retry is a download-only recovery."""
+        key = (failure.code, failure.detail, failure.job_id, retry)
         if row.failure_key != key:
             row.failure.clear()
             row.retry = None
@@ -405,15 +429,16 @@ class SettingsDialog:
                     clipboard=self._clipboard,
                     open_path=self._open_path,
                 )
-                row.retry = (
-                    ui.button(
-                        i18n.t("separation.model.retry"),
-                        on_click=lambda _=None, model=name: self._open_model_consent(model),
-                        color=None,
+                if retry:
+                    row.retry = (
+                        ui.button(
+                            i18n.t("separation.model.retry"),
+                            on_click=lambda _=None, model=name: self._open_model_consent(model),
+                            color=None,
+                        )
+                        .props("unelevated no-caps size=sm")
+                        .mark(f"settings-model-download-retry-{name}")
                     )
-                    .props("unelevated no-caps size=sm")
-                    .mark(f"settings-model-download-retry-{name}")
-                )
                 if failure.code in {errors.STORAGE_DISK_FULL, errors.STORAGE_CACHE_FULL}:
                     row.clear_cache = (
                         ui.button(
@@ -476,7 +501,11 @@ class SettingsDialog:
             elif model.installed:
                 self._model_failures.pop(model.name, None)
                 self._show_model_action(row, model.name, "installed", busy=busy)
-                self._hide_model_failure(row)
+                removal = self._model_removal_failures.get(model.name)
+                if removal is not None:
+                    self._show_model_failure(row, model.name, removal, busy=busy, retry=False)
+                else:
+                    self._hide_model_failure(row)
             elif failure is not None:
                 self._show_model_action(row, model.name, "failure", busy=busy)
                 self._show_model_failure(row, model.name, failure, busy=busy)
@@ -544,6 +573,72 @@ class SettingsDialog:
             self._model_failures[name] = JobFailure.from_error(error)
         else:
             self._model_failures.pop(name, None)
+            self._model_removal_failures.pop(name, None)
+        self._sync_job_actions()
+
+    def _open_model_removal(self, name: str) -> None:
+        """Confirm over Settings before deleting files; the action is synchronous."""
+        if self._any_job_active():
+            return
+        models = {model.name: model for model in self._service.separation_models()}
+        model: SeparationModelView | None = models.get(name)
+        if model is None or not model.installed:
+            return
+        label = formatting.separation_model_label(model)
+        size = formatting.model_size(model.total_size_bytes)
+        with (
+            ui.dialog() as dialog,
+            ui.card().classes("sf-card").mark("settings-model-remove-dialog"),
+        ):
+            ui.label(i18n.t("settings.separation_models.remove_title", model=label)).classes(
+                "sf-title"
+            ).mark("settings-model-remove-title")
+            ui.label(i18n.t("settings.separation_models.remove_body", size=size)).classes(
+                "sf-lede"
+            ).mark("settings-model-remove-body")
+            with ui.row().classes("w-full justify-end gap-2"):
+                (
+                    ui.button(
+                        i18n.t("common.cancel"),
+                        on_click=lambda: self._dismiss_model_removal(dialog),
+                        color=None,
+                    )
+                    .props("flat no-caps")
+                    .mark("settings-model-remove-cancel")
+                )
+                self._remove_confirm = (
+                    ui.button(
+                        i18n.t("settings.separation_models.remove"),
+                        on_click=lambda: self._confirm_model_removal(name, dialog),
+                    )
+                    .props("unelevated no-caps color=negative")
+                    .mark("settings-model-remove-confirm")
+                )
+        self._remove_confirm.set_enabled(not self._any_job_active())
+        dialog.open()
+
+    def _dismiss_model_removal(self, dialog: ui.dialog) -> None:
+        """Close and drop the one-shot confirmation; a later press builds a fresh one."""
+        self._remove_confirm = None
+        dialog.close()
+        dialog.delete()
+
+    def _confirm_model_removal(self, name: str, dialog: ui.dialog) -> None:
+        """Close first, then delete, so a failure renders inline under the row."""
+        self._dismiss_model_removal(dialog)
+        if self._any_job_active():
+            return
+        try:
+            freed = self._service.remove_model(name)
+        except StemForgeError as error:
+            self._model_removal_failures[name] = JobFailure.from_error(error)
+        else:
+            self._model_removal_failures.pop(name, None)
+            self._model_failures.pop(name, None)
+            toast(
+                i18n.t("settings.separation_models.removed", size=formatting.model_size(freed)),
+                type="positive",
+            )
         self._sync_job_actions()
 
     def _cancel_model_download(self, name: str) -> None:

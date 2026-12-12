@@ -675,13 +675,18 @@ lists every pinned model in pin order: one `sf-setting-row` per model with the u
 size, and **Installed** or **Not installed**. A `sf-fineprint` total under the section title reads
 **Model weights: {installed} installed · {all} for all models**; the first figure sums the installed
 pins and the second every pin, and zero installed reads 0 MB. An absent model's row carries one flat
-**Download** action; an installed row carries none until removal lands. The section has no selector
-or preferred-model marker; the Separation card remains the only place that chooses the model.
-Download opens the full model-licence notice in a `ui.dialog` over Settings, reusing the gate's
-title, summary, identity, files, notice, and consent line with **Download model** and **Cancel**;
-the notice omits the gate's **Licence details** button because the notice is already complete. One
-accepted notice covers every pinned model. Model sizes use decimal MB and are never added to the
-Cache's binary MB/GB figures. Export holds the
+**Download** action; an installed model's row carries one flat **Remove weights** action. The
+section has no selector or preferred-model marker; the Separation card remains the only place that
+chooses the model. Download opens the full model-licence notice in a `ui.dialog` over Settings,
+reusing the gate's title, summary, identity, files, notice, and consent line with **Download model**
+and **Cancel**; the notice omits the gate's **Licence details** button because the notice is already
+complete. One accepted notice covers every pinned model. Remove weights opens a plain confirmation
+over Settings: an `sf-title` naming the model, an `sf-lede` naming the decimal size and stating that
+existing Stems are kept, and the destructive **Remove weights** and flat **Cancel** actions.
+Confirming deletes that model's weight files, partial downloads, and install marker synchronously;
+the row returns to **Download**, the installed total drops, and a positive toast reports the freed
+size. Both dialog layers are the confirmation and consent layers the dialog rule allows. Model
+sizes use decimal MB and are never added to the Cache's binary MB/GB figures. Export holds the
 Export filename template: one setting row with the label and hint on the left and the text field
 plus a flat **Reset to default** on the right. Below the row, a `sf-fineprint` block lists the six
 tokens, the optional `[...]` group rule, and the doubled brace and bracket escapes; an inline
@@ -701,15 +706,18 @@ busy (input and button disabled), declined (disabled with a status line), and er
 `sf-yt-error` plus Details). The Restore list row is present with a recorded count and a flat
 enabled Clear, or empty with **Nothing to restore** and the Clear disabled; clearing it toasts
 and leaves cached audio and Recent files untouched. A model row is absent (Download), installing
-(the same model-download progress sentence as the Separation card plus **Cancel**), installed (no
-action), or failed (an inline `sf-notice` with the coded headline and action, Details, and
-**Retry download**). The installing state also mirrors an install started from the Separation card
-or the service, matched by the Job's model title. Download, Retry, and Clear cached audio are
-disabled while any Job is queued or running; Cancel stays enabled for that row's install. An
-offline failure shows the
+(the same model-download progress sentence as the Separation card plus **Cancel**), installed (flat
+**Remove weights**), or failed (an inline `sf-notice` with the coded headline and action, Details,
+and **Retry download**). The installing state also mirrors an install started from the Separation
+card or the service, matched by the Job's model title. A failed removal keeps the row installed and
+shows the same inline notice with Details but no Retry, because the model's files are still there
+and the action stays available. A later successful removal replaces that notice. Download, Remove
+weights, Retry, and Clear cached audio are disabled while any Job is queued or running; Cancel stays
+enabled for that row's install. An offline failure shows the
 existing no-connection copy. A disk-full failure also shows **Clear cached audio**. The timer updates
-the status line, action, and total in place from the Job snapshots; it never re-hashes weights or
-rebuilds the dialog, so an open Details disclosure stays open. An Export template field is default,
+the status line, action, and total in place from the Job snapshots and re-enables the actions when
+the Job ends; it never re-hashes weights or rebuilds the dialog, so an open Details disclosure stays
+open. An Export template field is default,
 valid (typing persists and re-renders the preview), or invalid (inline `sf-field-error`; the stored
 value and preview keep the last valid template). Reset restores and persists the shipped template.
 The preview follows the selected Track's title, or the fixed example when no Track is open.

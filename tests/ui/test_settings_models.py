@@ -1,11 +1,11 @@
-"""Headless tests for Settings' Separation models inventory and download action.
+"""Headless tests for Settings' Separation models inventory and model actions.
 
 Every pinned model appears once, in pin order, with its user-facing label, Stem
 count, decimal size, and installed state, plus the installed and all-pin totals.
 An absent model offers Download through the shared model-consent notice; an
-installed model offers no action until removal lands. The harness uses tiny test
-specs and an in-memory transport, so installing a model writes a few bytes under
-``tmp_path`` and never reaches the network.
+installed model offers Remove weights through a confirmation over Settings. The
+harness uses tiny test specs and an in-memory transport, so installing a model
+writes a few bytes under ``tmp_path`` and never reaches the network.
 """
 
 from __future__ import annotations
@@ -111,17 +111,14 @@ def _row_label(user, name: str) -> str:
     )
 
 
-def _assert_row_action(user, name: str, expected: str | None) -> None:
-    """An installed row carries no action; an absent row carries exactly Download."""
+def _assert_row_action(user, name: str, expected: str) -> None:
+    """One row carries exactly one action: Download, Remove weights, or neither."""
     row = only_element(user, f"settings-model-{name}")
     buttons = [
         descendant
         for descendant in row.descendants()
         if type(descendant).__name__ == "Button" and descendant.visible
     ]
-    if expected is None:
-        assert buttons == []
-        return
     assert len(buttons) == 1, f"{name} should carry exactly {expected}, found {len(buttons)}"
     assert buttons[0].text == expected
     assert any("q-select" in set(item.classes) for item in row.descendants()) is False
@@ -155,7 +152,7 @@ async def test_settings_lists_each_pinned_model_with_its_label_size_and_state(
         )
 
         expected = (
-            ("htdemucs", "Standard", "4 stems · 1 MB · Installed", None),
+            ("htdemucs", "Standard", "4 stems · 1 MB · Installed", "Remove weights"),
             ("htdemucs_ft", "Fine-tuned", "4 stems · 4 MB · Not installed", "Download"),
             ("htdemucs_6s", "Six stems", "6 stems · 2 MB · Not installed", "Download"),
         )
@@ -168,8 +165,6 @@ async def test_settings_lists_each_pinned_model_with_its_label_size_and_state(
 
         positions = _row_positions(user, tuple(name for name, _, _, _ in expected))
         assert positions == list(range(positions[0], positions[0] + len(expected)))
-
-        await user.should_not_see("Remove weights")
 
 
 async def test_opening_settings_never_re_hashes_model_weights(
@@ -239,7 +234,7 @@ async def test_the_inventory_renders_in_romanian(harness: Harness) -> None:
         }
         for name, state in expected.items():
             assert only_element(user, f"settings-model-{name}-status").text == state
-        _assert_row_action(user, "htdemucs", None)
+        _assert_row_action(user, "htdemucs", "Elimină ponderile")
         _assert_row_action(user, "htdemucs_ft", "Descarcă")
         _assert_row_action(user, "htdemucs_6s", "Descarcă")
 
@@ -406,6 +401,7 @@ async def test_a_card_started_install_appears_in_the_matching_row(tmp_path: Path
 
 
 async def test_model_actions_are_disabled_while_another_job_runs(harness: Harness) -> None:
+    harness.catalog.store("htdemucs").install_bytes(STANDARD_PAYLOAD)
     gate = threading.Event()
     started = threading.Event()
 
@@ -421,13 +417,17 @@ async def test_model_actions_are_disabled_while_another_job_runs(harness: Harnes
         async for user, _workspace_page in open_page(harness):
             await open_settings(user)
 
-            for name in ("htdemucs", "htdemucs_ft", "htdemucs_6s"):
-                assert _enabled(user, f"settings-model-download-{name}") is False
+            assert _enabled(user, "settings-model-remove-htdemucs") is False
+            assert _enabled(user, "settings-model-download-htdemucs_ft") is False
+            assert _enabled(user, "settings-model-download-htdemucs_6s") is False
 
             gate.set()
             assert await asyncio.to_thread(harness.runner.wait_idle, 10) is True
-            marker = "settings-model-download-htdemucs"
+            marker = "settings-model-remove-htdemucs"
             await _wait_for(lambda user=user, marker=marker: _enabled(user, marker) is True)
+            await _wait_for(
+                lambda user=user: _enabled(user, "settings-model-download-htdemucs_ft") is True
+            )
     finally:
         gate.set()
         harness.runner.stop(timeout=10)
@@ -479,6 +479,124 @@ async def test_an_offline_failure_shows_retry_details_and_the_installed_state(
             assert harness.catalog.store("htdemucs").is_installed() is True
     finally:
         harness.runner.stop(timeout=10)
+
+
+async def test_removing_weights_confirms_the_model_and_size_then_frees_them(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    harness.catalog.store("htdemucs").install_bytes(STANDARD_PAYLOAD)
+    harness.catalog.store("htdemucs_6s").install_bytes(SIX_STEMS_PAYLOAD)
+    toasts: list[str] = []
+    monkeypatch.setattr(
+        settings_component,
+        "toast",
+        lambda message, *, type=None: toasts.append(message),
+    )
+
+    async for user, _workspace_page in open_page(harness):
+        await open_settings(user)
+
+        user.find(marker="settings-model-remove-htdemucs").click()
+        await user.should_see(marker="settings-model-remove-dialog")
+        assert only_element(user, "settings-model-remove-title").text == (
+            "Remove Standard weights?"
+        )
+        assert only_element(user, "settings-model-remove-body").text == (
+            "This deletes 1 MB of model weights. Existing Stems are kept, "
+            "and you can download them again later."
+        )
+
+        user.find(marker="settings-model-remove-cancel").click()
+        await user.should_not_see(marker="settings-model-remove-dialog")
+        assert harness.catalog.store("htdemucs").is_installed() is True
+        assert toasts == []
+
+        user.find(marker="settings-model-remove-htdemucs").click()
+        await user.should_see(marker="settings-model-remove-dialog")
+        user.find(marker="settings-model-remove-confirm").click()
+        await user.should_not_see(marker="settings-model-remove-dialog")
+
+        assert harness.catalog.store("htdemucs").is_installed() is False
+        assert harness.catalog.store("htdemucs_ft").is_installed() is False
+        assert harness.catalog.store("htdemucs_6s").is_installed() is True
+        assert only_element(user, "settings-model-htdemucs-status").text == (
+            "4 stems · 1 MB · Not installed"
+        )
+        _assert_row_action(user, "htdemucs", "Download")
+        _assert_row_action(user, "htdemucs_6s", "Remove weights")
+        assert only_element(user, "settings-model-weights-total").text == (
+            "Model weights: 2 MB installed · 7 MB for all models"
+        )
+        assert toasts == ["Removed 1 MB of model weights."]
+
+
+async def test_a_permission_failure_keeps_the_installed_state_and_shows_details(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = harness.catalog.store("htdemucs")
+    store.install_bytes(STANDARD_PAYLOAD)
+    weight = store.path()
+    real_unlink = Path.unlink
+
+    def denied(self: Path, *args: object, **kwargs: object) -> None:
+        if self == weight:
+            raise PermissionError(errno.EACCES, "Permission denied", str(self))
+        real_unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", denied)
+
+    async for user, _workspace_page in open_page(harness):
+        await open_settings(user)
+        user.find(marker="settings-model-remove-htdemucs").click()
+        await user.should_see(marker="settings-model-remove-dialog")
+        user.find(marker="settings-model-remove-confirm").click()
+
+        await user.should_not_see(marker="settings-model-remove-dialog")
+        await user.should_see(marker="settings-model-error-htdemucs")
+        await user.should_see("StemForge can't write to")
+        assert (
+            errors.STORAGE_PERMISSION_DENIED
+            in only_element(user, "settings-model-error-details-htdemucs-code").text
+        )
+        assert only_element(user, "settings-model-htdemucs-status").text.endswith("Installed")
+        _assert_row_action(user, "htdemucs", "Remove weights")
+        assert _visible(user, "settings-model-download-retry-htdemucs") is False
+        assert store.is_installed() is True
+
+
+async def test_a_generic_store_failure_shows_the_internal_copy(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = harness.catalog.store("htdemucs")
+    store.install_bytes(STANDARD_PAYLOAD)
+    weight = store.path()
+    real_unlink = Path.unlink
+
+    def broken(self: Path, *args: object, **kwargs: object) -> None:
+        if self == weight:
+            raise OSError(errno.EIO, "Input/output error", str(self))
+        real_unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", broken)
+
+    async for user, _workspace_page in open_page(harness):
+        await open_settings(user)
+        user.find(marker="settings-model-remove-htdemucs").click()
+        await user.should_see(marker="settings-model-remove-dialog")
+        user.find(marker="settings-model-remove-confirm").click()
+
+        await user.should_see(marker="settings-model-error-htdemucs")
+        await user.should_see("Something went wrong.")
+        await user.should_see("Open the log for details, then try again.")
+        await user.should_not_see("Separation failed while processing this track.")
+        assert (
+            errors.INTERNAL_UNEXPECTED
+            in only_element(user, "settings-model-error-details-htdemucs-code").text
+        )
+        assert only_element(user, "settings-model-htdemucs-status").text.endswith("Installed")
+        _assert_row_action(user, "htdemucs", "Remove weights")
+        assert _visible(user, "settings-model-download-retry-htdemucs") is False
+        assert store.is_installed() is True
 
 
 async def test_a_disk_full_failure_offers_clear_cached_audio(
