@@ -44,6 +44,10 @@ class MixerCard:
         self._current_track_id: str | None = None
         self._readouts: dict[str, ui.label] = {}
         self._rows: dict[str, ui.element] = {}
+        self._card: ui.element | None = None
+        self._badge_row: ui.element | None = None
+        self._clipping_badge: ui.label | None = None
+        self._clipping = False
 
     @ui.refreshable_method
     def build(
@@ -74,6 +78,7 @@ class MixerCard:
         self._current_track_id = track.track_id
         self._readouts = {}
         self._rows = {}
+        self._clipping = clipping
         classes = "sf-card sf-mixer"
         if source_on:
             classes += " is-active"
@@ -83,14 +88,17 @@ class MixerCard:
             classes += " is-unavailable"
         if clipping:
             classes += " is-clipping"
-        with ui.element("section").classes(classes).mark("mixer-card", "mixer"):
+        with ui.element("section").classes(classes).mark("mixer-card", "mixer") as card:
+            self._card = card
             with ui.element("div").classes("sf-mixer-head"):
                 ui.label(i18n.t("page.mixer_title")).classes("sf-card-title")
-                with ui.element("div").classes("sf-mixer-badge"):
+                with ui.element("div").classes("sf-mixer-badge") as badge_row:
+                    self._badge_row = badge_row
+                    self._clipping_badge = None
                     if updating:
                         ui.label(i18n.t("page.mixer_updating")).mark("mixer-badge-updating")
                     if clipping:
-                        ui.label(i18n.t("page.mixer_clipping")).mark("mixer-badge-clipping")
+                        self._clipping_badge = self._badge()
                 export_mixdown = (
                     ui.button(
                         i18n.t("page.mixer_export_mixdown"),
@@ -263,6 +271,34 @@ class MixerCard:
                 remove=None if item == role else "is-selected",
             )
 
+    def set_clipping(self, clipping: bool) -> None:
+        """Show or hide the Clipping badge without rebuilding the card.
+
+        A gain drag emits one change per step, so a rebuild here would drop the
+        slider under the pointer; the badge and the card class change in place
+        instead.
+        """
+        if clipping == self._clipping:
+            return
+        self._clipping = clipping
+        if self._card is not None:
+            self._card.classes(
+                add="is-clipping" if clipping else None,
+                remove=None if clipping else "is-clipping",
+            )
+        if self._badge_row is None:
+            return
+        if clipping:
+            with self._badge_row:
+                self._clipping_badge = self._badge()
+        elif self._clipping_badge is not None:
+            self._clipping_badge.delete()
+            self._clipping_badge = None
+
+    def _badge(self) -> ui.label:
+        """The Clipping badge, so its copy and marker are built one way."""
+        return ui.label(i18n.t("page.mixer_clipping")).mark("mixer-badge-clipping")
+
     def _toggle(
         self,
         role: str,
@@ -305,5 +341,6 @@ class MixerCard:
         on_gain(role, gain_db)
 
     def _reset(self, on_reset: Callable[[], None]) -> None:
+        # The page owns the state and rebuilds the detail with it; a local
+        # ``build.refresh()`` would replay this build's stale gain arguments.
         on_reset()
-        self.build.refresh()

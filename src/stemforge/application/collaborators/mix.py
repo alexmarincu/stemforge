@@ -21,7 +21,7 @@ import threading
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Final
+from typing import TYPE_CHECKING, Final
 from urllib.parse import quote
 
 from stemforge import errors
@@ -39,10 +39,14 @@ from stemforge.engines.media import MediaTool, MixFormat, MixResult, StemMixInpu
 from stemforge.errors import JobCancelled, StemForgeError
 from stemforge.pipeline.mix_source import (
     MixSource,
+    mix_measurement_identity,
     mix_source_roles,
     mixer_channel_part,
     resolve_mix_source,
 )
+
+if TYPE_CHECKING:
+    from stemforge.pipeline.mixdown_job import MixdownSnapshot
 
 logger = logging.getLogger(__name__)
 
@@ -69,12 +73,17 @@ class _MixSession:
 
 @dataclass(frozen=True, slots=True)
 class _MixRequest:
-    """What one worker renders; the key is stable for this exact request."""
+    """What one worker renders; the key is stable for this exact request.
+
+    ``measurement_identity`` names the input set and balance, so the peak this
+    worker measures can be matched against the state the card or sheet shows.
+    """
 
     key: str
     source: MixSource
     inputs: tuple[StemMixInput, ...]
     destination: Path
+    measurement_identity: str
 
 
 class MixPreviewService:
@@ -142,6 +151,7 @@ class MixPreviewService:
                 url=session.target.url,
                 status="rendering",
                 clip_peak_dbfs=session.target.clip_peak_dbfs,
+                measurement_identity=session.target.measurement_identity,
             )
             timer = threading.Timer(
                 self._debounce_s,
@@ -196,6 +206,35 @@ class MixPreviewService:
             version_key=version_key,
         )
 
+    def mix_preview_clip_peak(
+        self,
+        track: Track,
+        version_key: str,
+        state: MixerState,
+    ) -> float | None:
+        """The measured post-gain sum peak for exactly this balance and input set.
+
+        ``None`` is the accepted "not measured yet" answer: a render that is
+        pending, failed, or belongs to another balance or input set must not
+        lend its peak to what the user now has.
+        """
+        source = self._resolve(track, version_key)
+        if source is None:
+            return None
+        identity = mix_measurement_identity(source.fingerprint, state.channel_parts(source.roles))
+        return self._measured_peak(track.track_id, identity)
+
+    def mixdown_clip_peak(self, snapshot: MixdownSnapshot) -> float | None:
+        """The measured peak for the exact input set and balance a sheet froze."""
+        return self._measured_peak(snapshot.track_id, snapshot.measurement_identity)
+
+    def _measured_peak(self, track_id: str, identity: str) -> float | None:
+        with self._lock:
+            session = self._sessions.get(track_id)
+            if session is None or session.target.measurement_identity != identity:
+                return None
+            return session.target.clip_peak_dbfs
+
     # -- resolution ---------------------------------------------------------
 
     def _resolve(self, track: Track, version_key: str) -> MixSource | None:
@@ -227,11 +266,16 @@ class MixPreviewService:
                 )
             )
         destination = self._artifacts.tmp_dir / f"{key}{MixFormat.FLAC.suffix}"
+        measurement_identity = mix_measurement_identity(
+            source.fingerprint,
+            ((item.role, item.gain_db, item.muted, item.soloed) for item in inputs),
+        )
         return _MixRequest(
             key=key,
             source=source,
             inputs=tuple(inputs),
             destination=destination,
+            measurement_identity=measurement_identity,
         )
 
     # -- worker -------------------------------------------------------------
@@ -276,13 +320,13 @@ class MixPreviewService:
             logger.exception("mix preview render failed")
             self._fail(track_id, generation, errors.INTERNAL_UNEXPECTED, result)
             return
-        self._complete(track_id, generation, request.key, result)
+        self._complete(track_id, generation, request, result)
 
     def _complete(
         self,
         track_id: str,
         generation: int,
-        key: str,
+        request: _MixRequest,
         result: MixResult,
     ) -> None:
         url = _media_url(self._artifacts.root, result.path)
@@ -303,10 +347,11 @@ class MixPreviewService:
             if previous is not None and previous != result.path:
                 _remove(previous)
             session.target = MixPreviewTarget(
-                key=key,
+                key=request.key,
                 url=url,
                 status="ready",
                 clip_peak_dbfs=result.peak_dbfs,
+                measurement_identity=request.measurement_identity,
             )
 
     def _fail(
@@ -329,6 +374,7 @@ class MixPreviewService:
                 status="failed",
                 clip_peak_dbfs=session.target.clip_peak_dbfs,
                 error_code=error_code,
+                measurement_identity=session.target.measurement_identity,
             )
         if result is not None:
             self._remove_unless_current(track_id, result.path)

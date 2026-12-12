@@ -56,7 +56,11 @@ from stemforge.pipeline.export_names import (
     render_export_base_name,
     section_suffix,
 )
-from stemforge.pipeline.mix_source import ORIGINAL_VERSION, resolve_mix_source
+from stemforge.pipeline.mix_source import (
+    ORIGINAL_VERSION,
+    mix_measurement_identity,
+    resolve_mix_source,
+)
 
 __all__ = [
     "MixdownChannel",
@@ -108,6 +112,21 @@ class MixdownSnapshot:
     def target_key(self) -> str:
         """The synthetic export target key the manifest records."""
         return f"mixdown:{self.version_key}"
+
+    @property
+    def measurement_identity(self) -> str:
+        """The input set and balance this snapshot exports, as one digest.
+
+        The Mixdown sheet compares this with the Preview's recorded measurement
+        so a warning can only describe the frozen snapshot it will write.
+        """
+        return mix_measurement_identity(
+            self.fingerprint,
+            (
+                (channel.role, channel.gain_db, channel.muted, channel.soloed)
+                for channel in self.channels
+            ),
+        )
 
     @property
     def audible_roles(self) -> tuple[str, ...]:

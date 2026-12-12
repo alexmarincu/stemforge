@@ -1684,6 +1684,42 @@ async def test_a_neutral_mix_can_clip_and_a_quiet_replacement_clears_the_badge(
         assert "is-clipping" not in _classes(user, "mixer-card")
 
 
+async def test_a_pending_replacement_hides_the_badge_in_the_same_turn_and_restores_it(
+    tmp_path: Path,
+) -> None:
+    harness = Harness(
+        root=tmp_path,
+        media=FakeMedia(duration_s=DURATION_S, mix_peak_dbfs=3.0),
+    )
+    harness.add_separation()
+    async for user, workspace_page in _open_page(harness):
+        await _select_track(user)
+
+        user.find(marker="mixer-toggle").click()
+        first = await _wait_mix(harness)
+        await _poll(user, workspace_page)
+        assert first.status == "ready"
+        assert _only(user, "mixer-badge-clipping").text == "Clipping"
+
+        card = _only(user, "mixer-card")
+        gate = harness.media.block_mixing()
+        await _set_gain(user, "vocals", -6)
+
+        assert harness.service.mix_preview_target(TRACK_ID).status == "rendering"
+        assert _count(user, "mixer-badge-clipping") == 0
+        assert "is-clipping" not in _classes(user, "mixer-card")
+        # The same card element survives, so the drag that moved the slider
+        # never lost the control under the pointer.
+        assert _only(user, "mixer-card") is card
+
+        gate.set()
+        second = await _wait_new_mix(harness, first.key)
+        await _poll(user, workspace_page)
+
+        assert second.status == "ready"
+        assert _only(user, "mixer-badge-clipping").text == "Clipping"
+
+
 async def test_muting_and_soloing_while_off_update_state_without_a_render(
     harness: Harness,
 ) -> None:

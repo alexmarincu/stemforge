@@ -34,7 +34,7 @@ from stemforge.jobs.runner import JobRunner
 from stemforge.platform import preflight
 from stemforge.platform.paths import AppPaths
 from stemforge.settings import SettingsStore
-from stemforge.ui import page
+from stemforge.ui import formatting, page
 
 pytestmark = pytest.mark.ui
 
@@ -788,6 +788,129 @@ async def test_a_positive_post_gain_peak_warns_and_never_blocks(
         await user.should_not_see(marker="export-sheet", retries=20)
         await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
         assert (destination / "Clipped.wav").is_file()
+
+
+async def test_a_sheet_opened_during_a_pending_replacement_shows_no_stale_warning(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        await _with_separation(harness, user, workspace_page, track_id)
+        harness.media.mix_peak_dbfs = 3.0
+        user.find(marker="mixer-toggle").click()
+        target = await _wait_mix(harness)
+        assert target.clip_peak_dbfs == 3.0
+        with user:
+            workspace_page.poll()
+        await user.should_see(marker="mixer-badge-clipping")
+
+        gate = harness.media.block_mixing()
+        await _set_gain(user, "vocals", -6)
+
+        assert harness.service.mix_preview_target(track_id).status == "rendering"
+        assert _count(user, "mixer-badge-clipping") == 0
+
+        user.find(marker="mixer-export").click()
+        await user.should_see(marker="export-sheet")
+        assert _count(user, "export-mixdown-clipping") == 0
+        assert _only(user, "export-mixdown-gain-vocals").text == formatting.format_gain_db(-6.0)
+        gate.set()
+        await _wait_mix(harness)
+
+
+async def test_a_failed_replacement_shows_no_warning_for_the_new_balance(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        await _with_separation(harness, user, workspace_page, track_id)
+        harness.media.mix_peak_dbfs = 3.0
+        user.find(marker="mixer-toggle").click()
+        target = await _wait_mix(harness)
+        assert target.clip_peak_dbfs == 3.0
+        with user:
+            workspace_page.poll()
+        await user.should_see(marker="mixer-badge-clipping")
+
+        harness.media.fail_mix = StemForgeError(errors.MEDIA_ENCODE_FAILED, "forced mix failure")
+        user.find(marker="mixer-mute-vocals").click()
+        await asyncio.sleep(0)
+        failed = await _wait_mix(harness)
+
+        assert failed.status == "failed"
+        with user:
+            workspace_page.poll()
+        assert _count(user, "mixer-badge-clipping") == 0
+
+        user.find(marker="mixer-export").click()
+        await user.should_see(marker="export-sheet")
+        assert _count(user, "export-mixdown-clipping") == 0
+
+
+async def test_choosing_another_location_keeps_the_frozen_identity_for_the_warning(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        await _with_separation(harness, user, workspace_page, track_id)
+        harness.media.mix_peak_dbfs = 3.0
+        user.find(marker="mixer-toggle").click()
+        target = await _wait_mix(harness)
+        assert target.clip_peak_dbfs == 3.0
+        with user:
+            workspace_page.poll()
+
+        destination = harness.root / "exports"
+        destination.mkdir()
+        harness.save_backend.results = [str(destination / "Blocked.wav")]
+        harness.media.encode_error = StemForgeError(
+            errors.EXPORT_WRITE_FAILED,
+            "forced destination failure",
+            retryable=True,
+        )
+        user.find(marker="mixer-export").click()
+        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-mixdown-clipping")
+        user.find(marker="export-confirm").click()
+        await user.should_not_see(marker="export-sheet", retries=20)
+        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await user.should_see(marker="export-failure", retries=20)
+
+        gate = harness.media.block_mixing()
+        await _set_gain(user, "vocals", -6)
+        assert harness.service.mix_preview_target(track_id).status == "rendering"
+
+        user.find(marker="export-choose-folder").click()
+        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-mixdown-clipping")
+        assert _only(user, "export-mixdown-gain-vocals").text == formatting.format_gain_db(0.0)
+        gate.set()
+        await _wait_mix(harness)
+
+
+async def test_turning_the_mixer_off_and_quieting_the_balance_shows_no_warning(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        await _with_separation(harness, user, workspace_page, track_id)
+        harness.media.mix_peak_dbfs = 3.0
+        user.find(marker="mixer-toggle").click()
+        target = await _wait_mix(harness)
+        assert target.clip_peak_dbfs == 3.0
+        with user:
+            workspace_page.poll()
+        await user.should_see(marker="mixer-badge-clipping")
+
+        user.find(marker="mixer-toggle").click()
+        await asyncio.sleep(0)
+        user.find(marker="mixer-mute-vocals").click()
+        await asyncio.sleep(0)
+
+        assert _count(user, "mixer-badge-clipping") == 0
+        user.find(marker="mixer-export").click()
+        await user.should_see(marker="export-sheet")
+        assert _count(user, "export-mixdown-clipping") == 0
 
 
 async def test_the_mixdown_sheet_offers_peak_normalize_off_by_default(
