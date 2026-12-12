@@ -5,6 +5,11 @@ measures the set's sample peak once it is complete. If the loudest sample exceed
 0 dBFS, the whole set records one gain that brings that peak to -1.0 dBFS;
 otherwise the gain is ``0``. The gain is metadata only: preview and export
 encoders apply it, and master float32 WAVs are never attenuated in place.
+
+An Export may additionally choose Peak normalize, an explicit per-Export gain
+that brings the selection's sample peak to the same ``PEAK_TARGET_DBFS`` after
+the Section cut and the set's Presentation gain. It is applied once to the
+derived copy and never written into an Artifact (ADR 0025).
 """
 
 from __future__ import annotations

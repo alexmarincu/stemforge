@@ -615,7 +615,13 @@ empty state, and toasts. A failed entry after confirmation adds a warning toast 
 count; a full restore closes without a toast. A record with no valid entries shows neither
 the modal nor a note and is pruned. The single-mode Export sheet's Imported file block reuses
 the summary column and places one flat action at its start; it is secondary to the format choice
-and the Export button.
+and the Export button. Below the format list and above the summary, every single, Section, and
+Batch mode carries one `sf-export-normalize` checkbox: **Normalize peak to −1 dBFS** for a
+single Export or a single Section, **Normalize set peak to −1 dBFS** for a Batch or Section
+Batch, with the `sf-fineprint` hint "Brings the loudest sample to −1 dBFS. MP3 can decode
+slightly above it." The choice is off by default, remembered per Track for the session alongside
+the format, survives a format or scope re-render, and is disabled while the sheet is busy or a
+save dialog is open.
 Section mode replaces that block with the Section facts (In, Out, Length) and, when the version
 has batch targets, a `sf-export-scope` group of two `sf-control` choices: This output and All
 outputs in this version. The chosen scope carries `is-active` and `aria-pressed`; switching to
@@ -639,8 +645,8 @@ one file. The sheet freezes the balance when it opens, so editing the Mixer unde
 change what it will submit.
 
 **Classes.** `sf-export-modal`, `sf-export-body`, `sf-export-footer`, `sf-export-confirm`,
-`sf-imported-action`, `sf-export-scope`, `sf-export-section-facts`, `sf-export-batch-names`,
-`sf-export-batch-name`; `sf-mixdown-balance`,
+`sf-imported-action`, `sf-export-scope`, `sf-export-section-facts`, `sf-export-normalize`,
+`sf-export-batch-names`, `sf-export-batch-name`; `sf-mixdown-balance`,
 `sf-mixdown-row`, `is-muted`, `sf-mixdown-stem`, `sf-mixdown-db`, `sf-mixdown-state`; `sf-settings`,
 `sf-about`, `sf-about-mark`, `sf-licence-text`; `sf-youtube-modal`, `sf-gate`,
 `sf-gate-title`, `sf-gate-summary`, `sf-gate-meta`, `sf-gate-notice`; `sf-restore-modal`,
