@@ -14,7 +14,7 @@ import math
 import re
 import struct
 import subprocess
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -451,6 +451,11 @@ def _read_samples(ffmpeg: Path, path: Path) -> tuple[float, ...]:
     assert proc.returncode == 0
     count = len(proc.stdout) // 4
     return struct.unpack(f"<{count}f", proc.stdout[: count * 4])
+
+
+def _sample_peak_dbfs(samples: Sequence[float]) -> float:
+    peak = max((abs(sample) for sample in samples), default=0.0)
+    return 20 * math.log10(peak) if peak > 0.0 else float("-inf")
 
 
 def _peak_dbfs(ffmpeg: Path, path: Path) -> float:
@@ -1293,6 +1298,80 @@ def test_measure_waveform_is_deterministic(tool: FfmpegTool, fixtures: Fixtures)
     second = _measured_peaks(tool, fixtures.stereo_44100_3s)
 
     assert first == second
+
+
+# --- sample peak -----------------------------------------------------------
+
+
+@pytest.mark.parametrize("name", ["stereo_44100_1s", "flac_native", "mp3_native"])
+def test_measure_peak_matches_the_decoded_sample_peak(
+    tool: FfmpegTool, fixtures: Fixtures, name: str
+) -> None:
+    path = getattr(fixtures, name)
+    expected = _sample_peak_dbfs(_read_samples(_ffmpeg_of(tool), path))
+
+    measured = tool.measure_peak(path, cancel=CancelToken(), log=_logger())
+
+    assert measured == pytest.approx(expected, abs=0.01)
+
+
+def test_measure_peak_honours_the_section_boundaries(tool: FfmpegTool, fixtures: Fixtures) -> None:
+    start, end = 22_050, 55_125
+    samples = _read_samples(_ffmpeg_of(tool), fixtures.ramp_44100_3s)
+    expected = _sample_peak_dbfs(samples[start * 2 : end * 2])
+
+    measured = tool.measure_peak(
+        fixtures.ramp_44100_3s,
+        section=Section(start, end),
+        cancel=CancelToken(),
+        log=_logger(),
+    )
+
+    assert measured == pytest.approx(expected, abs=0.01)
+
+
+def test_measure_peak_applies_the_gain_before_measuring(
+    tool: FfmpegTool, fixtures: Fixtures
+) -> None:
+    expected = _sample_peak_dbfs(_read_samples(_ffmpeg_of(tool), fixtures.stereo_44100_1s)) - 6.0
+
+    measured = tool.measure_peak(
+        fixtures.stereo_44100_1s,
+        gain_db=-6.0,
+        cancel=CancelToken(),
+        log=_logger(),
+    )
+
+    assert measured == pytest.approx(expected, abs=0.01)
+
+
+def test_measure_peak_reports_digital_silence(tool: FfmpegTool, fixtures: Fixtures) -> None:
+    measured = tool.measure_peak(fixtures.silence_44100_1s, cancel=CancelToken(), log=_logger())
+
+    assert measured == float("-inf")
+
+
+def test_a_pre_cancelled_peak_measurement_never_starts_ffmpeg(
+    tool: FfmpegTool, fixtures: Fixtures
+) -> None:
+    cancel = CancelToken()
+    cancel.cancel()
+
+    with pytest.raises(errors.JobCancelled):
+        tool.measure_peak(fixtures.stereo_44100_1s, cancel=cancel, log=_logger())
+
+
+def test_measure_peak_requires_a_canonical_source_for_a_section(
+    tool: FfmpegTool, fixtures: Fixtures
+) -> None:
+    with pytest.raises(errors.StemForgeError) as non_canonical:
+        tool.measure_peak(
+            fixtures.stereo_48000_3s,
+            section=Section(22_050, 55_125),
+            cancel=CancelToken(),
+            log=_logger(),
+        )
+    _assert_coded(non_canonical, errors.MEDIA_VALIDATION_FAILED)
 
 
 # --- mixer ----------------------------------------------------------------

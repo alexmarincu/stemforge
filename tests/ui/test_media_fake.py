@@ -11,6 +11,7 @@ from media_fake import FakeMedia, MediaProfile
 
 from stemforge import errors
 from stemforge.domain.cancellation import CancelToken
+from stemforge.domain.section import Section
 from stemforge.engines.media import MediaTool, MixFormat, StemMixInput
 from stemforge.errors import StemForgeError
 
@@ -82,6 +83,24 @@ def test_extract_cover_returns_a_real_staged_cover(tmp_path) -> None:
 
 def test_extract_cover_returns_none_without_configured_art(tmp_path) -> None:
     assert FakeMedia().extract_cover(tmp_path / "Song.wav", tmp_path / "staging") is None
+
+
+def test_measure_peak_records_the_request_and_returns_the_configured_peak(
+    tmp_path: Path,
+) -> None:
+    fake = FakeMedia(measured_peak_dbfs=-7.5)
+    source = tmp_path / "Song.wav"
+
+    measured = fake.measure_peak(
+        source,
+        section=Section(1, 2),
+        gain_db=-3.0,
+        cancel=CancelToken(),
+        log=_LOGGER,
+    )
+
+    assert measured == -7.5
+    assert fake.measure_peak_calls == [(source, Section(1, 2), -3.0)]
 
 
 def _stem(tmp_path: Path, role: str, payload: bytes) -> StemMixInput:

@@ -61,6 +61,7 @@ class FakeSaveBackend:
         self.results = list(results)
         self.calls: list[tuple[str, str | None, tuple[str, ...]]] = []
         self.requested = threading.Event()
+        self.gate: threading.Event | None = None
 
     async def save_file(
         self,
@@ -71,6 +72,8 @@ class FakeSaveBackend:
     ) -> Sequence[str] | None:
         self.calls.append((default_name, directory, file_types))
         self.requested.set()
+        if self.gate is not None:
+            await asyncio.to_thread(self.gate.wait, 10)
         if not self.results:
             return None
         result = self.results.pop(0)
@@ -774,6 +777,8 @@ async def test_a_positive_post_gain_peak_warns_and_never_blocks(
         await user.should_see(marker="export-sheet")
         await user.should_see(marker="export-mixdown-clipping")
         await user.should_see(i18n.t("export.mixdown.clipping"))
+        assert _only(user, "export-normalize").value is False
+        assert _count(user, "export-mixdown-normalize-note") == 0
         assert _enabled(user, "export-confirm") is True
 
         destination = harness.root / "exports"
@@ -783,6 +788,202 @@ async def test_a_positive_post_gain_peak_warns_and_never_blocks(
         await user.should_not_see(marker="export-sheet", retries=20)
         await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
         assert (destination / "Clipped.wav").is_file()
+
+
+async def test_the_mixdown_sheet_offers_peak_normalize_off_by_default(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        await _with_separation(harness, user, workspace_page, track_id)
+
+        user.find(marker="mixer-export").click()
+        await user.should_see(marker="export-sheet")
+
+        checkbox = _only(user, "export-normalize")
+        assert checkbox.value is False
+        assert checkbox.text == i18n.t("export.normalize.label")
+        assert _only(user, "export-normalize-hint").text == i18n.t("export.normalize.hint")
+        assert _count(user, "export-mixdown-normalize-note") == 0
+
+        user.find(marker="export-format-flac24").click()
+        await asyncio.sleep(0)
+        assert _only(user, "export-normalize").value is False
+
+        user.find(marker="export-normalize").click()
+        await asyncio.sleep(0)
+        assert _only(user, "export-normalize").value is True
+        user.find(marker="export-format-mp3_320").click()
+        await asyncio.sleep(0)
+        assert _only(user, "export-normalize").value is True
+
+
+async def test_a_quiet_mixdown_with_normalization_shows_the_note(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        await _with_separation(harness, user, workspace_page, track_id)
+
+        user.find(marker="mixer-export").click()
+        await user.should_see(marker="export-sheet")
+        user.find(marker="export-normalize").click()
+        await asyncio.sleep(0)
+
+        note = _only(user, "export-mixdown-normalize-note")
+        assert note.text == i18n.t("export.normalize.mixdown_note")
+        assert "sf-fineprint" in note.classes
+        assert _count(user, "export-mixdown-clipping") == 0
+        assert _enabled(user, "export-confirm") is True
+
+
+async def test_a_hot_mixdown_with_normalization_shows_the_note_instead_of_the_warning(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        await _with_separation(harness, user, workspace_page, track_id)
+        harness.media.mix_peak_dbfs = 3.0
+        user.find(marker="mixer-toggle").click()
+        target = await _wait_mix(harness)
+        assert target.clip_peak_dbfs == 3.0
+        with user:
+            workspace_page.poll()
+
+        user.find(marker="mixer-export").click()
+        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-mixdown-clipping")
+        assert _count(user, "export-mixdown-normalize-note") == 0
+
+        user.find(marker="export-normalize").click()
+        await asyncio.sleep(0)
+        await user.should_see(marker="export-mixdown-normalize-note")
+        await user.should_not_see(marker="export-mixdown-clipping", retries=20)
+        assert _only(user, "export-mixdown-normalize-note").text == i18n.t(
+            "export.normalize.mixdown_note"
+        )
+        assert _enabled(user, "export-confirm") is True
+
+
+async def test_the_mixdown_normalization_choice_reaches_the_job_and_retry(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        await _with_separation(harness, user, workspace_page, track_id)
+        destination = harness.root / "exports"
+        destination.mkdir()
+        harness.save_backend.results = [str(destination / "Normalized.wav")]
+        harness.media.encode_error = StemForgeError(
+            errors.MEDIA_ENCODE_FAILED,
+            "forced encode failure",
+            retryable=True,
+        )
+
+        user.find(marker="mixer-export").click()
+        await user.should_see(marker="export-sheet")
+        user.find(marker="export-normalize").click()
+        await asyncio.sleep(0)
+        user.find(marker="export-confirm").click()
+        await user.should_not_see(marker="export-sheet", retries=20)
+        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await user.should_see(marker="export-failure", retries=20)
+
+        assert len(harness.save_backend.calls) == 1
+        assert [gain for _, _, gain, _ in harness.media.export_calls] == [pytest.approx(2.0)]
+
+        harness.media.encode_error = None
+        user.find(marker="export-retry").click()
+        await _finish_jobs(harness, user, workspace_page, expected_jobs=3)
+
+        assert len(harness.save_backend.calls) == 1
+        assert [gain for _, _, gain, _ in harness.media.export_calls] == [
+            pytest.approx(2.0),
+            pytest.approx(2.0),
+        ]
+        exports = [job for job in harness.runner.jobs() if job.kind.value == "export"]
+        succeeded = next(job for job in exports if job.state.value == "succeeded")
+        manifest = json.loads(succeeded.result_keys["manifest"])
+        assert manifest["gain_db"] == 0.0
+        assert manifest["normalization"] == "peak"
+        assert manifest["normalization_target_dbfs"] == -1.0
+        assert manifest["normalization_peak_dbfs"] == pytest.approx(-3.0)
+        assert manifest["normalization_gain_db"] == pytest.approx(2.0)
+        assert manifest["applied_gain_db"] == pytest.approx(2.0)
+        assert manifest["mixdown"]["peak_dbfs"] == pytest.approx(-3.0)
+        assert (destination / "Normalized.wav").is_file()
+        await user.should_see(marker="export-success", retries=20)
+
+
+async def test_mixdown_peak_normalize_is_remembered_per_track(harness: Harness) -> None:
+    async for user, workspace_page in _open_page(harness):
+        first_id = await _import(harness, user, workspace_page, "First.wav")
+        await _with_separation(harness, user, workspace_page, first_id)
+        user.find(marker="mixer-export").click()
+        await user.should_see(marker="export-sheet")
+        user.find(marker="export-normalize").click()
+        await asyncio.sleep(0)
+        assert _only(user, "export-normalize").value is True
+        user.find(marker="export-cancel").click()
+        await user.should_not_see(marker="export-sheet", retries=20)
+
+        await _import(harness, user, workspace_page, "Second.wav")
+        second_id = next(
+            track.track_id
+            for track in harness.service.snapshot().tracks
+            if track.track_id != first_id
+        )
+        second_source = next(
+            track.source_id
+            for track in harness.service.snapshot().tracks
+            if track.track_id == second_id
+        )
+        user.find(marker=f"track-row-{second_id}").click()
+        await user.should_see("Local file · Second.wav")
+        harness.add_separation(second_source)
+        user.find(marker=f"track-row-{second_id}").click()
+        await user.should_see(marker="mixer-export")
+
+        user.find(marker="mixer-export").click()
+        await user.should_see(marker="export-sheet")
+        assert _only(user, "export-normalize").value is False
+        user.find(marker="export-cancel").click()
+        await user.should_not_see(marker="export-sheet", retries=20)
+
+        user.find(marker=f"track-row-{first_id}").click()
+        await user.should_see("Local file · First.wav")
+        await user.should_see(marker="mixer-export")
+        user.find(marker="mixer-export").click()
+        await user.should_see(marker="export-sheet")
+        assert _only(user, "export-normalize").value is True
+
+
+async def test_mixdown_peak_normalize_is_disabled_while_the_save_dialog_is_open(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        await _with_separation(harness, user, workspace_page, track_id)
+        destination = harness.root / "exports"
+        destination.mkdir()
+        harness.save_backend.results = [str(destination / "Song - Mixdown.wav")]
+        harness.save_backend.gate = threading.Event()
+
+        user.find(marker="mixer-export").click()
+        await user.should_see(marker="export-sheet")
+        assert _enabled(user, "export-normalize") is True
+
+        user.find(marker="export-confirm").click()
+        assert await asyncio.to_thread(harness.save_backend.requested.wait, 5)
+        assert _enabled(user, "export-normalize") is False
+
+        gate = harness.save_backend.gate
+        assert gate is not None
+        harness.save_backend.gate = None
+        gate.set()
+        await user.should_not_see(marker="export-sheet", retries=20)
+        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        assert (destination / "Song - Mixdown.wav").is_file()
 
 
 async def test_an_empty_audible_set_is_refused_before_a_job(harness: Harness) -> None:

@@ -88,10 +88,12 @@ class FakeMedia:
         fail_mix: StemForgeError | None = None,
         waveform_peaks: Sequence[float] | None = None,
         fail_waveform: StemForgeError | None = None,
+        measured_peak_dbfs: float | None = None,
     ) -> None:
         self.duration_s = duration_s
         self.title = title
         self.reported_peak_dbfs = peak_dbfs
+        self.measured_peak_dbfs = peak_dbfs if measured_peak_dbfs is None else measured_peak_dbfs
         self.mix_peak_dbfs = mix_peak_dbfs
         self.fail_mix = fail_mix
         self.fail_waveform = fail_waveform
@@ -109,6 +111,7 @@ class FakeMedia:
         self.encode_started = threading.Event()
         self.encode_calls = 0
         self.export_calls: list[tuple[Path, ExportFormat, float, Section | None]] = []
+        self.measure_peak_calls: list[tuple[Path, Section | None, float]] = []
         self.fail_source_names: set[str] = set()
         self.probed: list[tuple[Path, MediaInfo]] = []
         self.decode_started = threading.Event()
@@ -270,6 +273,20 @@ class FakeMedia:
             duration_s=self.duration_s,
             peaks=tuple(peaks),
         )
+
+    def measure_peak(
+        self,
+        path: Path,
+        *,
+        section: Section | None = None,
+        gain_db: float = 0.0,
+        cancel: CancelToken,
+        log: logging.Logger,
+    ) -> float:
+        del log
+        cancel.check()
+        self.measure_peak_calls.append((path, section, gain_db))
+        return self.measured_peak_dbfs
 
     def mix_stems(
         self,

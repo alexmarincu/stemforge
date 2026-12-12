@@ -4,7 +4,9 @@ One adapter owns every FFmpeg/ffprobe invocation in the application. It
 validates what it produced with ffprobe before returning, writes only
 ``<name>.partial.<ext>`` files and renames them into place, raises coded
 :class:`~stemforge.errors.StemForgeError` values, and never touches manifests or
-the Workspace.
+the Workspace. A peak measurement cuts the optional Section before applying the
+Presentation gain, so it matches the audio an Export writes; the result is a
+sample peak.
 
 Policy: canonical audio, preview, export, the 30-minute cap, and ADR 0001.
 """
@@ -328,6 +330,16 @@ class MediaTool(Protocol):
     def measure_waveform(
         self, path: Path, *, cancel: CancelToken, log: logging.Logger
     ) -> WaveformMeasurement: ...
+
+    def measure_peak(
+        self,
+        path: Path,
+        *,
+        section: Section | None = None,
+        gain_db: float = 0.0,
+        cancel: CancelToken,
+        log: logging.Logger,
+    ) -> float: ...
 
     def mix_stems(
         self,
@@ -764,6 +776,59 @@ class FfmpegTool:
             peaks=tuple(_linear_peak(value) for value in buckets),
         )
 
+    def measure_peak(
+        self,
+        path: Path,
+        *,
+        section: Section | None = None,
+        gain_db: float = 0.0,
+        cancel: CancelToken,
+        log: logging.Logger,
+    ) -> float:
+        """Measure the exact sample peak of a file, in dBFS.
+
+        The optional Section is cut before ``gain_db`` is applied, so the
+        measurement matches the audio an export would write. Digital silence is
+        ``-inf``. The result is a sample peak, not true peak. One ``astats``
+        decode supplies the peak; a failed or timed-out measurement raises the
+        retryable media-encode error.
+        """
+        cancel.check()
+        source = self.probe(path)
+        section = _validated_section(path, source, section)
+        argv = [
+            str(self.ffmpeg),
+            "-hide_banner",
+            "-nostats",
+            "-v",
+            "info",
+            "-nostdin",
+            "-i",
+            str(path),
+            "-map",
+            "0:a:0",
+            "-af",
+            f"{_export_filter(gain_db, section)},astats",
+            "-f",
+            "null",
+            "-",
+        ]
+        log.debug("media: measure peak %s", _describe(argv))
+        try:
+            run = process.run_capture(
+                argv,
+                cancel_check=cancel.check,
+                on_stderr_line=lambda line: log.debug("ffmpeg: %s", line),
+            )
+        except TimeoutError as error:
+            raise _measure_peak_error(path, str(error)) from error
+        if not run.ok:
+            raise _measure_peak_error(path, _tail(run.stderr))
+        peak = _read_peak(run.stderr)
+        if peak is None:
+            raise _measure_peak_error(path, "astats reported no peak")
+        return peak
+
     def mix_stems(
         self,
         stems: Sequence[StemMixInput],
@@ -1117,7 +1182,7 @@ def _section_error(
 
 
 def _export_filter(gain_db: float, section: Section | None) -> str:
-    """The export audio chain; a Section is cut before its set gain is applied."""
+    """The export audio chain; a Section is cut before its Presentation gain is applied."""
     if section is None:
         return f"volume={gain_db}dB"
     return (
@@ -1338,6 +1403,16 @@ def _tail(text: str, limit: int = ERROR_TAIL_CHARS) -> str:
 
 def _describe(argv: Sequence[str]) -> str:
     return " ".join(argv)
+
+
+def _measure_peak_error(path: Path, detail: str) -> StemForgeError:
+    return StemForgeError(
+        errors.MEDIA_ENCODE_FAILED,
+        "ffmpeg could not measure the sample peak",
+        retryable=True,
+        detail=_tail(detail) or None,
+        context={"path": str(path)},
+    )
 
 
 def _probe_error(path: Path, detail: str) -> StemForgeError:

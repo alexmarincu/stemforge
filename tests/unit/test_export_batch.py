@@ -16,6 +16,7 @@ from stemforge.domain.export_template import DEFAULT_EXPORT_FILENAME_TEMPLATE
 from stemforge.domain.models import ExportBatchItemState, JobKind
 from stemforge.domain.progress import (
     STAGE_EXPORT_BATCH_ITEM,
+    STAGE_EXPORT_MEASURING_PEAKS,
     Progress,
 )
 from stemforge.domain.section import Section
@@ -24,11 +25,12 @@ from stemforge.errors import JobCancelled, StemForgeError
 from stemforge.jobs.job import JobContext
 from stemforge.pipeline import export_batch_job
 from stemforge.pipeline.export_batch_job import (
+    STAGE_MEASURING_PEAKS,
     ExportBatchItemOutcome,
     batch_targets,
     run_export_batch_job,
 )
-from stemforge.pipeline.export_job import ExportTarget
+from stemforge.pipeline.export_job import ExportTarget, PeakNormalization
 from stemforge.pipeline.export_names import required_export_space
 
 pytestmark = pytest.mark.unit
@@ -144,7 +146,7 @@ def test_a_missing_role_is_simply_absent() -> None:
 
 
 class ProbeMedia:
-    """A probe-only adapter; the encoder is monkeypatched out per test."""
+    """A probe-and-measure adapter; the encoder is monkeypatched out per test."""
 
     def __init__(
         self,
@@ -152,11 +154,16 @@ class ProbeMedia:
         duration_s: float = 60.0,
         fail: Sequence[str] = (),
         durations: Mapping[str, float] | None = None,
+        peaks: Mapping[str, float] | None = None,
+        measure_fail: StemForgeError | None = None,
     ) -> None:
         self.duration_s = duration_s
         self.fail = set(fail)
         self.durations = dict(durations or {})
+        self.peaks = dict(peaks or {})
+        self.measure_fail = measure_fail
         self.probed: list[Path] = []
+        self.measured: list[Path] = []
 
     def probe(self, path: Path) -> MediaInfo:
         self.probed.append(path)
@@ -171,6 +178,51 @@ class ProbeMedia:
             tags={},
             bit_depth=24,
         )
+
+    def measure_peak(
+        self,
+        path: Path,
+        *,
+        section: Section | None = None,
+        gain_db: float = 0.0,
+        cancel: CancelToken,
+        log: logging.Logger,
+    ) -> float:
+        del section, gain_db, cancel, log
+        self.measured.append(path)
+        if self.measure_fail is not None:
+            raise self.measure_fail
+        return self.peaks.get(path.name, -10.0)
+
+
+@dataclass(frozen=True)
+class FakeSet:
+    """The recorded manifest and presentation gain a batch derives its set peak from."""
+
+    manifest: Mapping[str, object]
+    gain_db: float = 0.0
+    source_id: str = SOURCE_ID
+
+
+class SetArtifacts:
+    """The two artifact-set lookups the batch pre-pass performs."""
+
+    def __init__(
+        self,
+        *,
+        separation: FakeSet | None = None,
+        render: FakeSet | None = None,
+    ) -> None:
+        self.separation = separation
+        self.render = render
+
+    def find_separation(self, source_id: str, **kwargs: object) -> FakeSet | None:
+        del source_id, kwargs
+        return self.separation
+
+    def find_render(self, render_key: str, **kwargs: object) -> FakeSet | None:
+        del render_key, kwargs
+        return self.render
 
 
 @dataclass(frozen=True)
@@ -212,12 +264,16 @@ def _run(
     section: Section | None = None,
     calls: list[dict[str, object]] | None = None,
     template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE,
+    normalize: bool = False,
+    plan: Sequence[ExportTarget] | None = None,
+    artifacts: object | None = None,
 ) -> tuple[dict[str, str] | None, list[ExportBatchItemOutcome], BaseException | None]:
     recorded: list[ExportBatchItemOutcome] = []
 
     def default_resolve(artifacts, *, source_id, key, title=None):
         del artifacts, source_id, title
-        return next((target for target in targets if target.key == key), None)
+        available = targets if plan is None else plan
+        return next((target for target in available if target.key == key), None)
 
     def fake_run(ctx: JobContext, **kwargs: object) -> FakeResult:
         target = kwargs["target"]
@@ -235,7 +291,7 @@ def _run(
     try:
         result = run_export_batch_job(
             _context(events, cancel=cancel, updates=updates),
-            artifacts=object(),  # type: ignore[arg-type]
+            artifacts=(artifacts if artifacts is not None else object()),  # type: ignore[arg-type]
             media=(media if media is not None else ProbeMedia()),  # type: ignore[arg-type]
             source_id=SOURCE_ID,
             targets=tuple(targets),
@@ -244,6 +300,8 @@ def _run(
             record=recorded.append,
             section=section,
             template=template,
+            normalize=normalize,
+            plan=plan,
         )
     except BaseException as exc:
         error = exc
@@ -718,6 +776,243 @@ def test_a_target_that_vanished_before_the_run_is_item_level(
     assert error.context["failed"] == 1
     assert _states(recorded)["stem:drums"] is ExportBatchItemState.FAILED
     assert _states(recorded)["stem:vocals"] is ExportBatchItemState.WRITTEN
+
+
+def test_a_vanished_plan_target_is_skipped_by_the_set_pre_pass(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    targets = (
+        _target("stem:vocals", "vocals"),
+        _target("instrumental", "instrumental"),
+    )
+    media = ProbeMedia(peaks={"stem-vocals.wav": -6.0, "instrumental.wav": -26.0})
+    calls: list[dict[str, object]] = []
+
+    def resolve(artifacts, *, source_id, key, title=None):
+        del artifacts, source_id, title
+        if key == "instrumental":
+            return None
+        return next(item for item in targets if item.key == key)
+
+    _result, recorded, error = _run(
+        monkeypatch,
+        targets,
+        media=media,
+        artifacts=SetArtifacts(separation=FakeSet(manifest={}, gain_db=0.0)),
+        resolve=resolve,
+        normalize=True,
+        calls=calls,
+    )
+
+    assert isinstance(error, StemForgeError)
+    assert error.code == errors.MEDIA_PROBE_FAILED
+    assert error.context["written"] == 1
+    assert error.context["failed"] == 1
+    assert _states(recorded) == {
+        "stem:vocals": ExportBatchItemState.WRITTEN,
+        "instrumental": ExportBatchItemState.FAILED,
+    }
+    assert media.measured == [targets[0].path]
+    assert len(calls) == 1
+    assert calls[0]["normalization"] == PeakNormalization(gain_db=5.0, peak_dbfs=-6.0)
+
+
+def test_a_recorded_set_peak_is_derived_with_the_set_gain_and_no_measurement(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    targets = (
+        _target("stem:vocals", "vocals"),
+        _target("instrumental", "instrumental"),
+    )
+    media = ProbeMedia()
+    calls: list[dict[str, object]] = []
+    artifacts = SetArtifacts(separation=FakeSet(manifest={"peak_dbfs": -6.0}, gain_db=-2.0))
+
+    _result, recorded, error = _run(
+        monkeypatch,
+        targets,
+        media=media,
+        artifacts=artifacts,
+        normalize=True,
+        calls=calls,
+    )
+
+    assert error is None
+    assert media.measured == []
+    assert [item.state for item in recorded] == [ExportBatchItemState.WRITTEN] * 2
+    assert calls[0]["normalization"] == PeakNormalization(gain_db=7.0, peak_dbfs=-8.0)
+
+
+def test_a_recorded_null_peak_is_a_silent_set_without_measurement(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    targets = (_target("stem:vocals", "vocals"),)
+    media = ProbeMedia()
+    calls: list[dict[str, object]] = []
+    artifacts = SetArtifacts(separation=FakeSet(manifest={"peak_dbfs": None}, gain_db=-2.0))
+
+    _result, _recorded, error = _run(
+        monkeypatch,
+        targets,
+        media=media,
+        artifacts=artifacts,
+        normalize=True,
+        calls=calls,
+    )
+
+    assert error is None
+    assert media.measured == []
+    assert calls[0]["normalization"] == PeakNormalization(gain_db=0.0, peak_dbfs=None)
+
+
+def test_a_missing_recorded_peak_measures_the_full_plan_and_shows_the_stage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    targets = (
+        _target("stem:vocals", "vocals"),
+        _target("instrumental", "instrumental"),
+    )
+    media = ProbeMedia(peaks={"stem-vocals.wav": -6.0, "instrumental.wav": -26.0})
+    events: list[tuple[float, str | None, str | None]] = []
+    calls: list[dict[str, object]] = []
+    artifacts = SetArtifacts(separation=FakeSet(manifest={}, gain_db=0.0))
+
+    _result, _recorded, error = _run(
+        monkeypatch,
+        targets,
+        media=media,
+        artifacts=artifacts,
+        normalize=True,
+        events=events,
+        calls=calls,
+    )
+
+    assert error is None
+    assert media.measured == [target.path for target in targets]
+    assert calls[0]["normalization"] == PeakNormalization(gain_db=5.0, peak_dbfs=-6.0)
+    stages = [stage for _, stage, _ in events]
+    assert stages[0] == STAGE_MEASURING_PEAKS
+    assert stages.index(STAGE_MEASURING_PEAKS) < stages.index("1 of 2")
+    first_item = next(fraction for fraction, stage, _ in events if stage == "1 of 2")
+    assert first_item == pytest.approx(0.1)
+    assert events[-1][0] == pytest.approx(1.0)
+
+
+def test_a_subset_uses_the_full_plan_for_the_set_gain(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    plan = (
+        _target("render:r1:vocals", "vocals", scope="stems", render_key="r1"),
+        _target("render:r1:instrumental", "instrumental", scope="stems", render_key="r1"),
+    )
+    selected = (plan[1],)
+    media = ProbeMedia(peaks={"render-r1-vocals.wav": -6.0, "render-r1-instrumental.wav": -26.0})
+    calls: list[dict[str, object]] = []
+    artifacts = SetArtifacts(render=FakeSet(manifest={}, gain_db=0.0))
+
+    _result, recorded, error = _run(
+        monkeypatch,
+        selected,
+        media=media,
+        artifacts=artifacts,
+        normalize=True,
+        plan=plan,
+        calls=calls,
+    )
+
+    assert error is None
+    assert media.measured == [target.path for target in plan]
+    assert [item.key for item in recorded] == ["render:r1:instrumental"]
+    assert len(calls) == 1
+    assert calls[0]["normalization"] == PeakNormalization(gain_db=5.0, peak_dbfs=-6.0)
+
+
+def test_a_measurement_failure_aborts_before_the_first_item(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    targets = (
+        _target("stem:vocals", "vocals"),
+        _target("instrumental", "instrumental"),
+    )
+    failure = StemForgeError(
+        errors.MEDIA_ENCODE_FAILED,
+        "fake measurement failure",
+        retryable=True,
+    )
+    calls: list[dict[str, object]] = []
+    artifacts = SetArtifacts(separation=FakeSet(manifest={}, gain_db=0.0))
+
+    _result, recorded, error = _run(
+        monkeypatch,
+        targets,
+        media=ProbeMedia(measure_fail=failure),
+        artifacts=artifacts,
+        normalize=True,
+        calls=calls,
+    )
+
+    assert error is failure
+    assert calls == []
+    assert _states(recorded) == {
+        "stem:vocals": ExportBatchItemState.NOT_EXPORTED,
+        "instrumental": ExportBatchItemState.NOT_EXPORTED,
+    }
+
+
+def test_a_section_batch_measures_sections_even_when_the_set_has_a_recorded_peak(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    targets = (
+        _target("stem:vocals", "vocals"),
+        _target("instrumental", "instrumental"),
+    )
+    media = ProbeMedia(peaks={"stem-vocals.wav": -10.0, "instrumental.wav": -30.0})
+    calls: list[dict[str, object]] = []
+    updates: list[Progress] = []
+    artifacts = SetArtifacts(separation=FakeSet(manifest={"peak_dbfs": -6.0}, gain_db=-2.0))
+    section = Section(0, 44_100)
+
+    _result, recorded, error = _run(
+        monkeypatch,
+        targets,
+        media=media,
+        artifacts=artifacts,
+        normalize=True,
+        section=section,
+        calls=calls,
+        updates=updates,
+    )
+
+    assert error is None
+    assert media.measured == [target.path for target in targets]
+    assert [item.state for item in recorded] == [ExportBatchItemState.WRITTEN] * 2
+    assert calls[0]["normalization"] == PeakNormalization(gain_db=9.0, peak_dbfs=-10.0)
+    assert [update.stage_code for update in updates[:2]] == [STAGE_EXPORT_MEASURING_PEAKS] * 2
+
+
+def test_an_all_silent_section_batch_needs_no_gain_and_records_no_peak(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    targets = (
+        _target("stem:vocals", "vocals"),
+        _target("instrumental", "instrumental"),
+    )
+    media = ProbeMedia(peaks={"stem-vocals.wav": float("-inf"), "instrumental.wav": float("-inf")})
+    calls: list[dict[str, object]] = []
+
+    _result, recorded, error = _run(
+        monkeypatch,
+        targets,
+        media=media,
+        normalize=True,
+        section=Section(0, 44_100),
+        calls=calls,
+    )
+
+    assert error is None
+    assert media.measured == [target.path for target in targets]
+    assert [item.state for item in recorded] == [ExportBatchItemState.WRITTEN] * 2
+    assert calls[0]["normalization"] == PeakNormalization(gain_db=0.0, peak_dbfs=None)
 
 
 def test_an_empty_plan_is_a_coded_internal_failure() -> None:

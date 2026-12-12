@@ -23,7 +23,12 @@ from stemforge.engines.pitch import (
     validate_pitch_pair,
     validate_speed,
 )
-from stemforge.pipeline.gain import PEAK_TARGET_DBFS, max_peak_dbfs, presentation_gain
+from stemforge.pipeline.gain import (
+    PEAK_TARGET_DBFS,
+    max_peak_dbfs,
+    normalization_gain,
+    presentation_gain,
+)
 
 # --- Range validation ------------------------------------------------------
 
@@ -256,3 +261,33 @@ def test_max_peak_returns_none_for_missing_or_silent_sets() -> None:
 def test_max_peak_rejects_a_nan_instead_of_skipping_it() -> None:
     with pytest.raises(ValueError, match="NaN"):
         max_peak_dbfs([-3.0, math.nan])
+
+
+# --- Peak normalization ----------------------------------------------------
+
+
+@pytest.mark.unit
+def test_peak_normalization_brings_a_measured_peak_to_the_target() -> None:
+    assert normalization_gain(-20.0) == pytest.approx(PEAK_TARGET_DBFS + 20.0)
+    assert normalization_gain(-3.5) == pytest.approx(PEAK_TARGET_DBFS + 3.5)
+
+
+@pytest.mark.unit
+def test_peak_normalization_is_a_no_op_at_the_target_or_when_hot() -> None:
+    assert normalization_gain(PEAK_TARGET_DBFS) == pytest.approx(0.0)
+    assert normalization_gain(0.0) == pytest.approx(PEAK_TARGET_DBFS)
+    assert normalization_gain(2.0) == pytest.approx(PEAK_TARGET_DBFS - 2.0)
+
+
+@pytest.mark.unit
+def test_peak_normalization_leaves_silence_alone() -> None:
+    assert normalization_gain(None) == 0.0
+    assert normalization_gain(float("-inf")) == 0.0
+
+
+@pytest.mark.unit
+def test_peak_normalization_never_returns_a_nan() -> None:
+    with pytest.raises(ValueError, match="NaN"):
+        normalization_gain(math.nan)
+    with pytest.raises(ValueError, match="finite"):
+        normalization_gain(math.inf)

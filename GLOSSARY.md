@@ -132,6 +132,12 @@ _Avoid_: Output tab, output group; Artifact set when the selection is meant.
 
 A file that is still being written and has not been promoted to an Artifact. Partials are never played, exported, or counted as cached audio, and they do not survive a restart.
 
+## Peak normalize
+
+The optional Export-time gain that scales an Export's selection so its loudest sample reaches −1 dBFS. A batch scales its whole Artifact set with one gain, preserving the balance between its files; a single Export and a Mixdown scale their one file. It applies only to the derived copy: never to an Artifact, a Preview, or the Cache.
+
+_Avoid_: loudness normalization, normalization pass, limiting, maximizer.
+
 ## Pitch shift
 
 A transformed version of a Track or Stem shifted by an integer number of semitones while preserving Speed.

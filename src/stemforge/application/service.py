@@ -581,6 +581,7 @@ class WorkspaceService:
         target_keys: Sequence[str] | None = None,
         section: Section | None = None,
         template: str | None = None,
+        normalize: bool = False,
     ) -> str:
         """Submit one batch Export Job for a version and folder."""
         return self._export.submit_export_batch(
@@ -591,6 +592,7 @@ class WorkspaceService:
             target_keys=target_keys,
             section=section,
             template=template,
+            normalize=normalize,
         )
 
     def export_batch_result(self, job_id: str) -> ExportBatchResult | None:
@@ -607,8 +609,9 @@ class WorkspaceService:
         destination_name: str | None = None,
         section: Section | None = None,
         template: str | None = None,
+        normalize: bool = False,
     ) -> str:
-        """Submit one Export Job and return its id."""
+        """Submit one Export Job and return its id; ``normalize`` is part of the Job identity."""
         return self._export.submit_export(
             track,
             target,
@@ -617,6 +620,7 @@ class WorkspaceService:
             destination_name=destination_name,
             section=section,
             template=template,
+            normalize=normalize,
         )
 
     def export_result(self, job_id: str) -> ExportedFile | None:
@@ -646,6 +650,7 @@ class WorkspaceService:
         *,
         destination_name: str | None = None,
         template: str | None = None,
+        normalize: bool = False,
     ) -> str:
         """Queue one Mixdown Job for a frozen snapshot and return its id."""
         return self._export.submit_mixdown(
@@ -655,6 +660,7 @@ class WorkspaceService:
             destination_dir,
             destination_name=destination_name,
             template=template,
+            normalize=normalize,
         )
 
     def preview_export(

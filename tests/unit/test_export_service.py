@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+from collections.abc import Mapping
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -578,6 +579,7 @@ def test_submit_export_uses_the_stored_template_in_the_identity_and_preview(
         ExportFormat.WAV24.value,
         f"template:{template}",
         str(destination),
+        "normalize:none",
         "-",
     )
     preview = service.preview_export(track, "stem:vocals", ExportFormat.FLAC24, destination)
@@ -600,6 +602,22 @@ def test_two_templates_produce_different_export_identities(tmp_path: Path) -> No
     assert first != second
     assert first[4] == "template:{track} - {output}"
     assert second[4] == "template:{output} - {track}"
+
+
+def test_the_normalization_choice_keeps_two_exports_from_deduping(tmp_path: Path) -> None:
+    service, store, runner, workspace = _service(tmp_path)
+    _commit_source(store)
+    track = _add_track(store, workspace)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+
+    service.submit_export(track, "master", ExportFormat.WAV24, destination)
+    service.submit_export(track, "master", ExportFormat.WAV24, destination, normalize=True)
+
+    first, second = (job.identity for job in runner.submitted)
+    assert first != second
+    assert "normalize:none" in first
+    assert "normalize:peak" in second
 
 
 def test_submit_export_queues_one_export_job_with_the_selection_identity(
@@ -626,6 +644,7 @@ def test_submit_export_queues_one_export_job_with_the_selection_identity(
         ExportFormat.WAV24.value,
         f"template:{DEFAULT_EXPORT_FILENAME_TEMPLATE}",
         str(destination),
+        "normalize:none",
         "-",
     )
 
@@ -665,6 +684,7 @@ def test_submit_export_carries_the_dialog_chosen_name(tmp_path: Path) -> None:
         ExportFormat.FLAC24.value,
         f"template:{DEFAULT_EXPORT_FILENAME_TEMPLATE}",
         str(destination),
+        "normalize:none",
         "My Mix - Vocals.flac",
     )
 
@@ -701,9 +721,14 @@ def test_a_section_export_adds_its_span_before_the_dialog_name(tmp_path: Path) -
         f"template:{DEFAULT_EXPORT_FILENAME_TEMPLATE}",
         str(destination),
         "section:22050-66150",
+        "normalize:none",
         "-",
     )
-    assert runner.submitted[1].identity[-2:] == ("section:22050-66150", "Chosen.wav")
+    assert runner.submitted[1].identity[-3:] == (
+        "section:22050-66150",
+        "normalize:none",
+        "Chosen.wav",
+    )
 
 
 def test_submitting_a_section_export_leaves_the_session_section_untouched(
@@ -879,10 +904,11 @@ def test_a_section_export_freezes_an_explicit_template_in_its_identity_and_previ
         template=template,
     )
 
-    assert runner.submitted[0].identity[-4:] == (
+    assert runner.submitted[0].identity[-5:] == (
         f"template:{template}",
         str(destination),
         "section:22050-66150",
+        "normalize:none",
         "-",
     )
     preview = service.preview_export(
@@ -1463,6 +1489,7 @@ def test_submit_export_batch_queues_one_export_batch_job_in_plan_order(
         ExportFormat.FLAC24.value,
         f"template:{DEFAULT_EXPORT_FILENAME_TEMPLATE}",
         str(destination),
+        "normalize:none",
         "stem:vocals",
         "instrumental",
         "stem:drums",
@@ -1488,6 +1515,78 @@ def test_submit_export_batch_keeps_plan_order_for_a_subset(tmp_path: Path) -> No
     )
 
     assert runner.submitted[0].identity[-2:] == ("stem:vocals", "stem:other")
+
+
+def test_export_batch_normalize_is_part_of_the_job_identity(tmp_path: Path) -> None:
+    service, store, runner, workspace = _service(tmp_path)
+    _commit_source(store)
+    _commit_separation(store)
+    track = _add_track(store, workspace)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+
+    service.submit_export_batch(track, "original", ExportFormat.WAV24, destination)
+    service.submit_export_batch(
+        track,
+        "original",
+        ExportFormat.WAV24,
+        destination,
+        normalize=True,
+    )
+
+    plain, normalized = runner.submitted
+    assert plain.identity != normalized.identity
+    assert "normalize:none" in plain.identity
+    assert "normalize:peak" in normalized.identity
+
+
+def test_submit_export_batch_forwards_the_full_plan_and_the_normalize_choice(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from stemforge.application.collaborators import export as export_collaborator
+
+    service, store, runner, workspace = _service(tmp_path, media=object())
+    _commit_source(store)
+    _commit_separation(store)
+    track = _add_track(store, workspace)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    seen: dict[str, object] = {}
+
+    def fake_run(ctx: JobContext, **kwargs: object) -> Mapping[str, str]:
+        del ctx
+        seen.update(kwargs)
+        return {}
+
+    monkeypatch.setattr(export_collaborator, "run_export_batch_job", fake_run)
+
+    service.submit_export_batch(
+        track,
+        "original",
+        ExportFormat.WAV24,
+        destination,
+        target_keys=("stem:vocals",),
+        normalize=True,
+    )
+    context = JobContext(
+        job_id="job",
+        kind=JobKind.EXPORT_BATCH,
+        cancel=CancelToken(),
+        log=LOG,
+        update=lambda progress: None,
+    )
+    runner.submitted[0].run(context)
+
+    assert [target.key for target in seen["targets"]] == ["stem:vocals"]
+    assert [target.key for target in seen["plan"]] == [
+        "stem:vocals",
+        "instrumental",
+        "stem:drums",
+        "stem:bass",
+        "stem:other",
+    ]
+    assert seen["normalize"] is True
 
 
 def test_submit_export_batch_uses_the_stored_template_in_the_identity(
@@ -1689,6 +1788,7 @@ def test_a_section_batch_puts_one_shared_span_before_the_target_keys(tmp_path: P
         f"template:{DEFAULT_EXPORT_FILENAME_TEMPLATE}",
         str(destination),
         "section:22050-66150",
+        "normalize:none",
         "stem:vocals",
         "stem:other",
     )
@@ -2159,25 +2259,58 @@ def test_mixdown_identity_carries_the_template_after_the_format(tmp_path: Path) 
     service.submit_mixdown(track, snapshot, ExportFormat.WAV24, destination)
 
     first, second, with_section, stored = (job.identity for job in runner.submitted)
-    assert first[-3:] == (
+    assert first[-4:] == (
         f"template:{first_template}",
         str(destination),
+        "normalize:none",
         "-",
     )
-    assert second[-3:] == (
+    assert second[-4:] == (
         f"template:{second_template}",
         str(destination),
+        "normalize:none",
         "-",
     )
-    assert with_section[-4:] == (
+    assert with_section[-5:] == (
         f"template:{first_template}",
         str(destination),
         "section:44100-88200",
+        "normalize:none",
         "-",
     )
-    assert stored[-3:] == (
+    assert stored[-4:] == (
         f"template:{stored_template}",
         str(destination),
+        "normalize:none",
         "-",
     )
     assert first != second
+
+
+def test_the_mixdown_normalization_choice_keeps_two_jobs_from_deduping(
+    tmp_path: Path,
+) -> None:
+    service, store, runner, workspace = _service(tmp_path)
+    _commit_source(store)
+    _commit_separation(store)
+    track = _add_track(store, workspace)
+    snapshot = service.freeze_mixdown(track, "original", _mixer(), None)
+    assert snapshot is not None
+    destination = tmp_path / "dest"
+
+    first = service.submit_mixdown(track, snapshot, ExportFormat.WAV24, destination)
+    second = service.submit_mixdown(track, snapshot, ExportFormat.WAV24, destination)
+    service.submit_mixdown(
+        track,
+        snapshot,
+        ExportFormat.WAV24,
+        destination,
+        normalize=True,
+    )
+
+    assert first == second
+    identities = [job.identity for job in runner.submitted]
+    assert identities[0] == identities[1]
+    assert identities[0][-2:] == ("normalize:none", "-")
+    assert identities[2][-2:] == ("normalize:peak", "-")
+    assert identities[0] != identities[2]

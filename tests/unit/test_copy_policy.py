@@ -34,6 +34,7 @@ TERMS_TABLE = REPO_ROOT / "docs" / "i18n" / "ro" / "terms.md"
 # argument is the same parameter, including ``ui.input``'s label.
 COPY_ARGUMENTS: dict[str, frozenset[str]] = {
     "ui.label": frozenset({"text"}),
+    "ui.checkbox": frozenset({"text"}),
     "ui.button": frozenset({"text"}),
     "ui.notify": frozenset({"message"}),
     "toast": frozenset({"message"}),

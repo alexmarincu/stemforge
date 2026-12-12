@@ -298,6 +298,7 @@ class ExportService:
         target_keys: Sequence[str] | None = None,
         section: Section | None = None,
         template: str | None = None,
+        normalize: bool = False,
     ) -> str:
         """Submit one batch Export Job and return its id.
 
@@ -305,8 +306,11 @@ class ExportService:
         batch plan's order, so a failed-only or remaining-only resubmission
         keeps the card's primary-first sequence. A Section is fixed at submit
         time and applied to every selected target, never rescaling per item. The
-        runner returns an existing job id for a duplicate identity; the existing
-        record is kept.
+        whole plan travels with the Job so a normalized subset still derives its
+        one shared normalization gain from every output. ``normalize`` is part of the identity,
+        so the same subset with and without peak normalization never dedupes;
+        the runner returns an existing job id for a duplicate identity and keeps
+        the existing record.
         """
         found = self._find_track(track)
         if found is None:
@@ -319,10 +323,8 @@ class ExportService:
             )
 
         export_format = ExportFormat(fmt)
-        selected = _select_targets(
-            self.export_batch_targets(found, version_key),
-            target_keys,
-        )
+        plan = self.export_batch_targets(found, version_key)
+        selected = _select_targets(plan, target_keys)
         if not selected:
             raise StemForgeError(
                 errors.INTERNAL_UNEXPECTED,
@@ -341,6 +343,7 @@ class ExportService:
             destination,
             selected,
             section,
+            normalize,
         )
         outcome = _BatchOutcomeRecord(
             track_id=found.track_id,
@@ -357,6 +360,7 @@ class ExportService:
             title=found.title,
             run=self._export_batch_run(
                 found,
+                plan,
                 selected,
                 export_format,
                 destination,
@@ -364,6 +368,7 @@ class ExportService:
                 outcome,
                 section,
                 selected_template,
+                normalize,
             ),
         )
         job_id = self._ledger.submit(
@@ -390,6 +395,7 @@ class ExportService:
         destination_name: str | None = None,
         section: Section | None = None,
         template: str | None = None,
+        normalize: bool = False,
     ) -> str:
         """Submit one Export Job and return its id.
 
@@ -399,7 +405,9 @@ class ExportService:
         dialog and format sheet (#18) own the file name; ``destination_name``
         carries the dialog's sanitised choice so the Job writes that name. A
         Section is captured in the Job identity and closure at submit time, so a
-        later edit or clear cannot move the queued boundaries.
+        later edit or clear cannot move the queued boundaries. ``normalize`` is
+        part of the identity, so the same target with and without peak
+        normalization never dedupes.
         """
         found = self._find_track(track)
         if found is None:
@@ -426,6 +434,7 @@ class ExportService:
         )
         if section is not None:
             identity += (f"section:{section.start_sample}-{section.end_sample}",)
+        identity += (_normalize_part(normalize),)
         identity += (destination_name or "-",)
         job = Job(
             kind=JobKind.EXPORT,
@@ -439,6 +448,7 @@ class ExportService:
                 destination_name,
                 section,
                 selected_template,
+                normalize,
             ),
         )
         return self._ledger.submit(
@@ -527,11 +537,13 @@ class ExportService:
         *,
         destination_name: str | None = None,
         template: str | None = None,
+        normalize: bool = False,
     ) -> str:
         """Refuse silence, build the dedupe identity, and submit the Job.
 
         The identity carries the frozen fingerprint, every channel's controls,
-        the format, template, destination, Section, and chosen name.
+        the format, template, destination, Section, chosen name, and whether the
+        mixdown will be peak-normalized.
         """
         found = self._find_track(track)
         if found is None:
@@ -570,6 +582,7 @@ class ExportService:
         )
         if snapshot.section is not None:
             identity += (f"section:{snapshot.section.start_sample}-{snapshot.section.end_sample}",)
+        identity += (_normalize_part(normalize),)
         identity += (destination_name or "-",)
         job = Job(
             kind=JobKind.EXPORT,
@@ -582,6 +595,7 @@ class ExportService:
                 media,
                 destination_name,
                 selected_template,
+                normalize,
             ),
         )
         return self._ledger.submit(
@@ -730,6 +744,7 @@ class ExportService:
         destination_name: str | None = None,
         section: Section | None = None,
         template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE,
+        normalize: bool = False,
     ) -> JobRun:
         def run(ctx: JobContext) -> Mapping[str, str]:
             result = run_export_job(
@@ -743,6 +758,7 @@ class ExportService:
                 destination_name=destination_name,
                 section=section,
                 template=template,
+                normalize=normalize,
             )
             return _result_keys(result)
 
@@ -756,6 +772,7 @@ class ExportService:
         media: MediaTool,
         destination_name: str | None = None,
         template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE,
+        normalize: bool = False,
     ) -> JobRun:
         def run(ctx: JobContext) -> Mapping[str, str]:
             result = run_mixdown_job(
@@ -767,6 +784,7 @@ class ExportService:
                 destination_dir=destination,
                 destination_name=destination_name,
                 template=template,
+                normalize=normalize,
             )
             return _result_keys(result)
 
@@ -798,6 +816,7 @@ class ExportService:
     def _export_batch_run(
         self,
         track: Track,
+        plan: Sequence[ExportTarget],
         targets: Sequence[ExportTarget],
         fmt: ExportFormat,
         destination: Path,
@@ -805,6 +824,7 @@ class ExportService:
         outcome: _BatchOutcomeRecord,
         section: Section | None = None,
         template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE,
+        normalize: bool = False,
     ) -> JobRun:
         def run(ctx: JobContext) -> Mapping[str, str]:
             return run_export_batch_job(
@@ -818,6 +838,8 @@ class ExportService:
                 record=outcome.record,
                 section=section,
                 template=template,
+                normalize=normalize,
+                plan=plan,
             )
 
         return run
@@ -870,6 +892,8 @@ def _result_keys(result: ExportResult) -> Mapping[str, str]:
         "size": str(result.size_bytes),
         "duration_s": f"{result.duration_s:.6f}",
         "gain_db": f"{result.gain_db:.6f}",
+        "normalization_gain_db": f"{result.normalization_gain_db:.6f}",
+        "applied_gain_db": f"{result.applied_gain_db:.6f}",
         "sha256": result.sha256,
         "manifest": json.dumps(result.manifest, sort_keys=True, ensure_ascii=False),
     }
@@ -880,6 +904,11 @@ def _template_part(template: str) -> str:
     return f"template:{template}"
 
 
+def _normalize_part(normalize: bool) -> str:
+    """The Job identity part that records the Peak normalize choice."""
+    return f"normalize:{'peak' if normalize else 'none'}"
+
+
 def _batch_identity(
     track_id: str,
     version_key: str,
@@ -888,8 +917,9 @@ def _batch_identity(
     destination: Path,
     targets: Sequence[ExportTarget],
     section: Section | None,
+    normalize: bool,
 ) -> tuple[str, ...]:
-    """The one batch Job's identity; a Section part exists only for a Section export."""
+    """The one batch Job's identity; the Section and normalize parts record those choices."""
     identity: tuple[str, ...] = (
         JobKind.EXPORT_BATCH.value,
         track_id,
@@ -900,6 +930,7 @@ def _batch_identity(
     )
     if section is not None:
         identity += (f"section:{section.start_sample}-{section.end_sample}",)
+    identity += (_normalize_part(normalize),)
     return identity + tuple(target.key for target in targets)
 
 

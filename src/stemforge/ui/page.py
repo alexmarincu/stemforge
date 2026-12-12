@@ -841,6 +841,7 @@ SHELL_CSS: Final = (
   overflow-wrap: anywhere; }
 .sf-export-scope { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .sf-export-section-facts { display: contents; }
+.sf-export-normalize { display: flex; flex-direction: column; gap: 2px; }
 .sf-mixdown-balance { display: flex; flex-direction: column; gap: 2px; }
 .sf-mixdown-row { display: flex; align-items: center; gap: 10px; min-height: 22px; }
 .sf-mixdown-stem { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 550; }
@@ -4214,6 +4215,7 @@ class WorkspacePage:
                 spec.destination_dir,
                 destination_name=spec.destination_name,
                 template=spec.template,
+                normalize=spec.normalize,
             )
         except StemForgeError as error:
             self._export_notice = MixdownFailure(
@@ -4354,6 +4356,7 @@ class WorkspacePage:
                 target_keys=keys,
                 section=spec.section,
                 template=spec.template,
+                normalize=spec.normalize,
             )
         except StemForgeError as error:
             self._show_error(error)
@@ -4532,6 +4535,7 @@ class WorkspacePage:
                 destination_name=spec.destination_name,
                 section=spec.section,
                 template=spec.template,
+                normalize=spec.normalize,
             )
         except StemForgeError as error:
             self._export_notice = ExportFailure(
