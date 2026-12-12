@@ -7,6 +7,11 @@ single-target :func:`~stemforge.pipeline.export_job.run_export_job` per item.
 Item-level failures are recorded and the rest continue; a destination-level
 failure stops the batch because every remaining item would fail the same way.
 
+On request the batch peak-normalizes the whole Artifact set: one gain, derived
+from the set's recorded peak or a measurement of the full plan, is applied to
+every item so the balance between the files survives. A subset resubmission
+still derives that gain from the full plan.
+
 Per-item outcomes are published through ``record`` as each item finishes. They
 cannot live in the runner's ``result_keys``: the runner keeps those only on
 success, and the results list must survive failure and cancellation.
@@ -14,16 +19,27 @@ success, and the results list must survive failure and cancellation.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Final
 
 from stemforge import errors
-from stemforge.artifacts import ArtifactStore, require_free_space
+from stemforge.artifacts import (
+    ArtifactStore,
+    RenderArtifact,
+    SeparationArtifact,
+    require_free_space,
+)
 from stemforge.domain.display import LabelRef
 from stemforge.domain.export_template import DEFAULT_EXPORT_FILENAME_TEMPLATE
 from stemforge.domain.models import NEUTRAL_SPEED_PERCENT, ExportBatchItemState
-from stemforge.domain.progress import STAGE_EXPORT_BATCH_ITEM, Progress
+from stemforge.domain.progress import (
+    STAGE_EXPORT_BATCH_ITEM,
+    STAGE_EXPORT_MEASURING_PEAKS,
+    Progress,
+)
 from stemforge.domain.roles import ALL_STEM_ROLES, presentation_roles
 from stemforge.domain.section import SECTION_SAMPLE_RATE, Section, section_length_samples
 from stemforge.engines.media import ExportFormat, MediaTool
@@ -31,18 +47,27 @@ from stemforge.errors import JobCancelled, StemForgeError
 from stemforge.jobs.job import JobContext
 from stemforge.pipeline.export_job import (
     ExportTarget,
+    PeakNormalization,
     english_target_label,
     resolve_export_target,
     run_export_job,
     validated_section,
 )
 from stemforge.pipeline.export_names import required_export_space
+from stemforge.pipeline.gain import max_peak_dbfs, normalization_gain
 
 __all__ = [
+    "STAGE_MEASURING_PEAKS",
     "ExportBatchItemOutcome",
     "batch_targets",
     "run_export_batch_job",
 ]
+
+STAGE_MEASURING_PEAKS: Final = "Measuring peaks"
+
+# The set measurement runs before item 1 and reserves the first tenth of the
+# bar, so the item slices still fill the rest and the last one ends at 1.0.
+_MEASURING_SLICE: Final = 0.1
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,6 +127,8 @@ def run_export_batch_job(
     record: RecordOutcome,
     section: Section | None = None,
     template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE,
+    normalize_peak: bool = False,
+    plan: Sequence[ExportTarget] | None = None,
 ) -> Mapping[str, str]:
     """Export every target into one folder, recording each item as it finishes.
 
@@ -111,12 +138,33 @@ def run_export_batch_job(
     with any failed item finishes the rest and then fails with the first item's
     code; a destination-level failure and a cancel stop the batch and mark every
     item that was not written as not exported.
+
+    ``plan`` is the full batch plan and defaults to ``targets``; a recovery
+    subset passes both so one normalization gain still covers the whole set.
+    ``normalize_peak`` derives that gain from the set's recorded peak, or
+    measures the full plan when the manifest has none.
     """
     if not targets:
         raise StemForgeError(
             errors.INTERNAL_UNEXPECTED,
             "the batch has no exportable outputs",
             detail="target",
+        )
+    full_plan = tuple(targets if plan is None else plan)
+    if not full_plan:
+        raise StemForgeError(
+            errors.INTERNAL_UNEXPECTED,
+            "the batch plan has no exportable outputs",
+            detail="target",
+        )
+    if normalize_peak and section is not None:
+        # A Section batch must measure each output's Section before the set gain
+        # is known. Accepting the flag without that pre-pass would normalize
+        # from whole files and write a set that does not match its manifest.
+        raise StemForgeError(
+            errors.INTERNAL_UNEXPECTED,
+            "a Section batch cannot normalize without measuring every Section",
+            detail="normalize",
         )
 
     export_format = ExportFormat(fmt)
@@ -146,6 +194,31 @@ def run_export_batch_job(
             _mark_unwritten(targets, state=state, record=record, section=section)
             raise
 
+    set_normalization: PeakNormalization | None = None
+    item_progress = (0.0, 1.0)
+    if normalize_peak:
+        recorded, has_recorded = _recorded_set_normalization(
+            artifacts,
+            source_id=source_id,
+            plan=full_plan,
+        )
+        if has_recorded:
+            set_normalization = recorded
+        else:
+            try:
+                set_normalization = _measure_set_normalization(
+                    ctx,
+                    artifacts=artifacts,
+                    media=media,
+                    source_id=source_id,
+                    plan=full_plan,
+                    section=section,
+                )
+            except JobCancelled, StemForgeError:
+                _mark_unwritten(targets, state=state, record=record, section=section)
+                raise
+            item_progress = (_MEASURING_SLICE, 1.0)
+
     written = 0
     for index, target in enumerate(targets):
         if target.key not in state.durations:
@@ -158,6 +231,7 @@ def run_export_batch_job(
             total=total,
             detail=detail,
             label=target.label,
+            progress_range=item_progress,
         )
         item_context.progress(
             0.0,
@@ -179,6 +253,7 @@ def run_export_batch_job(
                 destination_dir=destination,
                 section=section,
                 template=template,
+                normalization=set_normalization,
             )
         except JobCancelled:
             _mark_unwritten(targets, state=state, record=record, section=section)
@@ -219,7 +294,7 @@ def run_export_batch_job(
         state.finished.add(target.key)
         written += 1
         ctx.progress(
-            (index + 1) / total,
+            _item_fraction(index, total, 1.0, item_progress),
             stage=_stage(index, total),
             stage_code=STAGE_EXPORT_BATCH_ITEM,
             stage_context={"index": index + 1, "total": total},
@@ -320,6 +395,127 @@ def _probe_targets(
         )
 
 
+def _recorded_set_normalization(
+    artifacts: ArtifactStore,
+    *,
+    source_id: str,
+    plan: Sequence[ExportTarget],
+) -> tuple[PeakNormalization | None, bool]:
+    """Derive the set gain from the manifest's recorded peak.
+
+    Returns the normalization and whether the manifest supplied a peak. A
+    recorded ``None`` is a silent set: zero gain and a null measured peak, with
+    no measurement pass. An absent key, or a value that is not a finite number,
+    asks the caller to measure the full plan instead.
+    """
+    first = plan[0]
+    artifact: SeparationArtifact | RenderArtifact | None
+    if first.scope == "separation":
+        artifact = artifacts.find_separation(source_id)
+    elif first.render_key is not None:
+        artifact = artifacts.find_render(first.render_key)
+        if artifact is not None and artifact.source_id != source_id:
+            artifact = None
+    else:
+        artifact = None
+    if artifact is None or "peak_dbfs" not in artifact.manifest:
+        return None, False
+    recorded = artifact.manifest["peak_dbfs"]
+    if recorded is None:
+        return PeakNormalization(gain_db=0.0, peak_dbfs=None), True
+    if isinstance(recorded, bool) or not isinstance(recorded, (int, float)):
+        return None, False
+    peak = float(recorded)
+    if not math.isfinite(peak):
+        if peak == float("-inf"):
+            return PeakNormalization(gain_db=0.0, peak_dbfs=None), True
+        return None, False
+    post_gain_peak = peak + artifact.gain_db
+    return (
+        PeakNormalization(
+            gain_db=normalization_gain(post_gain_peak),
+            peak_dbfs=post_gain_peak,
+        ),
+        True,
+    )
+
+
+def _measure_set_normalization(
+    ctx: JobContext,
+    *,
+    artifacts: ArtifactStore,
+    media: MediaTool,
+    source_id: str,
+    plan: Sequence[ExportTarget],
+    section: Section | None,
+) -> PeakNormalization:
+    """Measure every target in the full plan and return one set gain.
+
+    The measurement applies each target's presentation gain, so the gain this
+    returns brings the loudest post-gain sample to the shared target. A target
+    that vanished or cannot be measured aborts the whole Job before item 1;
+    measuring a partial set would silently change the balance.
+    """
+    peaks: list[float] = []
+    total = len(plan)
+    for index, target in enumerate(plan):
+        ctx.cancel.check()
+        detail = english_target_label(target.role, target.semitones, target.speed_percent)
+        ctx.progress(
+            _MEASURING_SLICE * index / total,
+            stage=STAGE_MEASURING_PEAKS,
+            stage_code=STAGE_EXPORT_MEASURING_PEAKS,
+            detail=detail,
+            detail_code=target.label.key,
+            detail_context=target.label.context,
+        )
+        resolved = resolve_export_target(
+            artifacts,
+            source_id=source_id,
+            key=target.key,
+            title=target.title,
+        )
+        if resolved is None:
+            raise StemForgeError(
+                errors.MEDIA_PROBE_FAILED,
+                "the selected export target is no longer available",
+                detail="target",
+                context={"source_id": source_id, "target": target.key},
+            )
+        info = media.probe(resolved.path)
+        if info.duration_s <= 0:
+            raise StemForgeError(
+                errors.MEDIA_PROBE_FAILED,
+                "the selected export target has no measurable duration",
+                detail="duration",
+                context={"path": str(resolved.path)},
+            )
+        fitted = validated_section(section, duration_s=info.duration_s, path=resolved.path)
+        peaks.append(
+            media.measure_peak(
+                resolved.path,
+                section=fitted,
+                gain_db=resolved.gain_db,
+                cancel=ctx.cancel,
+                log=ctx.log,
+            )
+        )
+    loudest = max_peak_dbfs(peaks)
+    return PeakNormalization(gain_db=normalization_gain(loudest), peak_dbfs=loudest)
+
+
+def _item_fraction(
+    index: int,
+    total: int,
+    internal: float,
+    progress_range: tuple[float, float],
+) -> float:
+    """Map one item's internal fraction into the slice the batch reserved for it."""
+    start, end = progress_range
+    clamped = min(1.0, max(0.0, internal))
+    return start + (end - start) * (index + clamped) / total
+
+
 def _mark_unwritten(
     targets: Sequence[ExportTarget],
     *,
@@ -364,11 +560,12 @@ def _item_context(
     total: int,
     detail: str,
     label: LabelRef,
+    progress_range: tuple[float, float] = (0.0, 1.0),
 ) -> JobContext:
     """A per-item context that maps the item's progress into the batch's slice."""
 
     def update(progress: Progress) -> None:
-        overall = (index + min(1.0, max(0.0, progress.fraction))) / total
+        overall = _item_fraction(index, total, progress.fraction, progress_range)
         ctx.progress(
             overall,
             stage=_stage(index, total),

@@ -265,6 +265,7 @@
   "job.detail.youtube.writing_manifest": "Writing manifest",
   "job.stage.export.encoding": "Encoding",
   "job.stage.export.measuring_peak": "Measuring peak",
+  "job.stage.export.measuring_peaks": "Measuring peaks",
   "job.stage.export.mixing": "Mixing",
   "job.stage.export.tagging": "Tagging",
   "job.stage.export.writing": "Writing file",

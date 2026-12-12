@@ -581,6 +581,7 @@ class WorkspaceService:
         target_keys: Sequence[str] | None = None,
         section: Section | None = None,
         template: str | None = None,
+        normalize: bool = False,
     ) -> str:
         """Submit one batch Export Job for a version and folder."""
         return self._export.submit_export_batch(
@@ -591,6 +592,7 @@ class WorkspaceService:
             target_keys=target_keys,
             section=section,
             template=template,
+            normalize=normalize,
         )
 
     def export_batch_result(self, job_id: str) -> ExportBatchResult | None:

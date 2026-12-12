@@ -298,6 +298,7 @@ class ExportService:
         target_keys: Sequence[str] | None = None,
         section: Section | None = None,
         template: str | None = None,
+        normalize: bool = False,
     ) -> str:
         """Submit one batch Export Job and return its id.
 
@@ -305,8 +306,11 @@ class ExportService:
         batch plan's order, so a failed-only or remaining-only resubmission
         keeps the card's primary-first sequence. A Section is fixed at submit
         time and applied to every selected target, never rescaling per item. The
-        runner returns an existing job id for a duplicate identity; the existing
-        record is kept.
+        whole plan travels with the Job so a normalized subset still derives its
+        one set gain from every output. ``normalize`` is part of the identity,
+        so the same subset with and without peak normalization never dedupes;
+        the runner returns an existing job id for a duplicate identity and keeps
+        the existing record.
         """
         found = self._find_track(track)
         if found is None:
@@ -319,10 +323,8 @@ class ExportService:
             )
 
         export_format = ExportFormat(fmt)
-        selected = _select_targets(
-            self.export_batch_targets(found, version_key),
-            target_keys,
-        )
+        plan = self.export_batch_targets(found, version_key)
+        selected = _select_targets(plan, target_keys)
         if not selected:
             raise StemForgeError(
                 errors.INTERNAL_UNEXPECTED,
@@ -341,6 +343,7 @@ class ExportService:
             destination,
             selected,
             section,
+            normalize,
         )
         outcome = _BatchOutcomeRecord(
             track_id=found.track_id,
@@ -357,6 +360,7 @@ class ExportService:
             title=found.title,
             run=self._export_batch_run(
                 found,
+                plan,
                 selected,
                 export_format,
                 destination,
@@ -364,6 +368,7 @@ class ExportService:
                 outcome,
                 section,
                 selected_template,
+                normalize,
             ),
         )
         job_id = self._ledger.submit(
@@ -805,6 +810,7 @@ class ExportService:
     def _export_batch_run(
         self,
         track: Track,
+        plan: Sequence[ExportTarget],
         targets: Sequence[ExportTarget],
         fmt: ExportFormat,
         destination: Path,
@@ -812,6 +818,7 @@ class ExportService:
         outcome: _BatchOutcomeRecord,
         section: Section | None = None,
         template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE,
+        normalize: bool = False,
     ) -> JobRun:
         def run(ctx: JobContext) -> Mapping[str, str]:
             return run_export_batch_job(
@@ -825,6 +832,8 @@ class ExportService:
                 record=outcome.record,
                 section=section,
                 template=template,
+                normalize_peak=normalize,
+                plan=plan,
             )
 
         return run
@@ -897,6 +906,7 @@ def _batch_identity(
     destination: Path,
     targets: Sequence[ExportTarget],
     section: Section | None,
+    normalize: bool,
 ) -> tuple[str, ...]:
     """The one batch Job's identity; a Section part exists only for a Section export."""
     identity: tuple[str, ...] = (
@@ -909,6 +919,7 @@ def _batch_identity(
     )
     if section is not None:
         identity += (f"section:{section.start_sample}-{section.end_sample}",)
+    identity += (f"normalize:{'peak' if normalize else 'none'}",)
     return identity + tuple(target.key for target in targets)
 
 

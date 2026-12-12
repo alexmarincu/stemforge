@@ -1996,6 +1996,62 @@ async def test_a_partial_batch_retry_keeps_the_template_and_destination_frozen(
         assert list(other.iterdir()) == []
 
 
+async def test_the_batch_sheet_offers_set_peak_normalize_and_reuses_it_on_retry(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        source_id = harness.service.snapshot().tracks[0].source_id
+        harness.add_separation(source_id)
+        destination = harness.root / "normalized"
+        destination.mkdir()
+        harness.settings.set_export_dir(destination)
+        harness.media.measured_peak_dbfs = -10.0
+        harness.media.fail_source_names = {"drums"}
+        with user:
+            workspace_page.poll()
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker="output-export-vocals")
+
+        user.find(marker="outputs-export-all").click()
+        await user.should_see(marker="export-sheet")
+        checkbox = _only(user, "export-normalize")
+        assert checkbox.value is False
+        assert checkbox.text == i18n.t("export.normalize.set_label")
+        assert _only(user, "export-normalize-hint").text == i18n.t("export.normalize.hint")
+
+        user.find(marker="export-normalize").click()
+        await asyncio.sleep(0)
+        assert _only(user, "export-normalize").value is True
+        user.find(marker="export-format-flac24").click()
+        await asyncio.sleep(0)
+        assert _only(user, "export-normalize").value is True
+        assert _only(user, "export-normalize").text == i18n.t("export.normalize.set_label")
+        harness.folder_dialog.results = [destination]
+        user.find(marker="export-batch-folder-picker").click()
+        await asyncio.sleep(0)
+        assert _only(user, "export-normalize").value is True
+
+        user.find(marker="export-confirm").click()
+        await _assert_sheet_closed(user)
+        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await user.should_see(marker="export-batch-bar", retries=20)
+
+        assert len(harness.media.measure_peak_calls) == 5
+        assert [gain for _, _, gain, _ in harness.media.export_calls] == [pytest.approx(9.0)] * 5
+
+        harness.media.fail_source_names.clear()
+        user.find(marker="export-batch-retry").click()
+        await _finish_jobs(harness, user, workspace_page, expected_jobs=3)
+
+        assert len(harness.media.measure_peak_calls) == 10
+        assert harness.media.export_calls[-1][2] == pytest.approx(9.0)
+        retried = _batch_jobs(harness)[0]
+        retry_result = harness.service.export_batch_result(retried.job_id)
+        assert retry_result is not None
+        assert [item.path.name for item in retry_result.written] == ["Song - Drums.flac"]
+
+
 async def test_export_all_outputs_is_disabled_until_the_active_set_has_two_outputs(
     harness: Harness,
 ) -> None:
