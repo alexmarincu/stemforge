@@ -573,3 +573,110 @@ def test_a_failed_render_for_a_new_version_drops_the_previous_versions_mix(
     assert target.url == ""
     assert not previous_path.exists()
     assert service.mix_preview_available(TRACK_ID, previous.key) is False
+
+
+def test_the_measured_peak_matches_only_its_balance_and_input_set(tmp_path: Path) -> None:
+    store, workspace, track = _deps(tmp_path)
+    _commit_separation(store)
+    _commit_render(store, scope="stems", key="render-stems")
+    media = _MixMedia(peak_dbfs=3.0)
+    service = _service(store, workspace, media)
+    neutral = MixerState.neutral(FOUR_STEMS)
+
+    service.request_mix_preview(track, "original", neutral)
+    assert _wait(service).status == "ready"
+    assert service.mix_preview_clip_peak(track, "original", neutral) == 3.0
+
+    boosted = neutral.with_channel("vocals", MixerChannelState(gain_db=6.0))
+    assert service.mix_preview_clip_peak(track, "original", boosted) is None
+
+    muted = neutral.with_channel("drums", MixerChannelState(muted=True))
+    assert service.mix_preview_clip_peak(track, "original", muted) is None
+
+    soloed = neutral.with_channel("bass", MixerChannelState(soloed=True))
+    assert service.mix_preview_clip_peak(track, "original", soloed) is None
+
+
+def test_a_new_render_set_does_not_inherit_the_previous_versions_peak(
+    tmp_path: Path,
+) -> None:
+    store, workspace, track = _deps(tmp_path)
+    _commit_render(store, scope="stems", key="render-one")
+    service = _service(store, workspace, _MixMedia(peak_dbfs=2.5))
+    neutral = MixerState.neutral(FOUR_STEMS)
+
+    service.request_mix_preview(track, "render-one", neutral)
+    assert _wait(service).status == "ready"
+    assert service.mix_preview_clip_peak(track, "render-one", neutral) == 2.5
+
+    _commit_render(store, scope="stems", key="render-two")
+
+    assert service.mix_preview_clip_peak(track, "render-two", neutral) is None
+
+
+def test_a_new_input_set_invalidates_the_measured_peak(tmp_path: Path) -> None:
+    store, workspace, track = _deps(tmp_path)
+    _commit_separation(store, version="v1")
+    service = _service(store, workspace, _MixMedia(peak_dbfs=2.0))
+    neutral = MixerState.neutral(FOUR_STEMS)
+
+    service.request_mix_preview(track, "original", neutral)
+    assert _wait(service).status == "ready"
+    assert service.mix_preview_clip_peak(track, "original", neutral) == 2.0
+
+    _commit_separation(store, version="v2")
+
+    assert service.mix_preview_clip_peak(track, "original", neutral) is None
+
+
+def test_a_pending_replacement_withholds_the_measured_peak_from_the_new_balance(
+    tmp_path: Path,
+) -> None:
+    store, workspace, track = _deps(tmp_path)
+    _commit_separation(store)
+    media = _MixMedia(peak_dbfs=3.0)
+    service = _service(store, workspace, media)
+    neutral = MixerState.neutral(FOUR_STEMS)
+
+    service.request_mix_preview(track, "original", neutral)
+    assert _wait(service).status == "ready"
+    assert service.mix_preview_clip_peak(track, "original", neutral) == 3.0
+
+    media.peak_dbfs = -9.0
+    gate = threading.Event()
+    media.gate = gate
+    quieter = neutral.with_channel("vocals", MixerChannelState(gain_db=-6.0))
+    service.request_mix_preview(track, "original", quieter)
+    try:
+        assert service.mix_preview_target(TRACK_ID).status == "rendering"
+        assert service.mix_preview_clip_peak(track, "original", quieter) is None
+    finally:
+        gate.set()
+
+    assert _wait(service).status == "ready"
+    assert service.mix_preview_clip_peak(track, "original", quieter) == -9.0
+
+
+def test_a_failed_replacement_reports_the_peak_only_for_the_balance_that_measured_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, workspace, track = _deps(tmp_path)
+    _commit_separation(store)
+    media = _MixMedia(peak_dbfs=3.0)
+    service = _service(store, workspace, media)
+    neutral = MixerState.neutral(FOUR_STEMS)
+
+    service.request_mix_preview(track, "original", neutral)
+    assert _wait(service).status == "ready"
+
+    def fail(*_args: object, **_kwargs: object) -> MixResult:
+        raise StemForgeError(errors.MEDIA_ENCODE_FAILED, "fake mix failure")
+
+    monkeypatch.setattr(media, "mix_stems", fail)
+    quieter = neutral.with_channel("vocals", MixerChannelState(gain_db=-6.0))
+    service.request_mix_preview(track, "original", quieter)
+    target = _wait(service)
+
+    assert target.status == "failed"
+    assert service.mix_preview_clip_peak(track, "original", quieter) is None
+    assert service.mix_preview_clip_peak(track, "original", neutral) == 3.0

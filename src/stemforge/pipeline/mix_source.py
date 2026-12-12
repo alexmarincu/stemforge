@@ -14,7 +14,7 @@ the manifest's recorded per-file SHA-256s, which every producing Job writes.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
@@ -37,6 +37,24 @@ def mixer_channel_part(role: str, gain_db: float, muted: bool, soloed: bool) -> 
     identity byte-identical across resolutions.
     """
     return f"{role}:{gain_db:.6f}:{int(muted)}:{int(soloed)}"
+
+
+def mix_measurement_identity(
+    fingerprint: str,
+    channels: Iterable[tuple[str, float, bool, bool]],
+) -> str:
+    """The exact input set and Mixer balance a measured sum describes.
+
+    A peak outlives the render that produced it, so the card and the sheet may
+    only trust it while this identity still matches the state they show. The
+    input-set fingerprint covers the version and every recorded master digest;
+    each channel reuses the Preview key's own fragment so the two comparisons
+    cannot drift.
+    """
+    parts = [fingerprint]
+    for role, gain_db, muted, soloed in channels:
+        parts.append(mixer_channel_part(role, gain_db, muted, soloed))
+    return hashlib.sha256("\x00".join(parts).encode()).hexdigest()
 
 
 @dataclass(frozen=True, slots=True)

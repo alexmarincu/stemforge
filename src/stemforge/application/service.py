@@ -434,6 +434,19 @@ class WorkspaceService:
         """Cancel the render and delete the Track's temporary mix file."""
         self._mix.stop_mix_preview(track_id)
 
+    def mix_preview_clip_peak(
+        self,
+        track: Track,
+        version_key: str,
+        state: MixerState,
+    ) -> float | None:
+        """The measured sum peak only while this exact balance produced it."""
+        return self._mix.mix_preview_clip_peak(track, version_key, state)
+
+    def mixdown_clip_peak(self, snapshot: MixdownSnapshot) -> float | None:
+        """The measured sum peak only while this exact snapshot produced it."""
+        return self._mix.mixdown_clip_peak(snapshot)
+
     def mix_preview_available(self, track_id: str, key: str) -> bool:
         """Whether the loaded temporary mix still exists and matches its key."""
         return self._mix.mix_preview_available(track_id, key)

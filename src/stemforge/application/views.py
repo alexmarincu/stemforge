@@ -292,6 +292,22 @@ class MixerState:
             (role, self.channel(role).muted, self.channel(role).soloed) for role in roles
         )
 
+    def channel_parts(self, roles: Iterable[str]) -> tuple[tuple[str, float, bool, bool], ...]:
+        """Each role's identity fields, in the order the caller mixes them.
+
+        A measurement identity compares these projections, so a channel field
+        is read in one place rather than once per caller.
+        """
+        return tuple(
+            (
+                role,
+                self.channel(role).gain_db,
+                self.channel(role).muted,
+                self.channel(role).soloed,
+            )
+            for role in roles
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class SectionView:
@@ -328,6 +344,10 @@ class MixPreviewTarget:
     ``key`` and ``url`` name the last successfully rendered temporary file, so a
     failed replacement keeps the previous source audible. ``status`` describes
     the latest request; ``url`` is empty until the first success.
+    ``measurement_identity`` names the input set and balance that produced
+    ``clip_peak_dbfs``; a reader compares it with the state it wants to describe
+    and otherwise treats the peak as unmeasured. An empty identity is the
+    idle target's absent measurement.
     """
 
     key: str = ""
@@ -335,6 +355,7 @@ class MixPreviewTarget:
     status: MixPreviewStatus = "idle"
     clip_peak_dbfs: float | None = None
     error_code: str | None = None
+    measurement_identity: str = ""
 
 
 @dataclass(frozen=True, slots=True)

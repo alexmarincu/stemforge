@@ -1743,11 +1743,12 @@ class WorkspacePage:
         source_on = track.track_id in self._mixer_on and available
         target = self.service.mix_preview_target(track.track_id)
         repair_label, repair_action, on_repair = self._mixer_repair(track, view)
-        clip_peak = target.clip_peak_dbfs
+        state = self._mixer_state(track.track_id, roles)
+        clipping = self._mixer_clipping(track, view, state)
         self._mixer_card.build(
             track,
             roles=roles,
-            state=self._mixer_state(track.track_id, roles),
+            state=state,
             source_on=source_on,
             on_gain=lambda role, gain_db: self._set_mixer_gain(track, view, role, gain_db),
             on_reset=lambda: self._reset_mixer(track, view),
@@ -1759,7 +1760,7 @@ class WorkspacePage:
             unavailable=not available,
             on_mute=lambda role, muted: self._set_mixer_mute(track, view, role, muted),
             on_solo=lambda role, soloed: self._set_mixer_solo(track, view, role, soloed),
-            clipping=clip_peak is not None and clip_peak > 0.0,
+            clipping=clipping,
             repair_label=repair_label if not available else None,
             repair_action=repair_action if not available else None,
             on_repair=on_repair if not available else None,
@@ -1793,11 +1794,12 @@ class WorkspacePage:
         role: str,
         gain_db: float,
     ) -> None:
-        """Store one row's gain and re-render only while the Mixer source is on."""
+        """Store one row's gain, re-render while on, and re-guard the badge."""
         state = self._mixer_state(track.track_id, self._mixer_roles(track, view))
         channel = replace(state.channel(role), gain_db=gain_db)
         self._mixer_states[track.track_id] = state.with_channel(role, channel)
         self._rerender_mixer(track, view)
+        self._sync_mixer_clipping(track, view)
 
     def _set_mixer_mute(
         self,
@@ -1848,12 +1850,45 @@ class WorkspacePage:
         self._detail.refresh()
 
     def _reset_mixer(self, track: Track, view: TrackOutputView) -> None:
-        """Return every channel to neutral, keeping the Mixer source as it was."""
+        """Return every channel to neutral, keeping the Mixer source as it was.
+
+        The detail rebuild carries the neutral state into every slider and the
+        badge; a card-local refresh would replay the arguments of its last
+        build, which are the shaped values this reset replaces.
+        """
         roles = self._mixer_roles(track, view)
         if not roles:
             return
         self._mixer_states[track.track_id] = self._mixer_state(track.track_id, roles).reset(roles)
         self._rerender_mixer(track, view)
+        self._detail.refresh()
+
+    def _mixer_clipping(
+        self,
+        track: Track,
+        view: TrackOutputView,
+        state: MixerState,
+    ) -> bool:
+        """Whether this balance's measured peak is above full scale.
+
+        The read answers ``None`` unless the measurement was made for exactly
+        this input set and balance, so a pending, failed, or superseded render
+        never borrows its peak for the warning.
+        """
+        peak = self.service.mix_preview_clip_peak(track, view.active.key, state)
+        return peak is not None and peak > 0.0
+
+    def _sync_mixer_clipping(self, track: Track, view: TrackOutputView) -> None:
+        """Keep the Clipping badge tied to the balance the card now shows.
+
+        A slider emits one change per step, so rebuilding the card here would
+        drop the control under the pointer; only the badge and the card class
+        change, and they change even while the Mixer source is off, when no
+        render would otherwise refresh the card.
+        """
+        roles = self._mixer_roles(track, view)
+        state = self._mixer_state(track.track_id, roles)
+        self._mixer_card.set_clipping(self._mixer_clipping(track, view, state))
 
     def _rerender_mixer(self, track: Track, view: TrackOutputView) -> None:
         if track.track_id not in self._mixer_on:
@@ -4144,7 +4179,7 @@ class WorkspacePage:
         )
         if snapshot is None:
             return
-        clip_peak = self.service.mix_preview_target(track.track_id).clip_peak_dbfs
+        clip_peak = self.service.mixdown_clip_peak(snapshot)
         self._export_sheet.open_mixdown(
             track,
             snapshot=snapshot,
@@ -4239,7 +4274,7 @@ class WorkspacePage:
         if track is None:
             return
         view = self._effective_view(track, spec.snapshot.version_key)
-        clip_peak = self.service.mix_preview_target(track.track_id).clip_peak_dbfs
+        clip_peak = self.service.mixdown_clip_peak(spec.snapshot)
         self._export_sheet.open_mixdown(
             track,
             snapshot=spec.snapshot,
