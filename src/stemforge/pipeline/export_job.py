@@ -6,8 +6,9 @@ MP3 320 with the record-driven tags and the import cover, and writes the result
 beside the user's chosen destination. The chosen set's recorded presentation
 gain (ADR 0002) is applied once. On request the Job also peak-normalizes the
 derived copy (ADR 0025): it measures the exact audio after the Section cut and
-the presentation gain, then the encoder applies both gains once. The manifest
-records the set gain separately from the normalization gain.
+the Presentation gain, then the encoder applies both gains once. The manifest
+records the Artifact set's Presentation gain separately from the normalization
+gain.
 
 The encoder writes inside ``staging/<job_id>/`` first. The destination sees only
 ``<final-name>.partial``; after a successful copy, ``fsync``, and collision-safe
@@ -22,7 +23,6 @@ import contextlib
 import errno
 import hashlib
 import json
-import math
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -220,6 +220,19 @@ class PeakNormalization:
 
     gain_db: float
     peak_dbfs: float | None
+
+    @classmethod
+    def from_peak(cls, peak_dbfs: float | None) -> PeakNormalization:
+        """The normalization for one measured post-gain peak.
+
+        ``None`` and ``-inf`` are digital silence: zero gain and no measured
+        peak. Any other finite peak gets the gain that brings it to the shared
+        target. NaN and ``+inf`` are measurement bugs, not silence, so
+        :func:`normalization_gain` rejects them.
+        """
+        if peak_dbfs is None or peak_dbfs == float("-inf"):
+            return cls(gain_db=0.0, peak_dbfs=None)
+        return cls(gain_db=normalization_gain(peak_dbfs), peak_dbfs=peak_dbfs)
 
 
 @dataclass(frozen=True, slots=True)
@@ -486,10 +499,7 @@ def encode_export_target(
             cancel=cancel,
             log=log,
         )
-        normalization = PeakNormalization(
-            gain_db=normalization_gain(measured),
-            peak_dbfs=measured if math.isfinite(measured) else None,
-        )
+        normalization = PeakNormalization.from_peak(measured)
     normalization_gain_db = 0.0 if normalization is None else normalization.gain_db
     applied_gain_db = target.gain_db + normalization_gain_db
 
