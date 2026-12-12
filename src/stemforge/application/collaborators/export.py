@@ -390,6 +390,7 @@ class ExportService:
         destination_name: str | None = None,
         section: Section | None = None,
         template: str | None = None,
+        normalize: bool = False,
     ) -> str:
         """Submit one Export Job and return its id.
 
@@ -399,7 +400,9 @@ class ExportService:
         dialog and format sheet (#18) own the file name; ``destination_name``
         carries the dialog's sanitised choice so the Job writes that name. A
         Section is captured in the Job identity and closure at submit time, so a
-        later edit or clear cannot move the queued boundaries.
+        later edit or clear cannot move the queued boundaries. ``normalize`` is
+        part of the identity, so the same target with and without peak
+        normalization never dedupes.
         """
         found = self._find_track(track)
         if found is None:
@@ -426,6 +429,7 @@ class ExportService:
         )
         if section is not None:
             identity += (f"section:{section.start_sample}-{section.end_sample}",)
+        identity += (f"normalize:{'peak' if normalize else 'none'}",)
         identity += (destination_name or "-",)
         job = Job(
             kind=JobKind.EXPORT,
@@ -439,6 +443,7 @@ class ExportService:
                 destination_name,
                 section,
                 selected_template,
+                normalize,
             ),
         )
         return self._ledger.submit(
@@ -730,6 +735,7 @@ class ExportService:
         destination_name: str | None = None,
         section: Section | None = None,
         template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE,
+        normalize: bool = False,
     ) -> JobRun:
         def run(ctx: JobContext) -> Mapping[str, str]:
             result = run_export_job(
@@ -743,6 +749,7 @@ class ExportService:
                 destination_name=destination_name,
                 section=section,
                 template=template,
+                normalize=normalize,
             )
             return _result_keys(result)
 
@@ -870,6 +877,8 @@ def _result_keys(result: ExportResult) -> Mapping[str, str]:
         "size": str(result.size_bytes),
         "duration_s": f"{result.duration_s:.6f}",
         "gain_db": f"{result.gain_db:.6f}",
+        "normalization_gain_db": f"{result.normalization_gain_db:.6f}",
+        "applied_gain_db": f"{result.applied_gain_db:.6f}",
         "sha256": result.sha256,
         "manifest": json.dumps(result.manifest, sort_keys=True, ensure_ascii=False),
     }

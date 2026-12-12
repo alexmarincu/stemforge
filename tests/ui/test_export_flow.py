@@ -78,6 +78,7 @@ class FakeSaveBackend:
         self.results = list(results)
         self.calls: list[tuple[str, str | None, tuple[str, ...]]] = []
         self.requested = threading.Event()
+        self.gate: threading.Event | None = None
 
     async def save_file(
         self,
@@ -88,6 +89,8 @@ class FakeSaveBackend:
     ) -> Sequence[str] | None:
         self.calls.append((default_name, directory, file_types))
         self.requested.set()
+        if self.gate is not None:
+            await asyncio.to_thread(self.gate.wait, 5)
         if not self.results:
             return None
         result = self.results.pop(0)
@@ -621,6 +624,173 @@ async def test_the_chosen_format_row_is_the_only_active_row(harness: Harness) ->
         assert _active_formats(user, formats) == {ExportFormat.WAV24}
         user.find(marker="export-format-mp3_320").click()
         assert _active_formats(user, formats) == {ExportFormat.MP3_320}
+
+
+async def test_the_sheet_offers_peak_normalize_in_single_and_section_modes(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        await _open_sheet(user)
+
+        checkbox = _only(user, "export-normalize")
+        assert checkbox.value is False
+        assert checkbox.text == i18n.t("export.normalize.label")
+        assert _only(user, "export-normalize-hint").text == i18n.t("export.normalize.hint")
+
+        user.find(marker="export-normalize").click()
+        await asyncio.sleep(0)
+        assert _only(user, "export-normalize").value is True
+        user.find(marker="export-cancel").click()
+        await _assert_sheet_closed(user)
+
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker="section-row")
+        await _set_section(user)
+        user.find(marker="section-export").click()
+        await user.should_see(marker="export-sheet")
+
+        checkbox = _only(user, "export-normalize")
+        assert checkbox.value is True
+        assert checkbox.text == i18n.t("export.normalize.label")
+        assert _only(user, "export-normalize-hint").text == i18n.t("export.normalize.hint")
+
+
+async def test_peak_normalize_is_disabled_while_the_save_dialog_is_open(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        await _import(harness, user, workspace_page)
+        await _open_sheet(user)
+        destination = harness.root / "exports"
+        destination.mkdir()
+        harness.save_backend.results = [str(destination / "Song.wav")]
+        harness.save_backend.gate = threading.Event()
+        assert _enabled(user, "export-normalize") is True
+
+        user.find(marker="export-confirm").click()
+        assert await asyncio.to_thread(harness.save_backend.requested.wait, 5)
+        assert _enabled(user, "export-normalize") is False
+
+        gate = harness.save_backend.gate
+        assert gate is not None
+        harness.save_backend.gate = None
+        gate.set()
+        await _assert_sheet_closed(user)
+        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+
+        assert (destination / "Song.wav").is_file()
+
+
+async def test_peak_normalize_survives_format_and_scope_rerenders(
+    harness: Harness,
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        track_id = await _import(harness, user, workspace_page)
+        source_id = harness.service.snapshot().tracks[0].source_id
+        harness.add_separation(source_id)
+        with user:
+            workspace_page.poll()
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker="output-export-vocals")
+        await _set_section(user)
+
+        await _open_sheet(user)
+        user.find(marker="export-normalize").click()
+        await asyncio.sleep(0)
+        user.find(marker="export-format-flac24").click()
+        await asyncio.sleep(0)
+        assert _only(user, "export-normalize").value is True
+        assert _only(user, "export-normalize").text == i18n.t("export.normalize.label")
+        user.find(marker="export-cancel").click()
+        await _assert_sheet_closed(user)
+
+        user.find(marker="section-export").click()
+        await user.should_see(marker="export-sheet")
+        assert _only(user, "export-normalize").value is True
+        assert _only(user, "export-normalize").text == i18n.t("export.normalize.label")
+
+        user.find(marker="export-section-all").click()
+        await asyncio.sleep(0)
+        assert _count(user, "export-normalize") == 0
+        user.find(marker="export-section-this").click()
+        await asyncio.sleep(0)
+        assert _only(user, "export-normalize").value is True
+        assert _only(user, "export-normalize").text == i18n.t("export.normalize.label")
+
+
+async def test_peak_normalize_is_remembered_per_track(harness: Harness) -> None:
+    async for user, workspace_page in _open_page(harness):
+        first_id = await _import(harness, user, workspace_page, "First.wav")
+        await _open_sheet(user)
+        user.find(marker="export-normalize").click()
+        await asyncio.sleep(0)
+        assert _only(user, "export-normalize").value is True
+        user.find(marker="export-cancel").click()
+        await _assert_sheet_closed(user)
+
+        harness.open_dialog._selections = [(str(harness.source_file("Second.wav")),)]
+        user.find(marker="add-audio").click()
+        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await user.should_see("Second")
+        second_id = next(
+            track.track_id
+            for track in harness.service.snapshot().tracks
+            if track.track_id != first_id
+        )
+        user.find(marker=f"track-row-{second_id}").click()
+        await user.should_see("Local file · Second.wav")
+
+        await _open_sheet(user)
+        assert _only(user, "export-normalize").value is False
+        user.find(marker="export-cancel").click()
+        await _assert_sheet_closed(user)
+
+        user.find(marker=f"track-row-{first_id}").click()
+        await user.should_see("Local file · First.wav")
+        await _open_sheet(user)
+        assert _only(user, "export-normalize").value is True
+
+
+async def test_peak_normalize_is_submitted_and_reused_by_retry(harness: Harness) -> None:
+    async for user, workspace_page in _open_page(harness):
+        harness.media.measured_peak_dbfs = -10.0
+        await _import(harness, user, workspace_page)
+        await _open_sheet(user)
+        user.find(marker="export-normalize").click()
+        await asyncio.sleep(0)
+        destination = harness.root / "exports"
+        destination.mkdir()
+        harness.save_backend.results = [str(destination / "Normalized.wav")]
+        harness.media.encode_error = StemForgeError(
+            errors.MEDIA_ENCODE_FAILED, "fake encode failure", retryable=True
+        )
+
+        user.find(marker="export-confirm").click()
+        await _assert_sheet_closed(user)
+        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+
+        await user.should_see(marker="export-failure", retries=20)
+        assert len(harness.save_backend.calls) == 1
+        assert [gain for _, _, gain, _ in harness.media.export_calls] == [pytest.approx(9.0)]
+        assert [call[2] for call in harness.media.measure_peak_calls] == [pytest.approx(0.0)]
+        assert list(destination.iterdir()) == []
+
+        harness.media.encode_error = None
+        user.find(marker="export-retry").click()
+        await _finish_jobs(harness, user, workspace_page, expected_jobs=3)
+
+        assert len(harness.save_backend.calls) == 1
+        assert [call[2] for call in harness.media.measure_peak_calls] == [
+            pytest.approx(0.0),
+            pytest.approx(0.0),
+        ]
+        assert [gain for _, _, gain, _ in harness.media.export_calls] == [
+            pytest.approx(9.0),
+            pytest.approx(9.0),
+        ]
+        assert (destination / "Normalized.wav").is_file()
+        await user.should_see(marker="export-success", retries=20)
 
 
 async def test_a_format_and_target_choice_drives_the_native_save_request_and_success(
