@@ -655,27 +655,45 @@ change what it will submit.
 **Do.** Use a dialog for a flow that needs confirmation: Export, YouTube consent, remove, licence
 documents, diagnostics. Keep the toast for transient acknowledgement.
 
-**Don't.** Do not use a modal for an inline failure, do not nest dialogs, and do not put page
-scrolling inside a dialog. Do not add a scope group, a batch, or Save original to Mixdown mode.
+**Don't.** Do not use a modal for an inline failure, do not put page scrolling inside a dialog,
+and do not stack a third dialog layer: confirmation, consent, and licence documents may open over
+one dialog, and nothing may open over those.
 
 ### Settings, format, and YouTube rows
 
 **Anatomy.** `sf-setting-row` is a flex row with space-between, a 16 px gap, and 8 px vertical
 padding. `sf-setting-main` is a 2 px-gap column: a 12.5 px weight-550 label and a 10 px `dim` value
-or hint. There is no divider; the spacing carries the grouping. Settings orders Storage, Behaviour,
-Export, and Support; About holds the app mark, the version rows, and the licence rows. Behaviour
-opens with the Language row: a setting row whose action is a dense select offering System, English,
-and Română in their own names. Storage places the Restore list row after Clear recent files: the
-label is **Restore list**, the value is the recorded count with the "from last time" hint or
-**Nothing to restore**, and the action is a flat **Clear list** that is disabled when the count is
-zero. It reads the recorded count only and never scans manifests. Export holds the Export filename
-template: one setting row with the label and hint on the left and the text field plus a flat
-**Reset to default** on the right. Below the row, a `sf-fineprint` block lists the six tokens, the
-optional `[...]` group rule, and the doubled brace and bracket escapes; an inline `sf-field-error`
-reports invalid syntax without replacing the last valid template. The preview sits under an
-`sf-versions-label` subheading and is a block of five `sf-fact` rows (Original, Stem, shifted and
-slowed Stem, Mixdown, Section) rendering base names through the same tool, followed by a
-`sf-fineprint` that the Format row supplies the extension and long Track titles are shortened.
+or hint. There is no divider; the spacing carries the grouping. Settings orders Storage, Separation
+models, Behaviour, Export, and Support; About holds the app mark, the version rows, and the licence
+rows. Behaviour opens with the Language row: a setting row whose action is a dense select offering
+System, English, and Română in their own names. Storage places the Restore list row after Clear
+recent files: the label is **Restore list**, the value is the recorded count with the "from last
+time" hint or **Nothing to restore**, and the action is a flat **Clear list** that is disabled when
+the count is zero. It reads the recorded count only and never scans manifests. Separation models
+lists every pinned model in pin order: one `sf-setting-row` per model with the user-facing label
+(Standard, Fine-tuned, Six stems) over a `sf-fineprint` line carrying the Stem count, the decimal-MB
+size, and **Installed** or **Not installed**. A `sf-fineprint` total under the section title reads
+**Model weights: {installed} installed · {all} for all models**; the first figure sums the installed
+pins and the second every pin, and zero installed reads 0 MB. An absent model's row carries one flat
+**Download** action; an installed model's row carries one flat **Remove weights** action. The
+section has no selector or preferred-model marker; the Separation card remains the only place that
+chooses the model. Download opens the full model-licence notice in a `ui.dialog` over Settings,
+reusing the gate's title, summary, identity, files, notice, and consent line with **Download model**
+and **Cancel**; the notice omits the gate's **Licence details** button because the notice is already
+complete. One accepted notice covers every pinned model. Remove weights opens a plain confirmation
+over Settings: an `sf-title` naming the model, an `sf-lede` naming the decimal size and stating that
+existing Stems are kept, and the destructive **Remove weights** and flat **Cancel** actions.
+Confirming deletes that model's weight files, partial downloads, and install marker synchronously;
+the row returns to **Download**, the installed total drops, and a positive toast reports the freed
+size. Both dialog layers are the confirmation and consent layers the dialog rule allows. Model
+sizes use decimal MB and are never added to the Cache's binary MB/GB figures. Export holds the
+Export filename template: one setting row with the label and hint on the left and the text field
+plus a flat **Reset to default** on the right. Below the row, a `sf-fineprint` block lists the six
+tokens, the optional `[...]` group rule, and the doubled brace and bracket escapes; an inline
+`sf-field-error` reports invalid syntax without replacing the last valid template. The preview sits
+under an `sf-versions-label` subheading and is a block of five `sf-fact` rows (Original, Stem,
+shifted and slowed Stem, Mixdown, Section) rendering base names through the same tool, followed by
+a `sf-fineprint` that the Format row supplies the extension and long Track titles are shortened.
 `sf-format-row` is a `well` field with a `line2` border, 9 px radius, 7 px by 10 px padding, and a 10 px gap: a 12 px radio, a
 `sf-format-main` column with a 12.5 px name and a 10.5 px `muted` size estimate. `sf-yt` is a 7
 px-gap column; `sf-yt-row` is a stretch flex row with an 8 px gap, a dense outlined input, and a
@@ -687,10 +705,25 @@ disclaimer 11 px `dim` at line-height 1.45.
 busy (input and button disabled), declined (disabled with a status line), and error (inline
 `sf-yt-error` plus Details). The Restore list row is present with a recorded count and a flat
 enabled Clear, or empty with **Nothing to restore** and the Clear disabled; clearing it toasts
-and leaves cached audio and Recent files untouched. An Export template field is default, valid
-(typing persists and re-renders the preview), or invalid (inline `sf-field-error`; the stored value
-and preview keep the last valid template). Reset restores and persists the shipped template. The
-preview follows the selected Track's title, or the fixed example when no Track is open.
+and leaves cached audio and Recent files untouched. A model row is absent (Download), installing
+(the same model-download progress sentence as the Separation card plus **Cancel**), or installed
+(flat **Remove weights**). The installing state also mirrors an install started from the Separation
+card or the service, matched by the Job's model title. A failure adds an inline `sf-notice` under
+the row and leaves its action in place: a failed download keeps **Download** and adds the coded
+headline and action, Details, and **Retry download**; a failed removal keeps **Remove weights**
+while the model stays installed and adds Details but no Retry. If the failure deleted some weight
+files before it stopped, the row turns **Not installed**, offers **Download**, and keeps the
+notice, so the next download is the recovery path. Starting that
+download clears the notice; an unrelated model's download leaves it visible. Download, Remove
+weights, Retry, and Clear cached audio are disabled while any Job is queued or running; Cancel stays
+enabled for that row's install. An offline failure shows the
+existing no-connection copy. A disk-full failure also shows **Clear cached audio**. The timer updates
+the status line, action, and total in place from the Job snapshots and re-enables the actions when
+the Job ends; it never re-hashes weights or rebuilds the dialog, so an open Details disclosure stays
+open. An Export template field is default,
+valid (typing persists and re-renders the preview), or invalid (inline `sf-field-error`; the stored
+value and preview keep the last valid template). Reset restores and persists the shipped template.
+The preview follows the selected Track's title, or the fixed example when no Track is open.
 
 **Classes.** `sf-setting-row`, `sf-setting-main`, `sf-setting-label`; `sf-format-list`,
 `sf-format-row`, `sf-format-radio`, `sf-format-main`, `sf-format-name`, `sf-format-size`,

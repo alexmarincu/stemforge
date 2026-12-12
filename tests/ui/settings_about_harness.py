@@ -8,6 +8,7 @@ under ``tmp_path``.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -19,6 +20,8 @@ from stemforge.application import ServiceEngines, WorkspaceService
 from stemforge.artifacts import ArtifactStore
 from stemforge.errors import StemForgeError
 from stemforge.jobs.runner import JobRunner
+from stemforge.models import ModelCatalog, ModelSpec
+from stemforge.pipeline.model_job import Transport
 from stemforge.platform.paths import AppPaths
 from stemforge.settings import SettingsStore
 from stemforge.ui import page
@@ -58,9 +61,12 @@ class FailingOpener:
 class Harness:
     root: Path
     bundle_root: Path | None = None
+    model_specs: Sequence[ModelSpec] | None = None
+    model_transport: Transport | None = None
     paths: AppPaths = field(init=False)
     settings: SettingsStore = field(init=False)
     runner: JobRunner = field(init=False)
+    catalog: ModelCatalog = field(init=False)
     service: WorkspaceService = field(init=False)
     media: FakeMedia = field(default_factory=FakeMedia)
     opener: RecordingOpener = field(default_factory=RecordingOpener)
@@ -71,12 +77,15 @@ class Harness:
         self.paths = AppPaths.for_home(self.root / "home").ensure()
         self.settings = SettingsStore(self.paths)
         self.runner = JobRunner(paths=self.paths)
+        self.catalog = ModelCatalog(self.paths, specs=self.model_specs)
         self.service = WorkspaceService(
             self.settings,
             paths=self.paths,
             artifacts=ArtifactStore(self.paths),
             runner=self.runner,
             engines=ServiceEngines(media=self.media),
+            model_catalog=self.catalog,
+            model_transport=self.model_transport,
             youtube_delay=lambda _: None,
             bundle_root=self.bundle_root,
         )

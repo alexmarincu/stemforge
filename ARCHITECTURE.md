@@ -982,6 +982,12 @@ file verifies, and records every file's hash. A short partial stays for the next
 a complete-but-wrong file is discarded. Before every Separation the store re-hashes every
 file; a mismatch deletes that file and the model's marker, leaving other models verified.
 
+The Settings dialog lists each pinned model with its installed state and the installed and
+all-pin totals. An absent model can be downloaded ahead of a Separation through the same
+install Job; an installed model's weights can be removed synchronously. Removal deletes
+that model's weight files, partial downloads, and marker but never committed Stems or
+Separations, and it is refused while a Job is queued or running.
+
 ### 7.5 Host dependencies and fallback
 
 On Linux the Bundle does not carry GTK 3, WebKitGTK 4.1, Soup 3, GStreamer, or the C++

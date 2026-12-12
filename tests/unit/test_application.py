@@ -2,24 +2,93 @@
 
 from __future__ import annotations
 
+import errno
+import hashlib
 import json
+import threading
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
 
 from stemforge.application import ServiceEngines, WorkspaceService
-from stemforge.domain.models import OriginKind, Source, SourceMetadata, Track
+from stemforge.domain.models import JobState, OriginKind, Source, SourceMetadata, Track
 from stemforge.domain.workspace import Workspace
 from stemforge.errors import StemForgeError
+from stemforge.jobs import Job, JobKind
 from stemforge.jobs.runner import JobRunner
+from stemforge.models import ModelCatalog, ModelSpec, ModelWeightFile
 from stemforge.platform.paths import AppPaths
 from stemforge.settings import SettingsStore
+
+_STEMS = ("vocals", "drums", "bass", "other")
 
 
 def _service(tmp_path: Path) -> tuple[WorkspaceService, SettingsStore, AppPaths]:
     paths = AppPaths.for_home(tmp_path / "home").ensure()
     settings = SettingsStore(paths)
     return WorkspaceService(settings, paths=paths), settings, paths
+
+
+def _tiny_spec(name: str, payload: bytes) -> ModelSpec:
+    """One pinned model whose single weight file is ``payload`` in memory."""
+    return ModelSpec(
+        name=name,
+        repo_id=f"example/{name}",
+        revision=f"{name}-revision",
+        stems=_STEMS,
+        files=(
+            ModelWeightFile(
+                filename=f"{name}.safetensors",
+                size_bytes=len(payload),
+                sha256=hashlib.sha256(payload).hexdigest(),
+                download_url=f"https://example.invalid/{name}.safetensors",
+                source_url=f"https://example.invalid/{name}.safetensors",
+            ),
+        ),
+        licence="test licence",
+        licence_notice="test notice",
+    )
+
+
+def _model_service(
+    tmp_path: Path, specs: tuple[ModelSpec, ...]
+) -> tuple[WorkspaceService, ModelCatalog]:
+    paths = AppPaths.for_home(tmp_path / "home").ensure()
+    catalog = ModelCatalog(paths, specs=specs)
+    service = WorkspaceService(SettingsStore(paths), paths=paths, model_catalog=catalog)
+    return service, catalog
+
+
+class _MemoryResponse:
+    """A binary response over bytes in memory, so no test opens a socket."""
+
+    def __init__(self, payload: bytes) -> None:
+        self._payload = payload
+        self._offset = 0
+        self.status = 200
+        self.headers: Mapping[str, str] = {"Content-Length": str(len(payload))}
+
+    def read(self, size: int = -1, /) -> bytes:
+        limit = len(self._payload) - self._offset if size < 0 else size
+        chunk = self._payload[self._offset : self._offset + limit]
+        self._offset += len(chunk)
+        return chunk
+
+    def close(self) -> None:
+        pass
+
+
+class _MemoryTransport:
+    """The install Job's transport seam, recording each request's Range header."""
+
+    def __init__(self, payloads: Mapping[str, bytes]) -> None:
+        self._payloads = dict(payloads)
+        self.ranges: list[str | None] = []
+
+    def __call__(self, url: str, headers: Mapping[str, str] | None = None) -> _MemoryResponse:
+        self.ranges.append(None if headers is None else headers.get("Range"))
+        return _MemoryResponse(self._payloads[url])
 
 
 @pytest.mark.unit
@@ -109,6 +178,171 @@ def test_accepting_the_model_licence_records_the_pinned_version(tmp_path: Path) 
     assert service.model_consent_is_current() is True
     assert settings.model_consent() == consent
     assert service.model_status().installed is False
+
+
+@pytest.mark.unit
+def test_one_accepted_notice_covers_every_pinned_model(tmp_path: Path) -> None:
+    service, settings, _ = _service(tmp_path)
+
+    consent = service.accept_model_licence("htdemucs")
+
+    assert service.model_consent() == consent
+    assert settings.model_consent() == consent
+    assert service.model_consent_is_current("htdemucs") is True
+    assert service.model_consent_is_current("htdemucs_ft") is True
+    assert service.model_consent_is_current("htdemucs_6s") is True
+
+
+@pytest.mark.unit
+def test_removing_a_model_deletes_only_its_weights_partials_and_marker(
+    tmp_path: Path,
+) -> None:
+    standard = b"standard" * 1000
+    six = b"six" * 1000
+    service, catalog = _model_service(
+        tmp_path,
+        (_tiny_spec("htdemucs", standard), _tiny_spec("htdemucs_6s", six)),
+    )
+    store = catalog.store("htdemucs")
+    other = catalog.store("htdemucs_6s")
+    store.install_bytes(standard)
+    other.install_bytes(six)
+    store.partial_path().write_bytes(b"stale partial")
+
+    freed = service.remove_model("htdemucs")
+
+    assert freed == len(standard)
+    assert store.path().exists() is False
+    assert store.partial_path().exists() is False
+    assert store.marker_path().exists() is False
+    assert store.is_installed() is False
+    assert service.model_status("htdemucs").needs_download is True
+    assert other.is_installed() is True
+    assert other.path().read_bytes() == six
+    assert other.marker_path().is_file()
+
+
+@pytest.mark.unit
+def test_removing_the_preferred_model_keeps_it_selected(tmp_path: Path) -> None:
+    payload = b"standard" * 1000
+    service, catalog = _model_service(tmp_path, (_tiny_spec("htdemucs", payload),))
+    catalog.store("htdemucs").install_bytes(payload)
+    service.set_preferred_separation_model("htdemucs")
+
+    assert service.remove_model() == len(payload)
+
+    assert service.preferred_separation_model() == "htdemucs"
+    assert service.model_status().needs_download is True
+
+
+@pytest.mark.unit
+def test_removal_keeps_the_permission_copy_and_hides_the_engine_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    payload = b"standard" * 1000
+    service, catalog = _model_service(tmp_path, (_tiny_spec("htdemucs", payload),))
+    store = catalog.store("htdemucs")
+    store.install_bytes(payload)
+    weight = store.path()
+    real_unlink = Path.unlink
+
+    def fail_with(error: OSError):
+        def unlink(self: Path, *args: object, **kwargs: object) -> None:
+            if self == weight:
+                raise error
+            real_unlink(self, *args, **kwargs)
+
+        return unlink
+
+    monkeypatch.setattr(
+        Path, "unlink", fail_with(PermissionError(errno.EACCES, "Permission denied", str(weight)))
+    )
+    with pytest.raises(StemForgeError) as permission:
+        service.remove_model("htdemucs")
+    assert permission.value.code == "storage.permission_denied"
+    assert weight.exists() is True
+
+    monkeypatch.setattr(
+        Path, "unlink", fail_with(OSError(errno.EIO, "Input/output error", str(weight)))
+    )
+    with pytest.raises(StemForgeError) as other:
+        service.remove_model("htdemucs")
+    assert other.value.code == "internal.unexpected"
+    assert other.value.code != "separation.engine_error"
+    assert weight.exists() is True
+
+
+@pytest.mark.unit
+def test_an_install_after_removal_verifies_the_pins_through_the_install_job(
+    tmp_path: Path,
+) -> None:
+    payload = b"standard" * 1000
+    service, catalog = _model_service(tmp_path, (_tiny_spec("htdemucs", payload),))
+    store = catalog.store("htdemucs")
+    transport = _MemoryTransport({store.spec.primary_file.download_url: payload})
+    service.accept_model_licence("htdemucs")
+    service.runner.start()
+    try:
+        first = service.install_model("htdemucs", transport=transport)
+        assert service.runner.wait_idle(30) is True
+        assert service.runner.snapshot(first).state is JobState.SUCCEEDED
+        assert store.verify().verified is True
+
+        assert service.remove_model("htdemucs") == len(payload)
+
+        second = service.install_model("htdemucs", transport=transport)
+        assert service.runner.wait_idle(30) is True
+        snapshot = service.runner.snapshot(second)
+    finally:
+        service.runner.stop(timeout=10)
+
+    assert snapshot.state is JobState.SUCCEEDED
+    assert store.verify().verified is True
+    assert store.path().read_bytes() == payload
+    assert transport.ranges == [None, None]
+
+
+@pytest.mark.unit
+def test_removal_is_refused_while_a_job_is_queued_or_running(tmp_path: Path) -> None:
+    payload = b"standard" * 1000
+    service, catalog = _model_service(tmp_path, (_tiny_spec("htdemucs", payload),))
+    store = catalog.store("htdemucs")
+    store.install_bytes(payload)
+    gate = threading.Event()
+    started = threading.Event()
+
+    def wait(ctx) -> None:
+        del ctx
+        started.set()
+        gate.wait(10)
+
+    service.runner.submit(Job(kind=JobKind.SEPARATE, identity=("removal-busy",), run=wait))
+
+    with pytest.raises(StemForgeError) as queued:
+        service.remove_model("htdemucs")
+    assert queued.value.code == "internal.unexpected"
+    assert queued.value.detail == "reason=job_active"
+    assert service.runner.jobs()[0].active is True
+    assert store.path().read_bytes() == payload
+
+    service.runner.start()
+    try:
+        assert started.wait(5) is True
+        with pytest.raises(StemForgeError) as running:
+            service.remove_model("htdemucs")
+        assert running.value.code == "internal.unexpected"
+        assert running.value.detail == "reason=job_active"
+        assert store.is_installed() is True
+        assert store.path().read_bytes() == payload
+        assert service.runner.jobs()[0].active is True
+        gate.set()
+        assert service.runner.wait_idle(10) is True
+    finally:
+        gate.set()
+        service.runner.stop(timeout=10)
+
+    assert service.remove_model("htdemucs") == len(payload)
+    assert store.is_installed() is False
 
 
 @pytest.mark.unit
