@@ -17,6 +17,7 @@ from typing import Final, Literal, Protocol
 
 from stemforge.artifacts import RemoveReport
 from stemforge.domain.display import LabelRef
+from stemforge.domain.export_template import ExportFilenameTemplateErrorReason
 from stemforge.domain.models import NEUTRAL_SPEED_PERCENT, OriginKind, RenderScope, Track
 from stemforge.domain.models import ExportBatchItemState as ExportBatchItemState
 from stemforge.domain.progress import CodedText
@@ -417,6 +418,40 @@ class ExportedFile:
     size_bytes: int
     duration_s: float
     gain_db: float
+
+
+@dataclass(frozen=True, slots=True)
+class ExportFilenameTemplateValidation:
+    """Whether a typed template is valid, and the stable reason when it is not.
+
+    ``reason`` is the domain parser's reason enum; ``token`` names the rejected
+    token for an unknown token. The UI maps these to catalogue copy without
+    parsing the English exception message.
+    """
+
+    reason: ExportFilenameTemplateErrorReason | None = None
+    token: str | None = None
+
+    @property
+    def valid(self) -> bool:
+        """Whether the template can be saved and rendered."""
+        return self.reason is None
+
+
+@dataclass(frozen=True, slots=True)
+class ExportFilenamePreviewRow:
+    """One named example a Settings preview renders through the template."""
+
+    key: str
+    label: LabelRef
+    base_name: str
+
+
+@dataclass(frozen=True, slots=True)
+class ExportFilenamePreview:
+    """The five example base names one template renders for the preview."""
+
+    rows: tuple[ExportFilenamePreviewRow, ...]
 
 
 @dataclass(frozen=True, slots=True)

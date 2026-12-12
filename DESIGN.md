@@ -619,7 +619,10 @@ and the Export button.
 Section mode replaces that block with the Section facts (In, Out, Length) and, when the version
 has batch targets, a `sf-export-scope` group of two `sf-control` choices: This output and All
 outputs in this version. The chosen scope carries `is-active` and `aria-pressed`; switching to
-the batch scope shows the existing folder picker and per-item results bar. A single Section
+the batch scope shows the existing folder picker and per-item results bar. Batch mode lists every
+resulting filename in card order under a Files row, with the chosen format's suffix; changing the
+format, scope, Section, or Output version re-renders the list, and submission freezes the
+template that produced it. A single Section
 export's save dialog starts from the suffixed name but stays editable.
 
 Mixdown mode is the sheet's third mode. It shows the Output version, one balance row per mixed
@@ -634,7 +637,8 @@ one file. The sheet freezes the balance when it opens, so editing the Mixer unde
 change what it will submit.
 
 **Classes.** `sf-export-modal`, `sf-export-body`, `sf-export-footer`, `sf-export-confirm`,
-`sf-imported-action`, `sf-export-scope`, `sf-export-section-facts`; `sf-mixdown-balance`,
+`sf-imported-action`, `sf-export-scope`, `sf-export-section-facts`, `sf-export-batch-names`,
+`sf-export-batch-name`; `sf-mixdown-balance`,
 `sf-mixdown-row`, `is-muted`, `sf-mixdown-stem`, `sf-mixdown-db`, `sf-mixdown-state`; `sf-settings`,
 `sf-about`, `sf-about-mark`, `sf-licence-text`; `sf-youtube-modal`, `sf-gate`,
 `sf-gate-title`, `sf-gate-summary`, `sf-gate-meta`, `sf-gate-notice`; `sf-restore-modal`,
@@ -651,13 +655,20 @@ scrolling inside a dialog. Do not add a scope group, a batch, or Save original t
 **Anatomy.** `sf-setting-row` is a flex row with space-between, a 16 px gap, and 8 px vertical
 padding. `sf-setting-main` is a 2 px-gap column: a 12.5 px weight-550 label and a 10 px `dim` value
 or hint. There is no divider; the spacing carries the grouping. Settings orders Storage, Behaviour,
-and Support; About holds the app mark, the version rows, and the licence rows. Behaviour opens with
-the Language row: a setting row whose action is a dense select offering System, English, and Română
-in their own names. Storage places the Restore list row after Clear recent files: the label is
-**Restore list**, the value is the recorded count with the "from last time" hint or **Nothing to
-restore**, and the action is a flat **Clear list** that is disabled when the count is zero. It
-reads the recorded count only and never scans manifests. `sf-format-row` is a `well` field
-with a `line2` border, 9 px radius, 7 px by 10 px padding, and a 10 px gap: a 12 px radio, a
+Export, and Support; About holds the app mark, the version rows, and the licence rows. Behaviour
+opens with the Language row: a setting row whose action is a dense select offering System, English,
+and Română in their own names. Storage places the Restore list row after Clear recent files: the
+label is **Restore list**, the value is the recorded count with the "from last time" hint or
+**Nothing to restore**, and the action is a flat **Clear list** that is disabled when the count is
+zero. It reads the recorded count only and never scans manifests. Export holds the Export filename
+template: one setting row with the label and hint on the left and the text field plus a flat
+**Reset to default** on the right. Below the row, a `sf-fineprint` block lists the six tokens, the
+optional `[...]` group rule, and the doubled brace and bracket escapes; an inline `sf-field-error`
+reports invalid syntax without replacing the last valid template. The preview sits under an
+`sf-versions-label` subheading and is a block of five `sf-fact` rows (Original, Stem, shifted and
+slowed Stem, Mixdown, Section) rendering base names through the same tool, followed by a
+`sf-fineprint` that the Format row supplies the extension and long Track titles are shortened.
+`sf-format-row` is a `well` field with a `line2` border, 9 px radius, 7 px by 10 px padding, and a 10 px gap: a 12 px radio, a
 `sf-format-main` column with a 12.5 px name and a 10.5 px `muted` size estimate. `sf-yt` is a 7
 px-gap column; `sf-yt-row` is a stretch flex row with an 8 px gap, a dense outlined input, and a
 primary import button. The field error is 11.5 px `bad-text`, the status 11.5 px `good`, and the
@@ -668,7 +679,10 @@ disclaimer 11 px `dim` at line-height 1.45.
 busy (input and button disabled), declined (disabled with a status line), and error (inline
 `sf-yt-error` plus Details). The Restore list row is present with a recorded count and a flat
 enabled Clear, or empty with **Nothing to restore** and the Clear disabled; clearing it toasts
-and leaves cached audio and Recent files untouched.
+and leaves cached audio and Recent files untouched. An Export template field is default, valid
+(typing persists and re-renders the preview), or invalid (inline `sf-field-error`; the stored value
+and preview keep the last valid template). Reset restores and persists the shipped template. The
+preview follows the selected Track's title, or the fixed example when no Track is open.
 
 **Classes.** `sf-setting-row`, `sf-setting-main`, `sf-setting-label`; `sf-format-list`,
 `sf-format-row`, `sf-format-radio`, `sf-format-main`, `sf-format-name`, `sf-format-size`,

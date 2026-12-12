@@ -11,20 +11,28 @@ from __future__ import annotations
 import os
 import re
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Final
 
 from stemforge.artifacts import estimate_export_bytes
+from stemforge.domain.export_template import (
+    DEFAULT_EXPORT_FILENAME_TEMPLATE,
+    ExportFilenameContext,
+    parse_export_filename_template,
+)
 from stemforge.domain.models import NEUTRAL_SPEED_PERCENT
 from stemforge.domain.section import SECTION_SAMPLE_RATE
 
 __all__ = [
+    "DEFAULT_EXPORT_FILENAME_TEMPLATE",
     "MAX_BASE_CHARS",
     "MAX_FILENAME_BYTES",
     "RESERVED_DEVICE_NAMES",
     "ROLE_LABELS",
     "destination_base_name",
     "export_filename",
+    "render_export_base_name",
     "required_export_space",
     "sanitize_base_name",
     "section_suffix",
@@ -89,6 +97,54 @@ def sanitize_base_name(name: str) -> str:
     return cleaned
 
 
+def render_export_base_name(
+    title: str,
+    *,
+    role: str | None = None,
+    semitones: int = 0,
+    speed_percent: int = NEUTRAL_SPEED_PERCENT,
+    section_suffix: str | None = None,
+    template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE,
+) -> str:
+    """Render ``template`` to a sanitized base name, without an extension.
+
+    The token values carry the role label, pitch, Speed, version, and Section
+    suffix. The title is sanitized and shortened to the room the rest of the
+    rendered template leaves inside :data:`MAX_BASE_CHARS`, so the title cannot
+    push a following token out of the base. A trailing Section stays protected
+    from title truncation, but not from a template whose literal and non-title
+    text alone exceed the cap: the final sanitizer still cuts that render. When
+    the template has no ``{track}``, that sanitizer alone caps it.
+    """
+    context = _export_name_context(
+        "",
+        role=role,
+        semitones=semitones,
+        speed_percent=speed_percent,
+        section_suffix=section_suffix,
+    )
+    parsed = parse_export_filename_template(template)
+    sanitized_title = sanitize_base_name(title)
+
+    # Rendering the same template with a one- and two-character Track reveals
+    # how many times the title expands and how much of the cap the other parts
+    # consume, so each expansion can be shortened before the final render.
+    one_char_render = parsed.render(replace(context, track="x"))
+    two_char_render = parsed.render(replace(context, track="xx"))
+    title_slots = len(two_char_render) - len(one_char_render)
+    if title_slots < 1:
+        title_value = sanitized_title
+    else:
+        fixed_chars = len(one_char_render) - title_slots
+        budget = MAX_BASE_CHARS - fixed_chars
+        chars_per_title = budget // title_slots if budget > 0 else 0
+        title_value = sanitized_title[:chars_per_title].rstrip(" .") if chars_per_title > 0 else ""
+        if chars_per_title > 0 and not title_value:
+            title_value = _FALLBACK_NAME[:chars_per_title].rstrip(" .")
+
+    return sanitize_base_name(parsed.render(replace(context, track=title_value)))
+
+
 def suggest_base_name(
     title: str,
     *,
@@ -97,33 +153,39 @@ def suggest_base_name(
     speed_percent: int = NEUTRAL_SPEED_PERCENT,
     section_suffix: str | None = None,
 ) -> str:
-    """Build the suggested export name, without an extension.
+    """Build the default export name, without an extension."""
+    return render_export_base_name(
+        title,
+        role=role,
+        semitones=semitones,
+        speed_percent=speed_percent,
+        section_suffix=section_suffix,
+    )
 
-    ``title`` for the original; ``title - Vocals`` for an unshifted output;
-    ``title +3st`` for a shifted original; ``title - Vocals +3st`` for a shifted
-    stem; a non-neutral Speed appends ``90pct`` after the role and pitch; a
-    Section appends its ``[in-out]`` suffix last. The title is sanitized first
-    and shortened so the complete base stays within :data:`MAX_BASE_CHARS`; the
-    role, pitch, Speed, and Section suffix is never cut.
-    """
-    suffix = ""
+
+def _export_name_context(
+    track: str,
+    *,
+    role: str | None,
+    semitones: int,
+    speed_percent: int,
+    section_suffix: str | None,
+) -> ExportFilenameContext:
+    """Resolve the domain context's non-title tokens from the artifact facts."""
+    output = ""
     if role is not None and role != "original":
-        label = ROLE_LABELS.get(role, role.replace("_", " ").title())
-        suffix += f" - {label}"
-    if semitones:
-        suffix += f" {semitones:+d}st"
-    if speed_percent != NEUTRAL_SPEED_PERCENT:
-        suffix += f" {speed_percent}pct"
-    if section_suffix:
-        suffix += f" {section_suffix}"
-
-    budget = MAX_BASE_CHARS - len(suffix)
-    base = sanitize_base_name(title)
-    if budget < 1:
-        base = _FALLBACK_NAME
-    elif len(base) > budget:
-        base = base[:budget].rstrip(" .") or _FALLBACK_NAME
-    return f"{base}{suffix}"
+        output = ROLE_LABELS.get(role, role.replace("_", " ").title())
+    pitch = f"{semitones:+d}st" if semitones else ""
+    speed = f"{speed_percent}pct" if speed_percent != NEUTRAL_SPEED_PERCENT else ""
+    version = " ".join(part for part in (pitch, speed) if part) or "Original"
+    return ExportFilenameContext(
+        track=track,
+        output=output,
+        version=version,
+        pitch=pitch,
+        speed=speed,
+        section=section_suffix or "",
+    )
 
 
 def section_suffix(start_sample: int, end_sample: int) -> str:

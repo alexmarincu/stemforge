@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import itertools
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -28,6 +28,11 @@ from stemforge.engines.media import (
 from stemforge.errors import JobCancelled, StemForgeError
 from stemforge.jobs.job import JobContext
 from stemforge.pipeline import mix_source
+from stemforge.pipeline.export_names import (
+    MAX_BASE_CHARS,
+    MAX_FILENAME_BYTES,
+    section_suffix,
+)
 from stemforge.pipeline.mixdown_job import (
     MixdownChannel,
     MixdownSnapshot,
@@ -306,6 +311,70 @@ def test_snapshot_names_the_mixdown_for_the_version_and_section(tmp_path: Path) 
     assert render.base_name == f"{TITLE} - Mixdown +3st 90pct"
     assert sectioned.base_name == f"{TITLE} - Mixdown [0m45.250s-1m10.000s]"
     assert original.target_key == "mixdown:original"
+
+
+def test_a_long_section_mixdown_keeps_the_suffix_and_every_cap(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    _commit_source(store)
+    _commit_separation(store)
+    section = Section(1_995_525, 3_087_000)
+    suffix = section_suffix(section.start_sample, section.end_sample)
+    snapshot = replace(
+        _snapshot(store, semitones=3, speed_percent=90, section=section),
+        title="a" * 300,
+    )
+
+    base = snapshot.render_base_name()
+    name = snapshot.file_name(".mp3")
+
+    assert len(base) == MAX_BASE_CHARS
+    assert base.endswith(f" - Mixdown +3st 90pct {suffix}")
+    assert len(name.encode("utf-8")) <= MAX_FILENAME_BYTES
+    assert name.endswith(f"{suffix}.mp3")
+
+
+def test_a_mixdown_renders_a_custom_template_and_final_file_name(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    _commit_source(store)
+    _commit_separation(store)
+    section = Section(1_995_525, 3_087_000)
+    render = _snapshot(store, semitones=3, speed_percent=90)
+    sectioned = _snapshot(store, section=section)
+
+    assert render.render_base_name(template="{track}~{output}~{version}") == (
+        "Song~Mixdown~+3st 90pct"
+    )
+    assert render.render_base_name(template="{track}[ {pitch}][ {speed}]") == ("Song +3st 90pct")
+    assert _snapshot(store).render_base_name(template="{version} - {output}") == (
+        "Original - Mixdown"
+    )
+    assert sectioned.render_base_name(template="{track}[ {section}]") == (
+        f"Song {section_suffix(section.start_sample, section.end_sample)}"
+    )
+    assert render.file_name(".flac", template="{track}/{output}") == "Song_Mixdown.flac"
+    assert (
+        sectioned.file_name(".wav", template="{track}[ {section}]")
+        == f"Song {section_suffix(section.start_sample, section.end_sample)}.wav"
+    )
+
+
+def test_a_custom_template_names_the_written_mixdown(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    _commit_source(store)
+    _commit_separation(store)
+    destination = _destination(tmp_path)
+
+    result = run_mixdown_job(
+        _context(),
+        artifacts=store,
+        media=_RecordingMedia(),  # type: ignore[arg-type]
+        snapshot=_snapshot(store),
+        fmt=ExportFormat.WAV24,
+        destination_dir=destination,
+        template="{track}[ - {output}][ - {version}]",
+    )
+
+    assert result.path.name == "Song - Mixdown - Original.wav"
 
 
 def test_the_job_sums_with_no_applied_gain_and_the_set_gain_deferred(

@@ -25,6 +25,7 @@ from stemforge import errors
 from stemforge.application import ServiceEngines, WorkspaceService
 from stemforge.artifacts import ArtifactStore
 from stemforge.domain.cancellation import CancelToken
+from stemforge.domain.export_template import DEFAULT_EXPORT_FILENAME_TEMPLATE
 from stemforge.domain.models import (
     JobKind,
     JobState,
@@ -184,11 +185,16 @@ def _commit_source(
     cover: Path | None = None,
     title: str = TITLE,
     gain_db: float = 0.0,
+    native: bytes | None = None,
 ) -> str:
     staging = store.stage("source-job")
     target = staging / "canonical.wav"
     shutil.copyfile(canonical, target)
     files = [_entry(target, "canonical")]
+    if native is not None:
+        native_target = staging / "native.flac"
+        native_target.write_bytes(native)
+        files.insert(0, _entry(native_target, "native"))
     if cover is not None:
         cover_target = staging / "cover.png"
         shutil.copyfile(cover, cover_target)
@@ -208,6 +214,8 @@ def _commit_source(
             "kind": "source",
             "source_id": SOURCE_ID,
             "created_at": "2026-11-16T09:00:00+00:00",
+            "origin": "/music/fixture.wav",
+            "origin_kind": OriginKind.FILE.value,
             "gain_db": gain_db,
             "metadata": metadata,
             "files": files,
@@ -311,6 +319,7 @@ def _export(
     events: list[tuple[float, str | None, str | None]] | None = None,
     destination_name: str | None = None,
     section: Section | None = None,
+    template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE,
 ):
     return run_export_job(
         _job_context(events, job_id=job_id),
@@ -322,6 +331,7 @@ def _export(
         destination_dir=destination,
         destination_name=destination_name,
         section=section,
+        template=template,
     )
 
 
@@ -546,6 +556,31 @@ def test_a_section_export_writes_the_boundaries_gain_and_name(
             source[(SECTION.end_sample - 1) * 2] * factor,
             abs=1e-3,
         )
+    _assert_no_partial(destination)
+
+
+def test_a_section_export_writes_a_custom_template_name(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    store = _store(tmp_path)
+    canonical = _make_tone(ffmpeg_path, tmp_path / "tone.wav")
+    _commit_source(store, canonical)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+
+    result = _export(
+        store,
+        media,
+        "master",
+        ExportFormat.WAV24,
+        destination,
+        section=SECTION,
+        template="{track} ({version})[ {section}]",
+    )
+
+    assert result.path.name == (f"{TITLE} (Original) [0m00.500s-0m01.500s].wav")
     _assert_no_partial(destination)
 
 
@@ -1109,6 +1144,178 @@ def test_the_service_submits_an_export_and_reads_the_finished_file(
     assert exported.gain_db == 0.0
 
 
+def test_the_service_writes_the_stored_custom_template_name(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    paths = AppPaths.for_home(tmp_path / "custom-name-home").ensure()
+    store = ArtifactStore(paths)
+    canonical = _make_tone(ffmpeg_path, tmp_path / "tone.wav")
+    _commit_source(store, canonical)
+    runner = JobRunner(paths=paths)
+    workspace = Workspace()
+    service = WorkspaceService(
+        SettingsStore(paths),
+        paths=paths,
+        artifacts=store,
+        runner=runner,
+        engines=ServiceEngines(media=media),
+        workspace=workspace,
+    )
+    artifact = store.find_source(SOURCE_ID)
+    assert artifact is not None
+    source = Source(
+        source_id=SOURCE_ID,
+        origin=str(canonical),
+        origin_kind=OriginKind.FILE,
+        metadata=SourceMetadata(title=TITLE, artist="Fixture Artist", duration_s=DURATION_S),
+        canonical_path=artifact.canonical_path,
+        created_at=artifact.created_at,
+    )
+    track = Track(track_id="track-custom-name", source=source, title=TITLE)
+    workspace.add_track(track)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    service.set_export_filename_template("Album - {track}")
+
+    runner.start()
+    try:
+        job_id = service.submit_export(track, "master", ExportFormat.WAV24, destination)
+        assert runner.wait_idle(timeout=120) is True
+        snapshot = runner.snapshot(job_id)
+    finally:
+        runner.stop(timeout=10)
+
+    assert snapshot.state is JobState.SUCCEEDED, snapshot
+    exported = service.export_result(job_id)
+    assert exported is not None
+    assert exported.path == destination / f"Album - {TITLE}.wav"
+    assert exported.path.read_bytes()
+
+
+def test_a_stored_custom_template_never_renames_save_original(tmp_path: Path) -> None:
+    paths = AppPaths.for_home(tmp_path / "save-original-home").ensure()
+    store = ArtifactStore(paths)
+    canonical = tmp_path / "canonical.wav"
+    canonical.write_bytes(b"canonical audio")
+    native = b"original flac bytes" * 8
+    _commit_source(store, canonical, native=native)
+    runner = JobRunner(paths=paths)
+    workspace = Workspace()
+    service = WorkspaceService(
+        SettingsStore(paths),
+        paths=paths,
+        artifacts=store,
+        runner=runner,
+        workspace=workspace,
+    )
+    artifact = store.find_source(SOURCE_ID)
+    assert artifact is not None
+    source = Source(
+        source_id=SOURCE_ID,
+        origin=str(canonical),
+        origin_kind=OriginKind.FILE,
+        metadata=SourceMetadata(title=TITLE, artist="Fixture Artist", duration_s=DURATION_S),
+        canonical_path=artifact.canonical_path,
+        created_at=artifact.created_at,
+    )
+    track = Track(track_id="track-save-original", source=source, title=TITLE)
+    workspace.add_track(track)
+    destination = tmp_path / "saved"
+    destination.mkdir()
+    service.set_export_filename_template("{output} - {track}")
+
+    runner.start()
+    try:
+        job_id = service.submit_save_original(track, destination)
+        assert runner.wait_idle(timeout=120) is True
+        snapshot = runner.snapshot(job_id)
+    finally:
+        runner.stop(timeout=10)
+
+    assert snapshot.state is JobState.SUCCEEDED, snapshot
+    saved = service.save_original_result(job_id)
+    assert saved is not None
+    assert saved.path == destination / f"{TITLE}.flac"
+    assert saved.path.read_bytes() == native
+
+
+def test_a_section_export_keeps_its_submitted_template_through_a_retry(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    paths = AppPaths.for_home(tmp_path / "retry-home").ensure()
+    store = ArtifactStore(paths)
+    canonical = _make_tone(ffmpeg_path, tmp_path / "tone.wav")
+    _commit_source(store, canonical)
+    runner = JobRunner(paths=paths)
+    workspace = Workspace()
+    service = WorkspaceService(
+        SettingsStore(paths),
+        paths=paths,
+        artifacts=store,
+        runner=runner,
+        engines=ServiceEngines(media=media),
+        workspace=workspace,
+    )
+    artifact = store.find_source(SOURCE_ID)
+    assert artifact is not None
+    source = Source(
+        source_id=SOURCE_ID,
+        origin=str(canonical),
+        origin_kind=OriginKind.FILE,
+        metadata=SourceMetadata(title=TITLE, artist="Fixture Artist", duration_s=DURATION_S),
+        canonical_path=artifact.canonical_path,
+        created_at=artifact.created_at,
+    )
+    track = Track(track_id="track-export-retry", source=source, title=TITLE)
+    workspace.add_track(track)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    first_template = "{version} - {track}[ {section}]"
+    second_template = "{output} - {track}"
+    service.set_export_filename_template(first_template)
+    frozen = service.export_filename_template()
+
+    runner.start()
+    try:
+        first_id = service.submit_export(
+            track,
+            "master",
+            ExportFormat.WAV24,
+            destination,
+            section=SECTION,
+            template=frozen,
+        )
+        assert runner.wait_idle(timeout=120) is True
+        service.set_export_filename_template(second_template)
+        retry_id = service.submit_export(
+            track,
+            "master",
+            ExportFormat.WAV24,
+            destination,
+            section=SECTION,
+            template=frozen,
+        )
+        assert runner.wait_idle(timeout=120) is True
+        first_snapshot = runner.snapshot(first_id)
+        retry_snapshot = runner.snapshot(retry_id)
+    finally:
+        runner.stop(timeout=10)
+
+    assert first_snapshot.state is JobState.SUCCEEDED, first_snapshot
+    assert retry_snapshot.state is JobState.SUCCEEDED, retry_snapshot
+    first = service.export_result(first_id)
+    retry = service.export_result(retry_id)
+    assert first is not None
+    assert retry is not None
+    assert first.path.name == f"Original - {TITLE} [0m00.500s-0m01.500s].wav"
+    assert retry.path.name == f"Original - {TITLE} [0m00.500s-0m01.500s] (2).wav"
+    assert service.export_filename_template() == second_template
+
+
 # ---------------------------------------------------------------------------
 # Batch Export (ADR 0016)
 # ---------------------------------------------------------------------------
@@ -1159,6 +1366,7 @@ def _run_batch(
     version_key: str = "original",
     target_keys: Sequence[str] | None = None,
     section: Section | None = None,
+    template: str | None = None,
 ) -> tuple[str, object]:
     runner.start()
     try:
@@ -1169,6 +1377,7 @@ def _run_batch(
             destination,
             target_keys=target_keys,
             section=section,
+            template=template,
         )
         assert runner.wait_idle(timeout=120) is True
         snapshot = runner.snapshot(job_id)
@@ -1241,6 +1450,111 @@ def test_a_two_output_separation_exports_two_files(
         f"{TITLE} - Instrumental.wav",
         f"{TITLE} - Vocals.wav",
     ]
+
+
+def test_a_custom_template_names_every_file_in_a_batch(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    canonical = _make_tone(ffmpeg_path, tmp_path / "tone.wav")
+    service, runner, track, _store = _batch_service(tmp_path, canonical, media)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+
+    job_id, snapshot = _run_batch(
+        service,
+        runner,
+        track,
+        destination,
+        template="{output} - {track}",
+    )
+
+    assert snapshot.state is JobState.SUCCEEDED, snapshot
+    result = service.export_batch_result(job_id)
+    assert result is not None
+    assert [item.path.name for item in result.written] == [
+        f"Vocals - {TITLE}.wav",
+        f"Instrumental - {TITLE}.wav",
+        f"Drums - {TITLE}.wav",
+        f"Bass - {TITLE}.wav",
+        f"Other - {TITLE}.wav",
+    ]
+    assert sorted(path.name for path in destination.iterdir()) == sorted(
+        item.path.name for item in result.written
+    )
+    assert not (destination / f"{TITLE} - Vocals.wav").exists()
+    _assert_no_partial(destination)
+
+
+def test_a_custom_template_applies_to_every_section_batch_file(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    canonical = _make_tone(ffmpeg_path, tmp_path / "tone.wav")
+    service, runner, track, _store = _batch_service(tmp_path, canonical, media)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    section = Section(22_050, 66_150)
+
+    job_id, snapshot = _run_batch(
+        service,
+        runner,
+        track,
+        destination,
+        section=section,
+        template="{track} ({output})[ {section}]",
+    )
+
+    assert snapshot.state is JobState.SUCCEEDED, snapshot
+    result = service.export_batch_result(job_id)
+    assert result is not None
+    suffix = " [0m00.500s-0m01.500s]"
+    assert [item.path.name for item in result.written] == [
+        f"{TITLE} (Vocals){suffix}.wav",
+        f"{TITLE} (Instrumental){suffix}.wav",
+        f"{TITLE} (Drums){suffix}.wav",
+        f"{TITLE} (Bass){suffix}.wav",
+        f"{TITLE} (Other){suffix}.wav",
+    ]
+    assert [item.duration_s for item in result.items] == pytest.approx([1.0] * 5)
+    _assert_no_partial(destination)
+
+
+def test_a_custom_template_keeps_the_collision_sequence(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    canonical = _make_tone(ffmpeg_path, tmp_path / "tone.wav")
+    service, runner, track, _store = _batch_service(tmp_path, canonical, media)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    template = "{output} - {track}"
+    names: list[str] = []
+
+    for _ in range(3):
+        job_id, snapshot = _run_batch(
+            service,
+            runner,
+            track,
+            destination,
+            target_keys=("stem:vocals",),
+            template=template,
+        )
+        assert snapshot.state is JobState.SUCCEEDED, snapshot
+        result = service.export_batch_result(job_id)
+        assert result is not None
+        names.extend(item.path.name for item in result.written)
+
+    assert names == [
+        f"Vocals - {TITLE}.wav",
+        f"Vocals - {TITLE} (2).wav",
+        f"Vocals - {TITLE} (3).wav",
+    ]
+    assert sorted(path.name for path in destination.iterdir()) == sorted(names)
+    _assert_no_partial(destination)
 
 
 def test_a_section_batch_writes_every_target_with_the_suffix_and_no_master(

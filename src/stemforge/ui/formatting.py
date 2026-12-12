@@ -34,6 +34,7 @@ from stemforge.domain.display import (
     render_label_key,
     role_label_key,
 )
+from stemforge.domain.export_template import ExportFilenameTemplateErrorReason
 from stemforge.domain.models import NEUTRAL_SPEED_PERCENT, OriginKind
 
 if TYPE_CHECKING:
@@ -330,6 +331,25 @@ def reason_from_detail(detail: str | None) -> str | None:
         if part.startswith("reason="):
             return part.removeprefix("reason=")
     return text if " " not in text else None
+
+
+_EXPORT_TEMPLATE_REASON_KEYS: Final[Mapping[ExportFilenameTemplateErrorReason, str]] = {
+    ExportFilenameTemplateErrorReason.EMPTY: "settings.export.error.empty",
+    ExportFilenameTemplateErrorReason.UNKNOWN_TOKEN: "settings.export.error.unknown_token",
+    ExportFilenameTemplateErrorReason.UNMATCHED_BRACE: "settings.export.error.unmatched_brace",
+    ExportFilenameTemplateErrorReason.UNMATCHED_BRACKET: "settings.export.error.unmatched_bracket",
+}
+
+
+def export_template_error(
+    reason: ExportFilenameTemplateErrorReason | None,
+    token: str | None = None,
+) -> str:
+    """Render one stable template-validation reason as the inline field error."""
+    key = (
+        _EXPORT_TEMPLATE_REASON_KEYS.get(reason) if reason is not None else None
+    ) or "settings.export.error.invalid"
+    return i18n.t(key, token=token or "")
 
 
 def fatal_copy(code: str, *, path: str | None = None) -> ErrorCopy:

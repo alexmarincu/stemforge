@@ -44,6 +44,7 @@ from stemforge.domain.display import (
     LabelRef,
     role_label_key,
 )
+from stemforge.domain.export_template import DEFAULT_EXPORT_FILENAME_TEMPLATE
 from stemforge.domain.models import NEUTRAL_SPEED_PERCENT, RenderScope
 from stemforge.domain.progress import (
     DETAIL_EXPORT_CHECKING_DESTINATION,
@@ -80,9 +81,10 @@ from stemforge.jobs.job import JobContext
 from stemforge.pipeline.export_names import (
     ROLE_LABELS,
     destination_base_name,
+    export_filename,
+    render_export_base_name,
     required_export_space,
     section_suffix,
-    suggest_base_name,
     unique_export_path,
 )
 
@@ -157,29 +159,46 @@ class ExportTarget:
 
     @property
     def base_name(self) -> str:
-        """The suggested filename, without an extension."""
-        return suggest_base_name(
+        """The base name under the shipped default template."""
+        return self.base_name_for(None)
+
+    def base_name_for(
+        self,
+        section: Section | None,
+        *,
+        template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE,
+    ) -> str:
+        """The base name under ``template`` for a full Export or a Section Export.
+
+        ``section`` supplies the boundaries the ``{section}`` token renders;
+        where the template does not place that token, the boundaries do not
+        appear in the name.
+        """
+        suffix = (
+            None if section is None else section_suffix(section.start_sample, section.end_sample)
+        )
+        return render_export_base_name(
             self.title,
             role=self.role,
             semitones=self.semitones,
             speed_percent=self.speed_percent,
+            section_suffix=suffix,
+            template=template,
         )
 
-    def base_name_for(self, section: Section | None) -> str:
-        """The suggested filename for a full export or a Section export.
-
-        A Section appends its boundaries after the role, pitch, and Speed, so a
-        Section file sits beside the full export in the same folder instead of
-        colliding with it.
-        """
-        if section is None:
-            return self.base_name
-        return suggest_base_name(
-            self.title,
-            role=self.role,
-            semitones=self.semitones,
-            speed_percent=self.speed_percent,
-            section_suffix=section_suffix(section.start_sample, section.end_sample),
+    def file_name(
+        self,
+        suffix: str,
+        *,
+        section: Section | None = None,
+        collision: int = 1,
+        template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE,
+    ) -> str:
+        """The full name the final writer would use for this target and format."""
+        return export_filename(
+            self.base_name_for(section, template=template),
+            suffix,
+            collision=collision,
         )
 
 
@@ -293,17 +312,19 @@ def run_export_job(
     destination_dir: Path,
     destination_name: str | None = None,
     section: Section | None = None,
+    template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE,
 ) -> ExportResult:
     """Encode one selection and atomically write it to ``destination_dir``.
 
     ``target`` accepts the value from :func:`export_targets` or its stable key.
-    ``destination_name`` is the save dialog's chosen filename; when
-    omitted the target's suggested base name is used. A Section cuts the
-    selected artifact before the set's gain is applied and names the file after
-    its boundaries. The destination directory must already exist and be
-    writable; the Job never creates a directory on the user's behalf. Free space
-    is checked against the encoded length — the Section length for a Section
-    export — before any destination file is touched.
+    ``destination_name`` is the save dialog's chosen filename; when omitted the
+    target's base name is rendered from ``template``. A Section cuts the selected
+    artifact before the set's gain is applied and supplies the ``{section}``
+    token; the template decides where, or whether, its boundaries appear. The
+    destination directory must already exist and be writable; the Job never
+    creates a directory on the user's behalf. Free space is checked against the
+    encoded length — the Section length for a Section export — before any
+    destination file is touched.
     """
     export_format = ExportFormat(fmt)
     target_key = target.key if isinstance(target, ExportTarget) else str(target)
@@ -340,6 +361,7 @@ def run_export_job(
         destination_dir=destination_dir,
         destination_name=destination_name,
         section=section,
+        template=template,
     )
 
 
@@ -357,6 +379,7 @@ def encode_export_target(
     progress: tuple[float, float] = (0.0, 1.0),
     extra_manifest: Mapping[str, object] | None = None,
     staging: Path | None = None,
+    template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE,
 ) -> ExportResult:
     """Probe, encode, verify, hash, and commit one already-resolved target.
 
@@ -396,7 +419,7 @@ def encode_export_target(
     base_name = (
         destination_base_name(destination_name, export_format.suffix)
         if destination_name
-        else target.base_name_for(section)
+        else target.base_name_for(section, template=template)
     )
 
     emit(

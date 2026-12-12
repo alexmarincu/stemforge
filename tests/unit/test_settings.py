@@ -12,6 +12,10 @@ from pathlib import Path
 
 import pytest
 
+from stemforge.domain.export_template import (
+    DEFAULT_EXPORT_FILENAME_TEMPLATE,
+    ExportFilenameTemplateError,
+)
 from stemforge.domain.models import OriginKind
 from stemforge.platform import resources
 from stemforge.platform.paths import AppPaths
@@ -93,6 +97,93 @@ def test_a_non_boolean_keyboard_shortcuts_falls_back_to_on_without_corrupt_recov
     assert store.keyboard_shortcuts is True
     assert store.path.is_file()
     assert not list(paths.config.glob("settings.corrupt-*.json"))
+
+
+@pytest.mark.unit
+def test_export_filename_template_defaults_to_the_shipped_template(paths: AppPaths) -> None:
+    store = SettingsStore(paths)
+
+    assert store.export_filename_template == DEFAULT_EXPORT_FILENAME_TEMPLATE
+    assert store.settings.export_filename_template == DEFAULT_EXPORT_FILENAME_TEMPLATE
+    assert not store.path.exists()
+
+
+@pytest.mark.unit
+def test_export_filename_template_round_trips_and_keeps_the_schema_version(
+    paths: AppPaths,
+) -> None:
+    store = SettingsStore(paths)
+    custom = "{output} - {track}[ ({version})]"
+
+    store.set_export_filename_template(custom)
+
+    assert store.export_filename_template == custom
+    reloaded = SettingsStore(paths)
+    assert reloaded.export_filename_template == custom
+    assert reloaded.settings.schema_version == 1
+    payload = json.loads(store.path.read_text(encoding="utf-8"))
+    assert payload["export_filename_template"] == custom
+    assert payload["schema_version"] == 1
+
+
+@pytest.mark.unit
+def test_set_export_filename_template_rejects_an_invalid_template(paths: AppPaths) -> None:
+    store = SettingsStore(paths)
+
+    with pytest.raises(ExportFilenameTemplateError) as raised:
+        store.set_export_filename_template("{artist}")
+
+    assert raised.value.reason == "unknown_token"
+    assert store.export_filename_template == DEFAULT_EXPORT_FILENAME_TEMPLATE
+    assert not store.path.exists()
+
+
+@pytest.mark.unit
+def test_set_export_filename_template_is_a_no_op_for_the_same_value(paths: AppPaths) -> None:
+    store = SettingsStore(paths)
+    store.set_export_filename_template("{track}[ - {output}]")
+    untouched = store.path.stat().st_mtime_ns
+
+    store.set_export_filename_template("{track}[ - {output}]")
+
+    assert store.path.stat().st_mtime_ns == untouched
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("value", ["{artist}", "", 42, None, ["{track}"]])
+def test_a_bad_persisted_export_filename_template_falls_back_to_the_default(
+    paths: AppPaths,
+    value: object,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    paths.config.mkdir(parents=True, exist_ok=True)
+    (paths.config / "settings.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "recent": [
+                    {
+                        "source_id": "keep",
+                        "title": "Keep",
+                        "origin": "/keep.wav",
+                    }
+                ],
+                "first_run": False,
+                "export_filename_template": value,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with caplog.at_level(logging.WARNING, logger="stemforge.settings"):
+        store = SettingsStore(paths)
+
+    assert store.export_filename_template == DEFAULT_EXPORT_FILENAME_TEMPLATE
+    assert store.first_run is False
+    assert [entry.source_id for entry in store.recent_files()] == ["keep"]
+    assert store.path.is_file()
+    assert not list(paths.config.glob("settings.corrupt-*.json"))
+    assert any("export_filename_template" in record.getMessage() for record in caplog.records)
 
 
 @pytest.mark.unit
@@ -301,6 +392,7 @@ def test_save_writes_valid_json(paths: AppPaths) -> None:
         "recent": [],
         "restore": [],
         "export_dir": None,
+        "export_filename_template": DEFAULT_EXPORT_FILENAME_TEMPLATE,
         "first_run": True,
         "language": "system",
         "keyboard_shortcuts": True,

@@ -218,15 +218,15 @@ contract.
 | Unit | Responsibility | Key modules | Allowed dependencies |
 |---|---|---|---|
 | `ui` (package) | The NiceGUI page, theme tokens, formatting helpers, the error-code-to-catalogue mapping, failure view, feature cards, the Restore offer modal, and the Export sheet with its Mixdown mode. The Outputs card renders the application's joined Track view; it owns no copy. | `page.py`, `theme.py`, `formatting.py`, `failure.py`, `toast.py`, `components/` | `application`, `integration`, `domain`, `errors`, `i18n` |
-| `application` (package) | The UI's one facade, shared Workspace state, Job ledger, per-feature collaborators including the Restore projection and cache-only reopen, the session Section, temporary-mix Preview, and the Export and Mixdown freeze/submit seam, and the Outputs card's joined read. | `service.py` (`WorkspaceService`), `state.py` (`WorkspaceState`, `JobLedger`), `views.py`, `outputs.py`, `collaborators/` (including `restore.py`, `section.py`, `mix.py`, `export.py`) | `pipeline`, `jobs`, `engines`, `artifacts`, `models`, `settings`, `domain`, `platform`, `errors` |
+| `application` (package) | The UI's one facade, shared Workspace state, Job ledger, per-feature collaborators including the Restore projection and cache-only reopen, the session Section, temporary-mix Preview, the Export and Mixdown freeze/submit seam, the Export filename template edit/preview seam, and the Outputs card's joined read. | `service.py` (`WorkspaceService`), `state.py` (`WorkspaceState`, `JobLedger`), `views.py`, `outputs.py`, `collaborators/` (including `restore.py`, `section.py`, `mix.py`, `export.py`) | `pipeline`, `jobs`, `engines`, `artifacts`, `models`, `settings`, `domain`, `platform`, `errors` |
 | `integration` (package) | The OS edge: native dialogs, the media route, window configuration, path opener, diagnostics. | `dialogs.py`, `media.py`, `window.py`, `shell.py`, `diagnostics.py`, `assets.py` | `artifacts`, `models`, `settings`, `pipeline.export_names`, `platform`, `errors`, `i18n` |
 | `pipeline` (package) | The Job bodies and pure helpers: import, YouTube import, Separation, Render, Export, Mixdown, Save original, model install, the shared mix-source resolver, and the shared Source reconstruction from committed manifests. | `import_job.py`, `youtube_job.py`, `separation_job.py`, `pitch_job.py`, `export_job.py`, `export_batch_job.py`, `mix_source.py`, `mixdown_job.py`, `save_original_job.py`, `export_names.py`, `model_job.py`, `gain.py`, `source_manifest.py` (`source_from_artifact`) | `jobs`, `engines`, `artifacts`, `models`, `settings`, `domain`, `worker_protocol`, `errors` |
 | `jobs` (package) | Job values, the runner thread, immutable snapshots, cancellation. | `job.py`, `runner.py`, `models.py` | `domain`, `platform`, `errors` |
 | `engines` (package) | Adapters for FFmpeg/ffprobe, Rubber Band, the Separation worker, and yt-dlp. | `media.py`, `pitch.py`, `separation.py`, `youtube.py` | `domain`, `worker_protocol`, `platform`, `errors` |
 | `artifacts.py` (module) | The cache layout, manifest parsing, staging, promotion, lookup, and LRU eviction. | `ArtifactStore` | `platform`, `errors` |
 | `models` (package) | The pinned model records, the catalog of per-model stores, and the durable weights store. | `spec.py`, `catalog.py`, `store.py`, `models.lock.json` | `domain`, `platform`, `errors` |
-| `settings.py` (module) | The one persisted JSON document: recent files, the Restore record, cache cap, consents, export directory, Interface language, preferred Separation model. | `SettingsStore` | `models`, `domain`, `platform`, `errors`, `i18n` |
-| `domain` (package) | Immutable domain values and pure aggregates: Source, Track, Workspace, roles, the Section boundary model, cancellation. | `models.py`, `workspace.py`, `roles.py`, `section.py`, `cancellation.py` | `errors` |
+| `settings.py` (module) | The one persisted JSON document: recent files, the Restore record, cache cap, consents, export directory, Export filename template, Interface language, preferred Separation model. | `SettingsStore` | `models`, `domain`, `platform`, `errors`, `i18n` |
+| `domain` (package) | Immutable domain values and pure aggregates: Source, Track, Workspace, roles, the Section boundary model, the Export filename template parser/renderer, cancellation. | `models.py`, `workspace.py`, `roles.py`, `section.py`, `export_template.py`, `cancellation.py` | `errors` |
 | `workers` (package) | The executable worker entry point; the only place torch and Demucs are imported. | `__init__.py` (`dispatch`), `separation.py` | `worker_protocol`, `platform`, `errors` |
 | `worker_protocol.py` (module) | The JSONL event names, parser, exit codes, and block arithmetic shared across the process boundary. | `parse_event`, `format_event` | Standard library only |
 | `platform` (package) | Paths, environment setup, preflight, the instance lock, resource roots, vendor binaries, process helpers, storage constants. | `paths.py`, `environment.py`, `preflight.py`, `instance.py`, `resources.py`, `binaries.py`, `process.py`, `storage.py` | Standard library and `platformdirs` only; no `stemforge` imports. |
@@ -257,13 +257,14 @@ outside the layer contract:
 | `RestoreEntry` | `settings.py` | One Track's place in the persisted Restore record: Source id, selected Output version key, and rail position. The record is capped at 50 and read leniently. |
 | `RestoreService` | `application/collaborators/restore.py` | Projects the Workspace into the record, validates the metadata-only offer, reopens Tracks from committed manifests without a Job, and owns clear and Clear-cache pruning. |
 | `RestoreOfferView`, `RestoreOutcome` | `application/views.py` | The offer (availability, newest-first candidates, pruned count) and the restore result (opened Tracks with their version keys, skipped count). |
-| `SettingsStore` | `settings.py` | Reads and writes one JSON document atomically; recent files, the Restore record, cache cap, export directory, Interface language, preferred Separation model, model consent, and YouTube consent. |
+| `SettingsStore` | `settings.py` | Reads and writes one JSON document atomically; recent files, the Restore record, cache cap, export directory, Export filename template, Interface language, preferred Separation model, model consent, and YouTube consent. |
 | `AppPaths` | `platform/paths.py` | The six writable roots: `data`, `cache`, `logs`, `models`, `config`, `webview`; construction never touches disk. |
 | `PreflightReport` | `platform/preflight.py` | The six startup checks, exit-code mapping, degraded/fatal state, and JSON/human rendering. |
 | `worker_protocol` | `worker_protocol.py` | Event names, `parse_event`/`format_event`, exit codes, output-name validation, and `block_count`. |
 | `Translator`, `Locale` | `i18n/__init__.py` | Catalogue lookup with English fallback and plural selection; each locale's autonym and plural-rule name. |
 | `LabelRef` | `domain/display.py` | One display label as a catalogue key and the context its template needs; views never carry pre-rendered labels. |
 | `TrackOutputView` | `application/views.py` | The Outputs card's one read: every Output version, the effective version, the fallback flag, and whether a Separation exists. `OutputVersion` carries the ordered rows; `OutputRowView` carries a stable key, role, label, servable preview, export key, and primary flag. |
+| `ExportFilenameTemplate`, `ExportFilenameContext` | `domain/export_template.py` | The pure template parser and renderer plus the resolved token values one render inserts. Parsing rejects an empty template, an unknown token, and an unmatched brace or bracket before rendering; the module never touches the filesystem or sanitizes a name. |
 | `Section` | `domain/section.py` | One ordered, non-negative integer in/out pair on the canonical 44.1 kHz timeline, with an exclusive end. Placement and clamping keep the 100 ms minimum; the session and Export boundaries reject a shorter raw value. |
 | `SectionView` | `application/views.py` | The transport's read of the stored Section: sample boundaries plus canonical seconds and length, scoped to one Track and Output version. |
 | `SectionService` | `application/collaborators/section.py` | Holds the one session-only Section for an exact Track and Output version; a read for another pair forgets it. It is never persisted, manifested, or cached. |
@@ -1062,12 +1063,12 @@ aside as `settings.corrupt-<stamp>.json` and defaults are recreated. The schema 
 versioned.
 
 The document holds the ten-entry MRU recent list, the Restore record, the last export
-directory, the first-run flag, the Interface language preference, the cache cap, the
-preferred Separation model, the model consent (with its notice version), the YouTube
-toggle, and the YouTube notice acknowledgement. A consent older than the bundled notice
-version is treated as absent. An unknown or wrong-typed language value falls back to
-`system` without moving the document aside; an unknown preferred model falls back to
-Standard the same way.
+directory, the Export filename template, the first-run flag, the Interface language
+preference, the cache cap, the preferred Separation model, the model consent (with its
+notice version), the YouTube toggle, and the YouTube notice acknowledgement. A consent older
+than the bundled notice version is treated as absent. An unknown or wrong-typed language
+value falls back to `system` without moving the document aside; an unknown preferred model
+falls back to Standard the same way.
 
 The Restore record is an additive list of up to 50 `(source_id, version_key, position)`
 entries. A missing or malformed field reads empty and a malformed entry is skipped, so

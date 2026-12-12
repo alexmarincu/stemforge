@@ -44,6 +44,12 @@ The local summary of versions, paths, settings, and recent log lines a user copi
 
 Copying an Artifact, or a copy derived at export time from an Artifact or an Artifact set, out of StemForge to a location on disk the user chooses. An Export always writes a new file and never overwrites an existing one; exporting an Artifact set writes each of its outputs into one chosen folder. Saving a local Source's Native file is a separate operation, not an Export.
 
+## Export filename template
+
+The one persisted preference that names Export files. It renders a base name from the Track and the exported Output's name, Output version, Pitch shift, Speed, and Section; the chosen Export format supplies the extension. It applies to every Export and never to Save original.
+
+_Avoid_: naming convention, filename preset, naming pattern, filename scheme.
+
 ## Import
 
 Loading a Track's audio from a Source into the Workspace and Cache. A local import reads a file; a YouTube import downloads it first.

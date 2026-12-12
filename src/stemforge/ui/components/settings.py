@@ -1,11 +1,13 @@
-"""The Settings dialog: storage, behaviour, and support.
+"""The Settings dialog: storage, behaviour, Export, and support.
 
-Three sections, in this order:
+Four sections, in this order:
 
 * **Storage** — the 8 GiB cache meter, Clear cached audio (live tracks stay),
   Clear recent files, Clear the Restore list, and the YouTube tool cache.
 * **Behaviour** — the Interface language selector, the persisted YouTube import
   toggle, the close/shutdown contract, and the force-quit export-partial note.
+* **Export** — the Export filename template field, token help, Reset, inline
+  validation, and a live base-name preview.
 * **Support** — the log folder and Copy diagnostics.
 
 The log folder opens through an injected OS seam, so no test launches a file
@@ -21,6 +23,9 @@ from nicegui.events import ValueChangeEventArguments
 
 from stemforge import errors, i18n
 from stemforge.application import WorkspaceService
+from stemforge.domain.export_template import ExportFilenameTemplateErrorReason
+from stemforge.domain.models import Track
+from stemforge.domain.section import Section
 from stemforge.integration.shell import PathOpener
 from stemforge.ui import formatting
 from stemforge.ui.components.diagnostics import (
@@ -42,6 +47,8 @@ class SettingsDialog:
         on_language_change: Callable[[str], None] | None = None,
         on_youtube_toggle: Callable[[], None] | None = None,
         on_keyboard_shortcuts_toggle: Callable[[], None] | None = None,
+        preview_track: Callable[[], Track | None] | None = None,
+        preview_section: Callable[[], Section | None] | None = None,
         open_path: PathOpener | None = None,
         diagnostics: DiagnosticsProvider | None = None,
         clipboard: ClipboardWriter | None = None,
@@ -50,9 +57,14 @@ class SettingsDialog:
         self._on_language_change = on_language_change
         self._on_youtube_toggle = on_youtube_toggle
         self._on_keyboard_shortcuts_toggle = on_keyboard_shortcuts_toggle
+        self._preview_track = preview_track
+        self._preview_section = preview_section
         self._open_path = open_path
         self._diagnostics = diagnostics
         self._clipboard = clipboard
+        self._template_input: ui.input | None = None
+        self._template_error: ui.label | None = None
+        self._preview_values: dict[str, ui.label] = {}
         self._cache_size: ui.label | None = None
         self._recent_size: ui.label | None = None
         self._restore_size: ui.label | None = None
@@ -77,6 +89,7 @@ class SettingsDialog:
                 )
             self._storage_section()
             self._behaviour_section()
+            self._export_section()
             self._support_section()
             self._sync_job_actions()
             timer = ui.timer(0.4, self._sync_job_actions)
@@ -311,6 +324,125 @@ class SettingsDialog:
         self._service.set_keyboard_shortcuts_enabled(bool(event.value))
         if self._on_keyboard_shortcuts_toggle is not None:
             self._on_keyboard_shortcuts_toggle()
+
+    # -- Export ------------------------------------------------------------
+
+    def _export_section(self) -> None:
+        """The template field, its syntax help, and the five-row live preview."""
+        ui.label(i18n.t("settings.export.section")).classes("sf-card-title")
+        template = self._service.export_filename_template()
+        with ui.element("div").classes("sf-setting-row").mark("export-template-row"):
+            with ui.element("div").classes("sf-setting-main"):
+                ui.label(i18n.t("settings.export.label")).classes("sf-setting-label")
+                ui.label(i18n.t("settings.export.hint")).classes("sf-fineprint").mark(
+                    "export-template-hint"
+                )
+            with ui.row().classes("items-center gap-2"):
+                self._template_input = (
+                    ui.input(value=template, on_change=self._apply_export_template)
+                    .props(f'dense outlined aria-label="{i18n.t("settings.export.label")}"')
+                    .classes("w-80")
+                    .mark("export-template-input")
+                )
+                (
+                    ui.button(
+                        i18n.t("settings.export.reset"),
+                        on_click=self._reset_export_template,
+                        color=None,
+                    )
+                    .props("flat no-caps")
+                    .mark("export-template-reset")
+                )
+        with ui.element("div").classes("flex flex-col gap-1"):
+            ui.label(i18n.t("settings.export.tokens_label")).classes("sf-fineprint")
+            ui.label(i18n.t("settings.export.tokens_help")).classes("sf-fineprint").mark(
+                "export-template-tokens"
+            )
+            ui.label(i18n.t("settings.export.groups_help")).classes("sf-fineprint")
+            ui.label(i18n.t("settings.export.escapes_help")).classes("sf-fineprint").mark(
+                "export-template-escapes"
+            )
+        self._template_error = ui.label("").classes("sf-field-error").mark("export-template-error")
+        self._template_error.set_visibility(False)
+        ui.label(i18n.t("settings.export.preview_title")).classes("sf-versions-label").mark(
+            "export-template-preview-title"
+        )
+        preview = self._service.preview_export_filename_template(
+            template,
+            title=self._preview_title(),
+            section=self._preview_section_value(),
+        )
+        with ui.element("div").classes("sf-export-summary").mark("export-template-preview"):
+            self._preview_values = {}
+            for row in preview.rows:
+                with ui.element("div").classes("sf-fact"):
+                    ui.label(formatting.label_text(row.label)).classes("sf-fact-key").mark(
+                        f"export-template-preview-label-{row.key}"
+                    )
+                    self._preview_values[row.key] = (
+                        ui.label(row.base_name)
+                        .classes("sf-fact-value")
+                        .mark(f"export-template-preview-{row.key}")
+                    )
+        ui.label(i18n.t("settings.export.preview_fineprint")).classes("sf-fineprint").mark(
+            "export-template-fineprint"
+        )
+
+    def _preview_title(self) -> str:
+        """The selected Track's title, or the catalogue's fixed example."""
+        track = self._preview_track() if self._preview_track is not None else None
+        if track is not None:
+            return track.title
+        return i18n.t("settings.export.preview.example_track")
+
+    def _preview_section_value(self) -> Section | None:
+        """The selected Track's committed Section, or ``None`` for the example."""
+        return self._preview_section() if self._preview_section is not None else None
+
+    def _apply_export_template(self, event: ValueChangeEventArguments[str]) -> None:
+        """Persist a valid edit immediately; an invalid one keeps the last value."""
+        value = str(event.value)
+        validation = self._service.validate_export_filename_template(value)
+        if not validation.valid:
+            self._show_template_error(validation.reason, validation.token)
+            return
+        self._hide_template_error()
+        self._service.set_export_filename_template(value)
+        self._render_export_preview(value)
+
+    def _reset_export_template(self) -> None:
+        template = self._service.reset_export_filename_template()
+        self._hide_template_error()
+        if self._template_input is not None:
+            self._template_input.set_value(template)
+        self._render_export_preview(template)
+
+    def _show_template_error(
+        self,
+        reason: ExportFilenameTemplateErrorReason | None,
+        token: str | None,
+    ) -> None:
+        if self._template_error is None:
+            return
+        self._template_error.set_text(formatting.export_template_error(reason, token))
+        self._template_error.set_visibility(True)
+
+    def _hide_template_error(self) -> None:
+        if self._template_error is None:
+            return
+        self._template_error.set_text("")
+        self._template_error.set_visibility(False)
+
+    def _render_export_preview(self, template: str) -> None:
+        preview = self._service.preview_export_filename_template(
+            template,
+            title=self._preview_title(),
+            section=self._preview_section_value(),
+        )
+        for row in preview.rows:
+            label = self._preview_values.get(row.key)
+            if label is not None:
+                label.set_text(row.base_name)
 
     # -- Support -----------------------------------------------------------
 

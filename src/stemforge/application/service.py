@@ -59,6 +59,8 @@ from .state import JobLedger, WorkspaceState
 from .views import (
     ExportBatchResult,
     ExportedFile,
+    ExportFilenamePreview,
+    ExportFilenameTemplateValidation,
     ImportedFile,
     LicenceFiles,
     MixerState,
@@ -523,6 +525,40 @@ class WorkspaceService:
         """Persist the destination the native save dialog returned."""
         self._export.remember_export_dir(directory)
 
+    def export_filename_template(self) -> str:
+        """The persisted Export filename template every new Export renders."""
+        return self._export.export_filename_template()
+
+    def set_export_filename_template(self, template: str) -> None:
+        """Persist a validated template; invalid syntax raises the domain error."""
+        self._export.set_export_filename_template(template)
+
+    def reset_export_filename_template(self) -> str:
+        """Restore and persist the shipped template, returning it for the field."""
+        return self._export.reset_export_filename_template()
+
+    def validate_export_filename_template(self, template: str) -> ExportFilenameTemplateValidation:
+        """Classify a typed template without persisting it."""
+        return self._export.validate_export_filename_template(template)
+
+    def preview_export_filename_template(
+        self,
+        template: str,
+        *,
+        title: str,
+        section: Section | None = None,
+    ) -> ExportFilenamePreview:
+        """Render the Settings preview's five examples through ``template``.
+
+        ``section`` names the Section row's boundaries when the selected Track
+        has a committed Section; otherwise that row keeps the fixed example.
+        """
+        return self._export.preview_export_filename_template(
+            template,
+            title=title,
+            section=section,
+        )
+
     def export_targets(self, track: Track | str) -> tuple[ExportTarget, ...]:
         """Every existing, valid export selection for one Track."""
         return self._export.export_targets(track)
@@ -544,6 +580,7 @@ class WorkspaceService:
         *,
         target_keys: Sequence[str] | None = None,
         section: Section | None = None,
+        template: str | None = None,
     ) -> str:
         """Submit one batch Export Job for a version and folder."""
         return self._export.submit_export_batch(
@@ -553,6 +590,7 @@ class WorkspaceService:
             destination_dir,
             target_keys=target_keys,
             section=section,
+            template=template,
         )
 
     def export_batch_result(self, job_id: str) -> ExportBatchResult | None:
@@ -568,6 +606,7 @@ class WorkspaceService:
         *,
         destination_name: str | None = None,
         section: Section | None = None,
+        template: str | None = None,
     ) -> str:
         """Submit one Export Job and return its id."""
         return self._export.submit_export(
@@ -577,6 +616,7 @@ class WorkspaceService:
             destination_dir,
             destination_name=destination_name,
             section=section,
+            template=template,
         )
 
     def export_result(self, job_id: str) -> ExportedFile | None:
@@ -605,6 +645,7 @@ class WorkspaceService:
         destination_dir: Path | str,
         *,
         destination_name: str | None = None,
+        template: str | None = None,
     ) -> str:
         """Queue one Mixdown Job for a frozen snapshot and return its id."""
         return self._export.submit_mixdown(
@@ -613,6 +654,7 @@ class WorkspaceService:
             fmt,
             destination_dir,
             destination_name=destination_name,
+            template=template,
         )
 
     def preview_export(
@@ -623,9 +665,17 @@ class WorkspaceService:
         destination_dir: Path | str,
         *,
         section: Section | None = None,
+        template: str | None = None,
     ) -> Path:
         """The filename the Job would write, without creating anything."""
-        return self._export.preview_export(track, target, fmt, destination_dir, section=section)
+        return self._export.preview_export(
+            track,
+            target,
+            fmt,
+            destination_dir,
+            section=section,
+            template=template,
+        )
 
     def imported_file(self, track: Track | str) -> ImportedFile | None:
         """The local Source's Imported file facts, or ``None`` when there is none."""

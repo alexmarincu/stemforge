@@ -1,4 +1,4 @@
-"""``SettingsStore``: recent sources, export directory, and first-run flags.
+"""``SettingsStore``: recent sources, export preferences, and first-run flags.
 
 A single JSON document under ``<config>/settings.json`` with ``os.replace``
 atomic writes and one process lock. Never browser or NiceGUI storage.
@@ -18,6 +18,11 @@ from pathlib import Path
 from typing import Final, cast
 
 from stemforge import i18n
+from stemforge.domain.export_template import (
+    DEFAULT_EXPORT_FILENAME_TEMPLATE,
+    ExportFilenameTemplateError,
+    parse_export_filename_template,
+)
 from stemforge.domain.models import ModelConsent, OriginKind
 from stemforge.errors import StemForgeError
 from stemforge.models.spec import MODEL_NAME, pinned_model_names
@@ -63,6 +68,7 @@ class Settings:
     recent: tuple[RecentFile, ...] = ()
     restore: tuple[RestoreEntry, ...] = ()
     export_dir: Path | None = None
+    export_filename_template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE
     first_run: bool = True
     # ``system`` resolves the OS locale at each launch; ``en``/``ro`` override it.
     language: str = i18n.SYSTEM_PREFERENCE
@@ -304,6 +310,20 @@ class SettingsStore:
                 return
             self._write_locked(replace(self._settings, export_dir=target))
 
+    @property
+    def export_filename_template(self) -> str:
+        """The persisted Export filename template, valid by construction."""
+        with self._lock:
+            return self._settings.export_filename_template
+
+    def set_export_filename_template(self, template: str) -> None:
+        """Persist the template after validation; invalid syntax is rejected."""
+        parse_export_filename_template(template)
+        with self._lock:
+            if template == self._settings.export_filename_template:
+                return
+            self._write_locked(replace(self._settings, export_filename_template=template))
+
     def mark_first_run_complete(self) -> None:
         with self._lock:
             if not self._settings.first_run:
@@ -356,6 +376,8 @@ class SettingsStore:
         else:
             return self._recover_corrupt(raw, reason="invalid export_dir")
 
+        export_filename_template = _parse_export_filename_template(payload)
+
         first_run = payload.get("first_run", True)
         if not isinstance(first_run, bool):
             return self._recover_corrupt(raw, reason="invalid first_run")
@@ -383,6 +405,7 @@ class SettingsStore:
             recent=recent,
             restore=restore,
             export_dir=export_dir,
+            export_filename_template=export_filename_template,
             first_run=first_run,
             language=i18n.normalize_preference(payload.get("language", i18n.SYSTEM_PREFERENCE)),
             keyboard_shortcuts=keyboard_shortcuts,
@@ -484,6 +507,7 @@ def _to_payload(settings: Settings) -> dict[str, object]:
             for entry in settings.restore
         ],
         "export_dir": str(settings.export_dir) if settings.export_dir is not None else None,
+        "export_filename_template": settings.export_filename_template,
         "first_run": settings.first_run,
         "language": settings.language,
         "keyboard_shortcuts": settings.keyboard_shortcuts,
@@ -579,6 +603,27 @@ def _parse_separation_model(payload: Mapping[str, object]) -> str:
         )
         return MODEL_NAME
     return record if record in pinned else MODEL_NAME
+
+
+def _parse_export_filename_template(payload: Mapping[str, object]) -> str:
+    """Read the additive template leniently: bad syntax keeps the shipped one.
+
+    A damaged value must not move an otherwise valid document aside, so this is
+    the same fallback path as ``keyboard_shortcuts`` and the model pin.
+    """
+    value = payload.get("export_filename_template", DEFAULT_EXPORT_FILENAME_TEMPLATE)
+    if not isinstance(value, str):
+        _LOG.warning("settings export_filename_template is not a string; using the default")
+        return DEFAULT_EXPORT_FILENAME_TEMPLATE
+    try:
+        parse_export_filename_template(value)
+    except ExportFilenameTemplateError as error:
+        _LOG.warning(
+            "settings export_filename_template is invalid (%s); using the default",
+            error.reason,
+        )
+        return DEFAULT_EXPORT_FILENAME_TEMPLATE
+    return value
 
 
 def _normalize_restore(entries: Iterable[RestoreEntry]) -> tuple[RestoreEntry, ...]:

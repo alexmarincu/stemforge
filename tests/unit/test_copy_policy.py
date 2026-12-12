@@ -89,7 +89,8 @@ ENGLISH_AVOIDED = re.compile(
     r"|\bvolume\b"
     r"|\bfader\b"
     r"|\bmix\b"
-    r"|\b(?:hotkeys?|keybindings?|key\s+bindings?|accelerators?)\b",
+    r"|\b(?:hotkeys?|keybindings?|key\s+bindings?|accelerators?)\b"
+    r"|\b(?:naming\s+convention|filename\s+preset|naming\s+pattern|filename\s+scheme)\b",
     re.IGNORECASE,
 )
 
@@ -111,6 +112,8 @@ ROMANIAN_AVOIDED = re.compile(
     r"|\bmixaj\w*"
     r"|\bmix\b"
     r"|\b(?:hotkeys?|keybindings?|key\s+bindings?|accelerators?)\b"
+    r"|\b(?:conven[țt]ie\s+de\s+denumire|presetare\s+nume\s+fi[șs]ier"
+    r"|model\s+de\s+denumire|schem[ăa]\s+nume\s+fi[șs]ier)\b"
     r")",
     re.IGNORECASE,
 )
@@ -199,6 +202,14 @@ DOCUMENTED_AVOIDED = (
     "export decupat",
     "export regiune",
     "export interval",
+    "naming convention",
+    "filename preset",
+    "naming pattern",
+    "filename scheme",
+    "convenție de denumire",
+    "presetare nume fișier",
+    "model de denumire",
+    "schemă nume fișier",
 )
 
 # ``formatting`` keeps helpers, the error-copy mapping, and this layout cap; it
@@ -648,6 +659,22 @@ def test_the_catalog_synonym_scan_rejects_speed_synonyms() -> None:
         ("pitch.note", "Time-stretch")
     ]
     assert _catalog_synonyms({"pitch.note": "Playback speed"}) == [("pitch.note", "Playback speed")]
+
+
+def test_the_catalog_synonym_scan_rejects_export_template_synonyms() -> None:
+    for label in (
+        "Naming convention",
+        "Filename preset",
+        "Naming pattern",
+        "Filename scheme",
+    ):
+        assert _catalog_synonyms({"settings.export.label": label}) == [
+            ("settings.export.label", label)
+        ]
+    assert ROMANIAN_AVOIDED.search("convenție de denumire")
+    assert ROMANIAN_AVOIDED.search("presetare nume fișier")
+    assert ROMANIAN_AVOIDED.search("model de denumire")
+    assert ROMANIAN_AVOIDED.search("schemă nume fișier")
 
 
 def test_the_romanian_scan_rejects_speed_synonyms() -> None:
