@@ -483,6 +483,9 @@ class SettingsDialog:
                 self._model_failures.pop(name, None)
         for name in active:
             self._model_failures.pop(name, None)
+            # A download for this model is the recovery path, so its stale
+            # removal failure must not outlive the new attempt.
+            self._model_removal_failures.pop(name, None)
 
         models = self._service.separation_models()
         busy = any(snapshot.active for snapshot in snapshots)
@@ -511,7 +514,11 @@ class SettingsDialog:
                 self._show_model_failure(row, model.name, failure, busy=busy)
             else:
                 self._show_model_action(row, model.name, "download", busy=busy)
-                self._hide_model_failure(row)
+                removal = self._model_removal_failures.get(model.name)
+                if removal is not None:
+                    self._show_model_failure(row, model.name, removal, busy=busy, retry=False)
+                else:
+                    self._hide_model_failure(row)
 
     def _open_model_consent(self, name: str) -> None:
         """Show the full licence notice before every download, Retry included."""

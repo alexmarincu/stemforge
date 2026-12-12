@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import errno
+import hashlib
 import threading
 import time
 import urllib.error
@@ -36,8 +37,9 @@ from settings_about_harness import (
 )
 
 from stemforge import errors, i18n
+from stemforge.errors import StemForgeError
 from stemforge.jobs import Job, JobKind
-from stemforge.models import ModelSpec
+from stemforge.models import ModelSpec, ModelWeightFile
 from stemforge.ui.components import settings as settings_component
 
 pytestmark = pytest.mark.ui
@@ -63,6 +65,30 @@ def _download_harness(
         root=tmp_path,
         model_specs=model_specs or tiny_specs(),
         model_transport=ScriptedTransport(outcomes),
+    )
+
+
+def _two_file_spec(name: str, payloads: tuple[tuple[str, bytes], ...]) -> ModelSpec:
+    """One pinned model whose bag members each produce one declared Stem."""
+    stems = ("vocals", "drums")
+    return ModelSpec(
+        name=name,
+        repo_id=f"example/{name}",
+        revision=f"{name}-revision",
+        stems=stems,
+        files=tuple(
+            ModelWeightFile(
+                filename=filename,
+                size_bytes=len(payload),
+                sha256=hashlib.sha256(payload).hexdigest(),
+                download_url=f"https://example.invalid/{filename}",
+                source_url=f"https://example.invalid/{filename}",
+                stem=stem,
+            )
+            for (filename, payload), stem in zip(payloads, stems, strict=True)
+        ),
+        licence="test licence",
+        licence_notice="test notice",
     )
 
 
@@ -597,6 +623,109 @@ async def test_a_generic_store_failure_shows_the_internal_copy(
         _assert_row_action(user, "htdemucs", "Remove weights")
         assert _visible(user, "settings-model-download-retry-htdemucs") is False
         assert store.is_installed() is True
+
+
+async def test_a_partial_removal_shows_the_generic_failure_and_download_recovers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    vocals = b"vocals" * 166_667
+    drums = b"drums" * 200_000
+    spec = _two_file_spec(
+        "htdemucs",
+        (("vocals.safetensors", vocals), ("drums.safetensors", drums)),
+    )
+    harness = _download_harness(tmp_path, [MemoryResponse(vocals)], model_specs=(spec,))
+    harness.runner.start()
+    store = harness.catalog.store("htdemucs")
+    store.install_bytes({"vocals.safetensors": vocals, "drums.safetensors": drums})
+
+    def partial_delete() -> bool:
+        store.path("vocals.safetensors").unlink()
+        raise StemForgeError(errors.SEPARATION_ENGINE_ERROR, "could not delete the cached model")
+
+    monkeypatch.setattr(store, "delete", partial_delete)
+    try:
+        async for user, _workspace_page in open_page(harness):
+            await open_settings(user)
+            user.find(marker="settings-model-remove-htdemucs").click()
+            await user.should_see(marker="settings-model-remove-dialog")
+            user.find(marker="settings-model-remove-confirm").click()
+
+            await user.should_not_see(marker="settings-model-remove-dialog")
+            await user.should_see(marker="settings-model-error-htdemucs")
+            await user.should_see("Something went wrong.")
+            await user.should_see("Open the log for details, then try again.")
+            assert (
+                errors.INTERNAL_UNEXPECTED
+                in only_element(user, "settings-model-error-details-htdemucs-code").text
+            )
+            assert only_element(user, "settings-model-htdemucs-status").text.endswith(
+                "Not installed"
+            )
+            _assert_row_action(user, "htdemucs", "Download")
+            assert _visible(user, "settings-model-download-retry-htdemucs") is False
+            assert only_element(user, "settings-model-weights-total").text == (
+                "Model weights: 0 MB installed · 2 MB for all models"
+            )
+
+            user.find(marker="settings-model-download-htdemucs").click()
+            await user.should_see(marker="settings-model-consent-dialog")
+            user.find(marker="settings-model-consent-accept").click()
+            assert await asyncio.to_thread(harness.runner.wait_idle, 10) is True
+
+            status = only_element(user, "settings-model-htdemucs-status")
+            await _wait_for(lambda status=status: status.text.endswith("Installed"))
+            assert _visible(user, "settings-model-error-htdemucs") is False
+            _assert_row_action(user, "htdemucs", "Remove weights")
+            assert only_element(user, "settings-model-weights-total").text == (
+                "Model weights: 2 MB installed · 2 MB for all models"
+            )
+            assert store.verify().verified is True
+    finally:
+        harness.runner.stop(timeout=10)
+
+
+async def test_a_removal_failure_stays_visible_while_another_model_downloads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gate = threading.Event()
+    response = MemoryResponse(FINE_TUNED_PAYLOAD, gate=gate, gate_after=2)
+    harness = _download_harness(tmp_path, [response])
+    harness.runner.start()
+    store = harness.catalog.store("htdemucs")
+    store.install_bytes(STANDARD_PAYLOAD)
+
+    def denied() -> bool:
+        raise StemForgeError(errors.STORAGE_PERMISSION_DENIED, "could not delete the cached model")
+
+    monkeypatch.setattr(store, "delete", denied)
+    try:
+        async for user, _workspace_page in open_page(harness):
+            await open_settings(user)
+            user.find(marker="settings-model-remove-htdemucs").click()
+            await user.should_see(marker="settings-model-remove-dialog")
+            user.find(marker="settings-model-remove-confirm").click()
+            await user.should_see(marker="settings-model-error-htdemucs")
+
+            harness.service.install_model("htdemucs_ft", accept_licence=True)
+            assert await asyncio.to_thread(response.blocked.wait, 5) is True
+            await _wait_for(
+                lambda user=user: _visible(user, "settings-model-download-progress-htdemucs_ft")
+            )
+
+            assert _visible(user, "settings-model-error-htdemucs") is True
+            assert (
+                errors.STORAGE_PERMISSION_DENIED
+                in only_element(user, "settings-model-error-details-htdemucs-code").text
+            )
+
+            user.find(marker="settings-model-download-cancel-htdemucs_ft").click()
+            gate.set()
+            assert await asyncio.to_thread(harness.runner.wait_idle, 10) is True
+            await _wait_for(lambda user=user: _visible(user, "settings-model-error-htdemucs"))
+    finally:
+        gate.set()
+        harness.runner.stop(timeout=10)
 
 
 async def test_a_disk_full_failure_offers_clear_cached_audio(

@@ -709,9 +709,11 @@ and leaves cached audio and Recent files untouched. A model row is absent (Downl
 (the same model-download progress sentence as the Separation card plus **Cancel**), installed (flat
 **Remove weights**), or failed (an inline `sf-notice` with the coded headline and action, Details,
 and **Retry download**). The installing state also mirrors an install started from the Separation
-card or the service, matched by the Job's model title. A failed removal keeps the row installed and
-shows the same inline notice with Details but no Retry, because the model's files are still there
-and the action stays available. A later successful removal replaces that notice. Download, Remove
+card or the service, matched by the Job's model title. A failed removal shows the same inline notice
+with Details but no Retry. While the model is still installed the action stays **Remove weights**;
+if the failure deleted some weight files before it stopped, the row turns **Not installed**, offers
+**Download**, and keeps the notice, so the next download is the recovery path. Starting that
+download clears the notice; an unrelated model's download leaves it visible. Download, Remove
 weights, Retry, and Clear cached audio are disabled while any Job is queued or running; Cancel stays
 enabled for that row's install. An offline failure shows the
 existing no-connection copy. A disk-full failure also shows **Clear cached audio**. The timer updates
