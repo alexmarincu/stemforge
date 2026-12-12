@@ -108,7 +108,6 @@ from stemforge.ui.components.export import (
     SaveOriginalSpec,
     SaveOriginalStatusBar,
     SaveOriginalSuccess,
-    refusal_copy,
 )
 from stemforge.ui.components.mixer import MixerCard
 from stemforge.ui.components.pitch import PitchCard
@@ -4447,7 +4446,7 @@ class WorkspacePage:
             native=True,
         )
         if isinstance(selection, SaveRefusal):
-            toast(refusal_copy(selection), type="warning")
+            toast(formatting.save_refusal_copy(selection.reason), type="warning")
             return
         if selection is None:
             return

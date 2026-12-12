@@ -27,6 +27,7 @@ a worker twice.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -131,14 +132,14 @@ class FolderDialog(Protocol):
 class SaveName:
     """A Windows-safe filename the save dialog may be seeded with.
 
-    ``fallback`` reports that the input had no usable base and the generic
+    ``base_empty`` reports that the input had no usable base and the generic
     fallback was substituted. The dialog seed keeps that name, while a
     confirmed selection with the same flag is refused.
     """
 
     name: str
     corrected: bool
-    fallback: bool = False
+    base_empty: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,15 +151,18 @@ class SaveSelection:
     typed_name: str
 
 
+type SaveRefusalReason = Literal["empty_base"]
+
+
 @dataclass(frozen=True, slots=True)
 class SaveRefusal:
     """A confirmed save-dialog result the wrapper will not write.
 
-    ``reason`` is a stable code the caller maps to its own copy. A refusal is
+    ``reason`` is a stable code the UI maps to catalogue copy. A refusal is
     distinct from ``None``, which always means the user cancelled the dialog.
     """
 
-    reason: Literal["empty_base"] = "empty_base"
+    reason: SaveRefusalReason = "empty_base"
 
 
 @dataclass(frozen=True, slots=True)
@@ -377,7 +381,7 @@ def normalize_save_name(name: str, suffix: str) -> SaveName:
 
     A known audio extension is removed first; when it differs from ``suffix`` the
     result is flagged ``corrected`` so the sheet can tell the user. The chosen
-    format is never changed to match what was typed. ``fallback`` reports that
+    format is never changed to match what was typed. ``base_empty`` reports that
     the base sanitised away and :func:`~stemforge.pipeline.export_names.sanitize_base_name`
     substituted its generic name.
     """
@@ -395,7 +399,7 @@ def normalize_save_name(name: str, suffix: str) -> SaveName:
     return SaveName(
         name=filename,
         corrected=bool(typed_suffix) and typed_suffix != normalized_suffix,
-        fallback=not has_base_content(base),
+        base_empty=not has_base_content(base),
     )
 
 
@@ -408,7 +412,8 @@ def normalize_save_path(raw: object, suffix: str) -> SaveSelection | SaveRefusal
     :class:`SaveRefusal`, never a fallback file. The returned path always ends
     in the selected format's suffix.
     """
-    text = str(raw).strip() if raw is not None else ""
+    raw_text = str(raw) if raw is not None else ""
+    text = raw_text.strip()
     if not text or not is_native_path(text):
         return None
     try:
@@ -417,13 +422,31 @@ def normalize_save_path(raw: object, suffix: str) -> SaveSelection | SaveRefusal
         return None
     if not path.name:
         return None
-    typed_name = path.name
+    typed_name = _confirmed_name(raw_text)
+    if not typed_name:
+        return None
     normalized = normalize_save_name(typed_name, suffix)
-    if normalized.fallback:
+    if normalized.base_empty:
         return SaveRefusal(reason="empty_base")
-    if normalized.name != typed_name:
+    if normalized.name != path.name:
         path = path.with_name(normalized.name)
     return SaveSelection(path=path, corrected=normalized.corrected, typed_name=typed_name)
+
+
+def _confirmed_name(raw: str) -> str:
+    """Return the dialog's final segment before path normalisation.
+
+    ``Path`` collapses a lone ``.`` and the whole-string ``strip`` above removes
+    trailing whitespace; either would turn a typed name into the chosen
+    folder's name before the empty-base check could refuse it. The split uses
+    the host's separators only, so a backslash stays part of a Linux filename.
+    """
+    separators = (os.sep, os.altsep) if os.altsep is not None else (os.sep,)
+    trimmed = raw.rstrip("".join(separators))
+    name = trimmed
+    for separator in separators:
+        name = name.rsplit(separator, 1)[-1]
+    return name
 
 
 def normalize_folder_path(raw: object) -> Path | None:

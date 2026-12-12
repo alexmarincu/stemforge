@@ -79,17 +79,6 @@ _MB_PER_MINUTE: Final[Mapping[ExportFormat, float]] = {
 DEFAULT_FORMAT: Final = ExportFormat.WAV24
 ORIGINAL_TARGET_KEY: Final = "master"
 
-# One operation-neutral hint per refusal reason: Save original is not an
-# Export, so the copy cannot name either action (ADR 0017).
-REFUSAL_KEYS: Final[Mapping[str, str]] = {
-    "empty_base": "common.file_name_required",
-}
-
-
-def refusal_copy(refusal: SaveRefusal) -> str:
-    """The operation-neutral hint for a refused save-dialog name."""
-    return i18n.t(REFUSAL_KEYS[refusal.reason])
-
 
 def _format_label(fmt: ExportFormat) -> str:
     """The sheet's display name for one export format."""
@@ -444,19 +433,26 @@ class ExportSheet:
         with dialog:
             callback()
 
-    def _refuse_name(self, refusal: SaveRefusal) -> None:
-        """Keep the sheet open and ask for a usable file name.
+    def _accepted_selection(
+        self, selection: SaveSelection | SaveRefusal | None
+    ) -> SaveSelection | None:
+        """Return an accepted save result, reporting why the others stopped.
 
-        The await outlived the button slot that opened the dialog, so the toast
-        attaches to the persistent body that this re-render leaves alive. The
-        sheet stays open with its actions enabled, exactly as after a cancel.
+        The await outlived the button slot that opened the dialog, so a refusal
+        re-renders the sheet and attaches its hint to the persistent body; a
+        cancel re-renders silently. Both keep the sheet open and enabled.
         """
-        self._render(busy=False)
-        body = self._body
-        if body is None:
-            return
-        with body:
-            toast(refusal_copy(refusal), type="warning")
+        if isinstance(selection, SaveRefusal):
+            self._render(busy=False)
+            body = self._body
+            if body is not None:
+                with body:
+                    toast(formatting.save_refusal_copy(selection.reason), type="warning")
+            return None
+        if selection is None:
+            self._render(busy=False)
+            return None
+        return selection
 
     def _render(self, *, busy: bool) -> None:
         body = self._body
@@ -1015,11 +1011,8 @@ class ExportSheet:
             directory=self._default_directory(),
         )
         self._saving = False
-        if isinstance(selection, SaveRefusal):
-            self._refuse_name(selection)
-            return
+        selection = self._accepted_selection(selection)
         if selection is None:
-            self._render(busy=False)
             return
         body = self._body
         if selection.corrected and body is not None:
@@ -1072,11 +1065,8 @@ class ExportSheet:
             directory=self._default_directory(),
         )
         self._saving = False
-        if isinstance(selection, SaveRefusal):
-            self._refuse_name(selection)
-            return
+        selection = self._accepted_selection(selection)
         if selection is None:
-            self._render(busy=False)
             return
         body = self._body
         if selection.corrected and body is not None:
@@ -1133,11 +1123,8 @@ class ExportSheet:
             native=True,
         )
         self._saving = False
-        if isinstance(selection, SaveRefusal):
-            self._refuse_name(selection)
-            return
+        selection = self._accepted_selection(selection)
         if selection is None:
-            self._render(busy=False)
             return
         body = self._body
         if selection.corrected and body is not None:

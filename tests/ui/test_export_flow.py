@@ -543,7 +543,7 @@ async def test_a_section_export_name_with_no_base_is_refused(harness: Harness) -
         await _set_section(user)
         destination = harness.root / "exports"
         destination.mkdir()
-        harness.save_backend.results = [str(destination / ".wav")]
+        harness.save_backend.results = [str(destination / "   ")]
 
         user.find(marker="section-export").click()
         await user.should_see(marker="export-sheet")

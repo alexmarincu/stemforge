@@ -215,10 +215,11 @@ async def test_a_missing_extension_is_appended(tmp_path: Path) -> None:
     assert selection.corrected is False
 
 
+@pytest.mark.parametrize("typed", [".wav", "...", "   "])
 async def test_a_confirmed_name_with_no_base_is_refused_not_fallback_written(
-    tmp_path: Path,
+    tmp_path: Path, typed: str
 ) -> None:
-    dialog = NativeSaveDialog(backend=FakeSaveBackend([str(tmp_path / ".wav")]))
+    dialog = NativeSaveDialog(backend=FakeSaveBackend([str(tmp_path / typed)]))
 
     selection = await dialog.save_audio_file(default_name="Song.wav", suffix=".wav")
 
@@ -241,7 +242,7 @@ async def test_the_dialog_is_never_seeded_with_a_name_that_sanitises_away(
 
 
 @pytest.mark.parametrize(
-    ("typed", "suffix", "expected", "corrected", "fallback"),
+    ("typed", "suffix", "expected", "corrected", "base_empty"),
     [
         ("Song", ".wav", "Song.wav", False, False),
         ("Song.flac", ".wav", "Song.wav", True, False),
@@ -259,22 +260,34 @@ async def test_the_dialog_is_never_seeded_with_a_name_that_sanitises_away(
     ],
 )
 def test_default_names_are_windows_safe_and_extension_normalized(
-    typed: str, suffix: str, expected: str, corrected: bool, fallback: bool
+    typed: str, suffix: str, expected: str, corrected: bool, base_empty: bool
 ) -> None:
     result = normalize_save_name(typed, suffix)
 
     assert result.name == expected
     assert result.corrected is corrected
-    assert result.fallback is fallback
+    assert result.base_empty is base_empty
 
 
-@pytest.mark.parametrize("typed", [".wav", "....wav", "...", " .wav"])
-def test_a_confirmed_name_that_sanitises_away_is_refused(tmp_path: Path, typed: str) -> None:
-    assert normalize_save_path(str(tmp_path / typed), ".wav") == SaveRefusal(reason="empty_base")
+@pytest.mark.parametrize(
+    ("typed", "suffix"),
+    [
+        (".wav", ".wav"),
+        ("....wav", ".wav"),
+        ("...", ".wav"),
+        (" .wav", ".wav"),
+        (".flac", ".wav"),
+        ("   ", ".wav"),
+    ],
+)
+def test_a_confirmed_name_that_sanitises_away_is_refused(
+    tmp_path: Path, typed: str, suffix: str
+) -> None:
+    assert normalize_save_path(str(tmp_path / typed), suffix) == SaveRefusal(reason="empty_base")
 
 
-def test_a_wrong_extension_with_no_base_is_refused_not_only_corrected(tmp_path: Path) -> None:
-    assert normalize_save_path(str(tmp_path / ".flac"), ".wav") == SaveRefusal(reason="empty_base")
+def test_a_lone_dot_name_is_refused_before_pathlib_collapses_it(tmp_path: Path) -> None:
+    assert normalize_save_path(f"{tmp_path}/.", ".wav") == SaveRefusal(reason="empty_base")
 
 
 def test_a_literal_export_name_is_a_real_name_and_is_accepted(tmp_path: Path) -> None:
