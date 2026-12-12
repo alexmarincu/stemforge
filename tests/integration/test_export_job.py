@@ -43,12 +43,14 @@ from stemforge.jobs.runner import JobRunner
 from stemforge.pipeline import export_job
 from stemforge.pipeline.export_job import (
     STAGE_ENCODING,
+    STAGE_MEASURING_PEAK,
     STAGE_TAGGING,
     STAGE_WRITING,
     export_targets,
     run_export_job,
 )
 from stemforge.pipeline.export_names import required_export_space
+from stemforge.pipeline.gain import presentation_gain
 from stemforge.platform import binaries
 from stemforge.platform.paths import AppPaths
 from stemforge.settings import SettingsStore
@@ -320,6 +322,8 @@ def _export(
     destination_name: str | None = None,
     section: Section | None = None,
     template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE,
+    normalize: bool = False,
+    normalization: export_job.PeakNormalization | None = None,
 ):
     return run_export_job(
         _job_context(events, job_id=job_id),
@@ -332,6 +336,8 @@ def _export(
         destination_name=destination_name,
         section=section,
         template=template,
+        normalize=normalize,
+        normalization=normalization,
     )
 
 
@@ -497,7 +503,224 @@ def test_the_recorded_shared_gain_is_applied_once_and_recorded(
     assert abs(output_peak - (source_peak - 7.0)) <= 0.1
     assert result.manifest["gain_db"] == pytest.approx(-7.0)
     assert result.manifest["normalization"] == "none"
+    assert result.manifest["applied_gain_db"] == pytest.approx(-7.0)
+    assert "normalization_target_dbfs" not in result.manifest
+    assert "normalization_peak_dbfs" not in result.manifest
+    assert "normalization_gain_db" not in result.manifest
+    assert result.normalization_gain_db == 0.0
+    assert result.applied_gain_db == pytest.approx(-7.0)
     assert result.manifest["target"] == "master"
+
+
+@pytest.mark.parametrize(
+    ("fmt", "suffix", "tolerance"),
+    [
+        (ExportFormat.WAV24, ".wav", 0.05),
+        (ExportFormat.FLAC24, ".flac", 0.05),
+        (ExportFormat.MP3_320, ".mp3", 0.6),
+    ],
+)
+def test_peak_normalize_lifts_a_quiet_file_to_the_target(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+    fmt: ExportFormat,
+    suffix: str,
+    tolerance: float,
+) -> None:
+    store = _store(tmp_path)
+    canonical = _make_tone(
+        ffmpeg_path,
+        tmp_path / "quiet.wav",
+        expression="0.1*sin(2*PI*440*t)|0.1*sin(2*PI*440*t)",
+    )
+    _commit_source(store, canonical)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+
+    result = _export(store, media, "master", fmt, destination, normalize=True)
+
+    assert result.path.name == f"{TITLE}{suffix}"
+    assert result.gain_db == 0.0
+    assert result.normalization_gain_db == pytest.approx(
+        -1.0 - result.manifest["normalization_peak_dbfs"]
+    )
+    assert result.applied_gain_db == pytest.approx(result.normalization_gain_db)
+    assert result.manifest["normalization"] == "peak"
+    assert result.manifest["normalization_target_dbfs"] == -1.0
+    assert result.manifest["normalization_peak_dbfs"] == pytest.approx(-20.0, abs=0.1)
+    assert result.manifest["normalization_gain_db"] == pytest.approx(result.normalization_gain_db)
+    assert result.manifest["applied_gain_db"] == pytest.approx(result.normalization_gain_db)
+    output_peak = _peaks(media, result.path)
+    assert abs(output_peak - (-1.0)) <= tolerance, (fmt, output_peak)
+    assert output_peak < 0.0
+
+
+def test_peak_normalize_leaves_a_hot_file_at_the_target_unchanged(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    store = _store(tmp_path)
+    canonical = _make_tone(
+        ffmpeg_path,
+        tmp_path / "hot.wav",
+        expression="2*sin(2*PI*440*t)|2*sin(2*PI*440*t)",
+    )
+    source_peak = _peaks(media, canonical)
+    set_gain_db = presentation_gain([source_peak])
+    assert set_gain_db < -7.0
+    _commit_source(store, canonical, gain_db=set_gain_db)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+
+    plain = _export(store, media, "master", ExportFormat.WAV24, destination, job_id="plain")
+    normalized = _export(
+        store,
+        media,
+        "master",
+        ExportFormat.WAV24,
+        destination,
+        job_id="normalized",
+        normalize=True,
+    )
+
+    plain_peak = _peaks(media, plain.path)
+    normalized_peak = _peaks(media, normalized.path)
+    assert abs(plain_peak - normalized_peak) <= 0.05
+    assert normalized.manifest["gain_db"] == pytest.approx(set_gain_db)
+    assert normalized.manifest["normalization_peak_dbfs"] == pytest.approx(-1.0, abs=0.05)
+    assert normalized.manifest["normalization_gain_db"] == pytest.approx(0.0, abs=0.05)
+    assert normalized.manifest["applied_gain_db"] == pytest.approx(set_gain_db, abs=0.05)
+
+
+def test_peak_normalize_lifts_a_quiet_section_of_a_hot_set(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    store = _store(tmp_path)
+    canonical = _make_tone(
+        ffmpeg_path,
+        tmp_path / "hot-tail.wav",
+        expression=(
+            "0.1*sin(2*PI*440*t)+1.9*sin(2*PI*440*t)*gte(t\\,1.5)"
+            "|0.1*sin(2*PI*440*t)+1.9*sin(2*PI*440*t)*gte(t\\,1.5)"
+        ),
+    )
+    _commit_source(store, canonical, gain_db=-7.0)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    section = Section(0, 44_100)
+
+    result = _export(
+        store,
+        media,
+        "master",
+        ExportFormat.WAV24,
+        destination,
+        section=section,
+        normalize=True,
+    )
+
+    assert result.manifest["section"]["start_sample"] == 0
+    assert result.manifest["normalization_peak_dbfs"] == pytest.approx(-27.0, abs=0.1)
+    assert result.manifest["normalization_gain_db"] == pytest.approx(26.0, abs=0.1)
+    assert result.manifest["applied_gain_db"] == pytest.approx(19.0, abs=0.1)
+    assert _peaks(media, result.path) == pytest.approx(-1.0, abs=0.05)
+
+
+def test_a_silent_file_normalizes_to_a_null_peak_and_no_gain(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    store = _store(tmp_path)
+    canonical = _make_tone(
+        ffmpeg_path,
+        tmp_path / "silence.wav",
+        expression="0|0",
+    )
+    _commit_source(store, canonical, gain_db=-3.0)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+
+    result = _export(store, media, "master", ExportFormat.WAV24, destination, normalize=True)
+
+    assert result.manifest["normalization"] == "peak"
+    assert result.manifest["normalization_peak_dbfs"] is None
+    assert result.manifest["normalization_gain_db"] == 0.0
+    assert result.manifest["applied_gain_db"] == pytest.approx(-3.0)
+    assert result.normalization_gain_db == 0.0
+    assert result.applied_gain_db == pytest.approx(-3.0)
+    assert _peaks(media, result.path) == float("-inf")
+
+
+def test_peak_normalize_reports_measuring_before_encoding(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    store = _store(tmp_path)
+    canonical = _make_tone(
+        ffmpeg_path,
+        tmp_path / "quiet-stage.wav",
+        expression="0.1*sin(2*PI*440*t)|0.1*sin(2*PI*440*t)",
+    )
+    _commit_source(store, canonical)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    events: list[tuple[float, str | None, str | None]] = []
+
+    _export(
+        store,
+        media,
+        "master",
+        ExportFormat.WAV24,
+        destination,
+        events=events,
+        normalize=True,
+    )
+
+    stages = [stage for _, stage, _ in events]
+    assert STAGE_MEASURING_PEAK in stages
+    encode_index = len(stages) - 1 - stages[::-1].index(STAGE_ENCODING)
+    assert stages.index(STAGE_MEASURING_PEAK) < encode_index
+
+
+def test_a_supplied_normalization_skips_the_measurement(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    store = _store(tmp_path)
+    canonical = _make_tone(
+        ffmpeg_path,
+        tmp_path / "quiet-supplied.wav",
+        expression="0.1*sin(2*PI*440*t)|0.1*sin(2*PI*440*t)",
+    )
+    _commit_source(store, canonical)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    events: list[tuple[float, str | None, str | None]] = []
+
+    result = _export(
+        store,
+        media,
+        "master",
+        ExportFormat.WAV24,
+        destination,
+        events=events,
+        normalization=export_job.PeakNormalization(gain_db=19.0, peak_dbfs=-20.0),
+    )
+
+    stages = [stage for _, stage, _ in events]
+    assert STAGE_MEASURING_PEAK not in stages
+    assert result.manifest["normalization"] == "peak"
+    assert result.manifest["normalization_peak_dbfs"] == -20.0
+    assert result.manifest["normalization_gain_db"] == 19.0
+    assert result.manifest["applied_gain_db"] == pytest.approx(19.0)
+    assert _peaks(media, result.path) == pytest.approx(-1.0, abs=0.05)
 
 
 SECTION = Section(22_050, 66_150)

@@ -578,6 +578,7 @@ def test_submit_export_uses_the_stored_template_in_the_identity_and_preview(
         ExportFormat.WAV24.value,
         f"template:{template}",
         str(destination),
+        "normalize:none",
         "-",
     )
     preview = service.preview_export(track, "stem:vocals", ExportFormat.FLAC24, destination)
@@ -600,6 +601,22 @@ def test_two_templates_produce_different_export_identities(tmp_path: Path) -> No
     assert first != second
     assert first[4] == "template:{track} - {output}"
     assert second[4] == "template:{output} - {track}"
+
+
+def test_the_normalization_choice_keeps_two_exports_from_deduping(tmp_path: Path) -> None:
+    service, store, runner, workspace = _service(tmp_path)
+    _commit_source(store)
+    track = _add_track(store, workspace)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+
+    service.submit_export(track, "master", ExportFormat.WAV24, destination)
+    service.submit_export(track, "master", ExportFormat.WAV24, destination, normalize=True)
+
+    first, second = (job.identity for job in runner.submitted)
+    assert first != second
+    assert "normalize:none" in first
+    assert "normalize:peak" in second
 
 
 def test_submit_export_queues_one_export_job_with_the_selection_identity(
@@ -626,6 +643,7 @@ def test_submit_export_queues_one_export_job_with_the_selection_identity(
         ExportFormat.WAV24.value,
         f"template:{DEFAULT_EXPORT_FILENAME_TEMPLATE}",
         str(destination),
+        "normalize:none",
         "-",
     )
 
@@ -665,6 +683,7 @@ def test_submit_export_carries_the_dialog_chosen_name(tmp_path: Path) -> None:
         ExportFormat.FLAC24.value,
         f"template:{DEFAULT_EXPORT_FILENAME_TEMPLATE}",
         str(destination),
+        "normalize:none",
         "My Mix - Vocals.flac",
     )
 
@@ -701,9 +720,14 @@ def test_a_section_export_adds_its_span_before_the_dialog_name(tmp_path: Path) -
         f"template:{DEFAULT_EXPORT_FILENAME_TEMPLATE}",
         str(destination),
         "section:22050-66150",
+        "normalize:none",
         "-",
     )
-    assert runner.submitted[1].identity[-2:] == ("section:22050-66150", "Chosen.wav")
+    assert runner.submitted[1].identity[-3:] == (
+        "section:22050-66150",
+        "normalize:none",
+        "Chosen.wav",
+    )
 
 
 def test_submitting_a_section_export_leaves_the_session_section_untouched(
@@ -879,10 +903,11 @@ def test_a_section_export_freezes_an_explicit_template_in_its_identity_and_previ
         template=template,
     )
 
-    assert runner.submitted[0].identity[-4:] == (
+    assert runner.submitted[0].identity[-5:] == (
         f"template:{template}",
         str(destination),
         "section:22050-66150",
+        "normalize:none",
         "-",
     )
     preview = service.preview_export(

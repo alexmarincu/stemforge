@@ -607,8 +607,9 @@ class WorkspaceService:
         destination_name: str | None = None,
         section: Section | None = None,
         template: str | None = None,
+        normalize: bool = False,
     ) -> str:
-        """Submit one Export Job and return its id."""
+        """Submit one Export Job and return its id; ``normalize`` is remembered by Retry."""
         return self._export.submit_export(
             track,
             target,
@@ -617,6 +618,7 @@ class WorkspaceService:
             destination_name=destination_name,
             section=section,
             template=template,
+            normalize=normalize,
         )
 
     def export_result(self, job_id: str) -> ExportedFile | None:

@@ -4532,6 +4532,7 @@ class WorkspacePage:
                 destination_name=spec.destination_name,
                 section=spec.section,
                 template=spec.template,
+                normalize=spec.normalize,
             )
         except StemForgeError as error:
             self._export_notice = ExportFailure(
