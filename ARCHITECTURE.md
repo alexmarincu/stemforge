@@ -580,9 +580,10 @@ Mixdown action remains available because the Export Job needs no player.
 ### 6.7 Export
 
 Export copies one committed Artifact to a destination the user chooses. It never
-normalises, never invents a gain, and never writes over the source audio or an existing
-file. An Export may also encode a copy derived at export time, such as a Section or a
-Mixdown, without caching it (ADR 0025).
+writes over the source audio or an existing file; the only gains it can add are the
+Artifact set's recorded Presentation gain and the optional Peak normalize choice. An
+Export may also encode a copy derived at export time, such as a Section or a Mixdown,
+without caching it (ADR 0025).
 
 1. `WorkspaceService.export_targets` enumerates the master, the Separation outputs, and
    every Render set, newest first. Each target carries its role, gain, semitones, Speed,
@@ -602,22 +603,44 @@ Mixdown, without caching it (ADR 0025).
    that sample rather than rejecting the Section.
 4. FFmpeg encodes into `staging/<job_id>/export.<ext>` as WAV 24, FLAC 24, or MP3 320.
    For a Section it cuts with `atrim` and resets the timestamps before applying the set's
-   presentation gain, so the gain is never baked into the discarded material. Tags and
-   cover art come from the Source record; WAV carries only the INFO subset that FFmpeg
-   persists.
+   Presentation gain and any normalization gain, so neither is baked into the discarded
+   material. Tags and cover art come from the Source record; WAV carries only the INFO
+   subset that FFmpeg persists.
 5. The encoded file is copied to `<final-name>.partial` at the destination, `fsync`ed,
    and renamed with collision handling. Every handled failure or cancel removes the
    partial; a hard crash is the one documented exception.
 
-The export log records the target's role, scope, semitones, `speed_percent`, and measured
-duration, plus the Section's start sample, end sample, and duration only for a Section
-export. A Mixdown adds `target: "mixdown:<version>"`, the set gain, `normalization:
-"none"`, the same Section block when one is committed, and a `mixdown` block with the
-version, the fingerprint, each role's gain/mute/solo, the pre-gain `sum_peak_dbfs`, the
-post-gain `peak_dbfs`, and `clipping`. A Section export validates WAV and FLAC to one
-sample; MP3 keeps one encoder-frame of tolerance and its LAME/Info gapless metadata. The
-general 50 ms tolerance applies only to full exports. The UI shows success or the coded
-failure; it never reads the cache store directly.
+Every Export sheet mode offers an optional **Peak normalize** choice, off by default and
+remembered per Track for the session. It scales the Export's selection so its loudest
+sample reaches −1 dBFS, the same sample-peak target as Presentation gain. A single
+Export and a Mixdown scale their one file; a Batch export applies one gain to the whole
+Artifact set, preserving the balance between its files. The measurement is taken against
+the exact audio the Export writes: after the Section cut and after the set's Presentation
+gain. The encoder then applies the set gain and the normalization gain in one pass, so the
+safety gain is never applied twice; a hot file whose Presentation gain already reached the
+target records a normalization gain of 0 and is written unchanged. The Job reports a
+Measuring peak stage before encoding; a Section Batch export, and a full-file batch whose
+manifest has no recorded peak, reports Measuring peaks for its pre-pass. A silent
+selection is written unchanged, with a null measured peak and a normalization gain of 0.
+Peak normalize applies only to the derived copy: no Artifact, Preview, Cache entry, or Save
+original file changes. The target is sample peak, not true peak; MP3 can decode slightly
+above −1 dBFS because the target is pre-encode, and the encoder neither re-encodes nor
+limits.
+
+The export manifest records the target's role, scope, semitones, `speed_percent`, and
+measured duration, plus the Section's start sample, end sample, and duration only for a
+Section export. It also records `gain_db` (the set's Presentation gain), `normalization`
+(`none` or `peak`), and `applied_gain_db` (`gain_db` plus the normalization gain). When
+`normalization` is `peak`, it records `normalization_target_dbfs` (−1.0),
+`normalization_peak_dbfs` (the measured peak after the Section cut and the set gain, or
+`null` for silence), and `normalization_gain_db`. A Mixdown adds
+`target: "mixdown:<version>"`, the set gain, the same Section block when one is committed,
+and a `mixdown` block with the version, the fingerprint, each role's gain/mute/solo, the
+pre-gain `sum_peak_dbfs`, the post-gain `peak_dbfs`, and `clipping`; its `normalization`
+is `peak` when the option is on. A Section export validates WAV and FLAC to one sample;
+MP3 keeps one encoder-frame of tolerance and its LAME/Info gapless metadata. The general
+50 ms tolerance applies only to full exports. The UI shows success or the coded failure;
+it never reads the cache store directly.
 
 #### Batch Export
 
@@ -654,6 +677,16 @@ the whole batch, and the runner records one identity and one history entry.
    exported. Failed-only Retry and not-written-only "Export remaining N" resubmit a subset
    to the same folder and format with the captured Section, so completing a failed or
    cancelled batch never creates duplicate ` (2)` files or moves the boundaries.
+8. With Peak normalize on, the batch applies one set-scoped gain. A full-file batch
+   derives the post-gain peak from the Artifact set's recorded `peak_dbfs` and skips the
+   measurement pass; when the manifest has no recorded peak, the Job measures the full
+   batch plan before item 1, under the Measuring peaks stage. A Section batch always
+   measures every Section in the full plan before item 1, under the same stage, because
+   the recorded peak describes whole files. A subset retry passes the subset as `targets`
+   and the full plan as `plan`, so the shared gain is recomputed from the whole set and
+   the already-written and retried files keep one balance. Each item's manifest records
+   the shared `normalization_peak_dbfs`, `normalization_gain_db`, and the set `gain_db`;
+   the set gain itself is never frozen into the retry spec.
 
 #### Section export
 
@@ -662,10 +695,14 @@ Section captured at submit time. It shows the target, the in/out/length to the
 millisecond, and either This output or All outputs in this version when the version has
 batch targets. A single Section export may write the Original master or any Render output;
 a batch never adds the master and never mixes versions. The Mixer is ignored: the Job
-reads the selected dry Artifact and the Artifact set's presentation gain only. Section mode
-never offers Save original. The sheet's format memory, destination dialog, free-space
-check, progress, cancel, Retry, and history are the existing Export surfaces; editing or
-clearing the session Section after submission cannot change a queued Job.
+reads the selected dry Artifact and the Artifact set's presentation gain only. Peak
+normalize applies to both single and batch Section exports: a single Section export
+measures the cut span after the set gain, while a Section batch measures every output's
+Section in the full plan and applies the loudest Section's gain to all items, so the batch
+stays a balanced set. Section mode never offers Save original. The sheet's format memory,
+destination dialog, free-space check, progress, cancel, Retry, and history are the
+existing Export surfaces; editing or clearing the session Section after submission cannot
+change a queued Job.
 
 #### Mixdown
 
@@ -691,27 +728,35 @@ Job kind, and it is always exactly one file — never a batch (ADR
    before the sum and the Presentation gain at 0 dB, into
    `staging/<job_id>/mixdown.flac` — or `.wav` when the post-gain peak is above full
    scale. Stage two feeds that file through the Export encoder, which cuts the Section
-   if one is committed, applies the set's Presentation gain once after the cut, and
-   encodes WAV 24, FLAC 24, or MP3 320 with the Source's tags and its cover where the
-   format carries one. Stage one passes the set gain as a deferred gain: it is never
-   applied or measured there, but the FLAC-versus-float-WAV choice uses the louder of the
-   staged peak and the post-gain peak, so neither an already hot sum nor a later gain is
-   written into a clamping FLAC. The staging mix is never the Preview's temporary file.
-4. Nothing normalises or limits. The Job records the pre-gain sum peak, the post-gain
-   peak, and `clipping`, and the encoder handles the over-scale samples: WAV 24 and
-   FLAC 24 saturate at full scale, while the MP3 encoder preserves the overshoot in this
-   build and the decoded peak can read above 0 dBFS. Those three values describe the
-   whole-version mix measured at stage one, not the Section span: a hot sum can still
-   export a safe Section, and the recorded `section` block identifies the span actually
-   written. Peak normalisation remains the separate, explicit option, and no Mixdown
-   applies it.
+   if one is committed, applies the set's Presentation gain and the optional
+   normalization gain once after the cut, and encodes WAV 24, FLAC 24, or MP3 320 with
+   the Source's tags and its cover where the format carries one. Stage one passes the set
+   gain as a deferred gain: it is never applied or measured there, but the
+   FLAC-versus-float-WAV choice uses the louder of the staged peak and the post-gain peak,
+   so neither an already hot sum nor a later gain is written into a clamping FLAC. The
+   staging mix is never the Preview's temporary file.
+4. With Peak normalize off, nothing normalises or limits: the Job records the pre-gain sum
+   peak, the post-gain peak, and `clipping`, and the encoder handles the over-scale
+   samples: WAV 24 and FLAC 24 saturate at full scale, while the MP3 encoder preserves the
+   overshoot in this build and the decoded peak can read above 0 dBFS. With the option
+   on, a full-file Mixdown reuses stage one's post-gain sum peak and a Section Mixdown
+   measures the staged Section after the set gain, because the whole-version peak does not
+   describe the span written. The manifest then records `normalization: "peak"` with the
+   measured peak and the normalization gain, and the encoder applies the gain once, so
+   the written copy reaches −1 dBFS sample peak instead of clipping. The recorded
+   `sum_peak_dbfs`, `peak_dbfs`, and `clipping` describe the whole-version mix measured at
+   stage one, not the Section span, and the recorded `section` block identifies the span
+   actually written. The sheet hides the Clipping warning when the option is on and shows
+   a neutral note that the mixdown is brought to −1 dBFS; with it off, the warning
+   remains.
 5. Free space is checked for both stages: the staging volume against
    `free_space_requirement(estimate_render_bytes(duration))`, a float-WAV staging mix
    worst case with the 1 GiB floor, and the destination against the WAV-24 export
    estimate with no floor. Both the staging mix and the staged export live under
    `staging/<job_id>/`, never under `tmp/`, and are discarded on success, failure, and
    cancel. The destination partial follows the Export rule.
-6. The Job reports Mixing, Encoding, Tagging, and Writing. `Mixdown` occupies the output
+6. The Job reports Mixing, Encoding, Tagging, and Writing; a Section Mixdown with Peak
+   normalize on also reports Measuring peak before Encoding. `Mixdown` occupies the output
    slot of the filename after role, Pitch, and Speed (`Song - Mixdown +3st 90pct.flac`),
    and a committed Section appends its boundaries. Tags and cover come from the Source
    record; WAV carries only the INFO subset. Cancel removes the staging mix and any
@@ -1249,16 +1294,18 @@ does the work.
 | 30-minute Mixdown staging | The staging mix is the largest new disk write: a hot 30-minute stereo float-WAV file is about 635 MB, sitting beside the staged export. | The Job checks the staging volume against `estimate_render_bytes` (the float-WAV worst case) plus the 1 GiB floor before mixing; a shortfall is `storage.disk_full` and leaves no destination file. |
 | Queued Mixdown after a re-Separation | The frozen fingerprint no longer matches, so the Job fails `export.mixdown_source_changed` and writes nothing. | The action is disabled while a Separation is active or queued; the failure copy tells the user to reopen the sheet and freeze the current Stems. |
 | Clipping warning depends on the Preview | The sheet warns from the last measured post-gain Preview peak; with Preview degraded or never rendered it shows no warning, even when the sum clips. | The Job always measures the sum and records both peaks and `clipping` in the export log; the warning is advisory and never blocks. |
-| MP3 over-scale output | WAV 24 and FLAC 24 saturate at full scale, but the MP3 encoder can preserve a hot sum, so the decoded peak can read above 0 dBFS and players may clamp or distort. | The Clipping warning and the log's post-gain `peak_dbfs` report the condition; no format normalises, so the user lowers the Mixer gain instead. |
+| MP3 over-scale output | WAV 24 and FLAC 24 saturate at full scale, but the MP3 encoder can preserve a hot sum, so the decoded peak can read above 0 dBFS and players may clamp or distort. | The Clipping warning and the log's post-gain `peak_dbfs` report the condition while Peak normalize is off; with it on, the written copy is brought to −1 dBFS sample peak, but a decoded MP3 can still read slightly above the target because the gain is pre-encode. |
 | Restore offer cost on a cold cache | The first page build validates up to 50 Sources before the modal appears. | Validation is metadata-only and runs after the sweep and cap; the measured probe cache took 2.4 ms at 10 Sources and 12.5 ms at 50 on the verification host ([record](docs/verification/restore.md)). |
 
 Known gaps, stated as current limits:
 
 - There is no concurrent Job execution, Job resume after a crash, code signing, automatic
   updater, or crash reporter.
-- Loudness normalisation, dynamic limiting, and per-stem normalisation are deliberately
-  absent; multichannel audio is downmixed to stereo, and a pass-through Export inherits
-  the 44.1 kHz canonical rate.
+- Loudness normalisation, true-peak limiting, dynamic limiting, and per-stem
+  normalisation are deliberately absent; Peak normalize is the one explicit Export-time
+  sample-peak choice, and it never normalises an Artifact, Preview, or Cache. Multichannel
+  audio is downmixed to stereo, and a pass-through Export inherits the 44.1 kHz canonical
+  rate.
 - The thin AppImage is not a "download and run on any distribution" promise.
 - The cache can fill the disk; the user must Remove a Track or Clear cached audio.
 

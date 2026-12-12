@@ -4,7 +4,8 @@ One adapter owns every FFmpeg/ffprobe invocation in the application. It
 validates what it produced with ffprobe before returning, writes only
 ``<name>.partial.<ext>`` files and renames them into place, raises coded
 :class:`~stemforge.errors.StemForgeError` values, and never touches manifests or
-the Workspace.
+the Workspace. A peak measurement cuts the optional Section before applying the
+set gain, so it matches the audio an Export writes; the result is a sample peak.
 
 Policy: canonical audio, preview, export, the 30-minute cap, and ADR 0001.
 """
@@ -787,8 +788,9 @@ class FfmpegTool:
 
         The optional Section is cut before ``gain_db`` is applied, so the
         measurement matches the audio an export would write. Digital silence is
-        ``-inf``. One ``astats`` decode supplies the peak; a failed or timed-out
-        measurement raises the retryable media-encode error.
+        ``-inf``. The result is a sample peak, not true peak. One ``astats``
+        decode supplies the peak; a failed or timed-out measurement raises the
+        retryable media-encode error.
         """
         cancel.check()
         source = self.probe(path)
