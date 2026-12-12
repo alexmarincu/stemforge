@@ -318,6 +318,7 @@ def _mixdown(
     events: list[tuple[float, str | None, str | None]] | None = None,
     cancel: CancelToken | None = None,
     template: str = DEFAULT_EXPORT_FILENAME_TEMPLATE,
+    normalize: bool = False,
 ):
     return run_mixdown_job(
         _context(events, cancel=cancel),
@@ -327,6 +328,7 @@ def _mixdown(
         fmt=fmt,
         destination_dir=destination,
         template=template,
+        normalize_peak=normalize,
     )
 
 
@@ -839,6 +841,161 @@ def test_a_hot_sum_under_a_negative_set_gain_stages_float_wav_and_attenuates(
     output = _read_samples(ffmpeg_path, result.path)
     assert _maximum_error(output, [value * factor for value in expected]) <= 1e-6
     assert max(abs(value) for value in output) == pytest.approx(1.32 * factor, abs=1e-6)
+    _leaves_no_staging_or_partial(store, destination)
+
+
+# ---------------------------------------------------------------------------
+# Peak normalization
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("fmt", "suffix"),
+    [(ExportFormat.WAV24, ".wav"), (ExportFormat.FLAC24, ".flac")],
+)
+def test_a_hot_mixdown_normalizes_to_the_peak_target(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+    fmt: ExportFormat,
+    suffix: str,
+) -> None:
+    store = _store(tmp_path)
+    gain_db = 6.0
+    master = _make_tone(ffmpeg_path, tmp_path / "master.wav", MASTER_EXPRESSION)
+    stems = {
+        role: _make_tone(ffmpeg_path, tmp_path / f"{role}.wav", expression)
+        for role, expression in STEM_EXPRESSION.items()
+    }
+    _commit_source(store, master)
+    _commit_separation(store, gain_db=gain_db, stems=tuple(stems[role] for role in STEMS))
+    destination = _destination(tmp_path)
+    events: list[tuple[float, str | None, str | None]] = []
+
+    result = _mixdown(
+        store,
+        media,
+        _snapshot(store),
+        fmt,
+        destination,
+        events=events,
+        normalize=True,
+    )
+
+    manifest = result.manifest
+    mixdown = manifest["mixdown"]
+    assert result.path.name == f"{TITLE} - Mixdown{suffix}"
+    assert manifest["gain_db"] == gain_db
+    assert manifest["normalization"] == "peak"
+    assert manifest["normalization_target_dbfs"] == -1.0
+    assert manifest["normalization_peak_dbfs"] == pytest.approx(mixdown["peak_dbfs"])
+    assert manifest["normalization_gain_db"] == pytest.approx(-1.0 - mixdown["peak_dbfs"])
+    assert manifest["normalization_gain_db"] < 0.0
+    assert manifest["applied_gain_db"] == pytest.approx(gain_db + manifest["normalization_gain_db"])
+    assert mixdown["clipping"] is True
+    assert mixdown["peak_dbfs"] > 0.0
+    assert _peak(media, result.path) == pytest.approx(-1.0, abs=0.02)
+    assert "job.stage.export.measuring_peak" not in [stage for _, stage, _ in events]
+    _leaves_no_staging_or_partial(store, destination)
+
+
+def test_a_quiet_mixdown_is_lifted_to_the_peak_target(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    store = _store(tmp_path)
+    expression = {
+        "vocals": "0.05*sin(2*PI*440*t)",
+        "drums": "0.05*sin(2*PI*550*t)",
+        "bass": "0.05*sin(2*PI*660*t)",
+        "other": "0.05*sin(2*PI*770*t)",
+    }
+    master = _make_tone(ffmpeg_path, tmp_path / "master.wav", MASTER_EXPRESSION)
+    stems = {
+        role: _make_tone(ffmpeg_path, tmp_path / f"{role}.wav", text)
+        for role, text in expression.items()
+    }
+    _commit_source(store, master)
+    _commit_separation(store, stems=tuple(stems[role] for role in STEMS))
+    destination = _destination(tmp_path)
+    events: list[tuple[float, str | None, str | None]] = []
+
+    result = _mixdown(
+        store,
+        media,
+        _snapshot(store),
+        ExportFormat.FLAC24,
+        destination,
+        events=events,
+        normalize=True,
+    )
+
+    manifest = result.manifest
+    mixdown = manifest["mixdown"]
+    assert manifest["gain_db"] == 0.0
+    assert manifest["normalization"] == "peak"
+    assert mixdown["peak_dbfs"] < -10.0
+    assert mixdown["clipping"] is False
+    assert manifest["normalization_peak_dbfs"] == pytest.approx(mixdown["peak_dbfs"])
+    assert manifest["normalization_gain_db"] > 0.0
+    assert manifest["applied_gain_db"] == pytest.approx(manifest["normalization_gain_db"])
+    assert _peak(media, result.path) == pytest.approx(-1.0, abs=0.02)
+    assert "job.stage.export.measuring_peak" not in [stage for _, stage, _ in events]
+    _leaves_no_staging_or_partial(store, destination)
+
+
+def test_a_section_mixdown_normalizes_the_section_not_the_whole_sum(
+    tmp_path: Path,
+    ffmpeg_path: Path,
+    media: FfmpegTool,
+) -> None:
+    store = _store(tmp_path)
+    gain_db = 12.0
+    master = _make_tone(ffmpeg_path, tmp_path / "master.wav", MASTER_EXPRESSION)
+    stems = {
+        role: _make_tone(
+            ffmpeg_path,
+            tmp_path / f"{role}.wav",
+            f"0.05*sin(2*PI*{frequency}*t)+0.65*sin(2*PI*{frequency}*t)*gte(t\\,1.5)",
+        )
+        for role, frequency in (("vocals", 440), ("drums", 550), ("bass", 660), ("other", 770))
+    }
+    _commit_source(store, master)
+    _commit_separation(store, gain_db=gain_db, stems=tuple(stems[role] for role in STEMS))
+    destination = _destination(tmp_path)
+    events: list[tuple[float, str | None, str | None]] = []
+
+    result = _mixdown(
+        store,
+        media,
+        _snapshot(store, section=SECTION),
+        ExportFormat.WAV24,
+        destination,
+        events=events,
+        normalize=True,
+    )
+
+    manifest = result.manifest
+    mixdown = manifest["mixdown"]
+    expected = _sum_stems(ffmpeg_path, stems, STEMS)[
+        SECTION.start_sample * 2 : SECTION.end_sample * 2
+    ]
+    expected_peak = max(abs(value) for value in expected) * 10 ** (gain_db / 20)
+    section_peak_dbfs = 20 * math.log10(expected_peak)
+    assert 0.0 < expected_peak < 0.9
+    assert manifest["gain_db"] == gain_db
+    assert manifest["normalization"] == "peak"
+    assert manifest["normalization_peak_dbfs"] == pytest.approx(section_peak_dbfs, abs=0.05)
+    assert manifest["normalization_gain_db"] == pytest.approx(-1.0 - section_peak_dbfs, abs=0.05)
+    assert manifest["applied_gain_db"] == pytest.approx(
+        gain_db + manifest["normalization_gain_db"], abs=0.05
+    )
+    assert mixdown["clipping"] is True
+    assert mixdown["peak_dbfs"] > 0.0
+    assert mixdown["peak_dbfs"] > manifest["normalization_peak_dbfs"] + 6.0
+    assert _peak(media, result.path) == pytest.approx(-1.0, abs=0.02)
+    assert "job.stage.export.measuring_peak" in [stage for _, stage, _ in events]
     _leaves_no_staging_or_partial(store, destination)
 
 

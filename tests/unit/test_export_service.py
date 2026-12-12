@@ -2259,25 +2259,58 @@ def test_mixdown_identity_carries_the_template_after_the_format(tmp_path: Path) 
     service.submit_mixdown(track, snapshot, ExportFormat.WAV24, destination)
 
     first, second, with_section, stored = (job.identity for job in runner.submitted)
-    assert first[-3:] == (
+    assert first[-4:] == (
         f"template:{first_template}",
         str(destination),
+        "normalize:none",
         "-",
     )
-    assert second[-3:] == (
+    assert second[-4:] == (
         f"template:{second_template}",
         str(destination),
+        "normalize:none",
         "-",
     )
-    assert with_section[-4:] == (
+    assert with_section[-5:] == (
         f"template:{first_template}",
         str(destination),
         "section:44100-88200",
+        "normalize:none",
         "-",
     )
-    assert stored[-3:] == (
+    assert stored[-4:] == (
         f"template:{stored_template}",
         str(destination),
+        "normalize:none",
         "-",
     )
     assert first != second
+
+
+def test_the_mixdown_normalization_choice_keeps_two_jobs_from_deduping(
+    tmp_path: Path,
+) -> None:
+    service, store, runner, workspace = _service(tmp_path)
+    _commit_source(store)
+    _commit_separation(store)
+    track = _add_track(store, workspace)
+    snapshot = service.freeze_mixdown(track, "original", _mixer(), None)
+    assert snapshot is not None
+    destination = tmp_path / "dest"
+
+    first = service.submit_mixdown(track, snapshot, ExportFormat.WAV24, destination)
+    second = service.submit_mixdown(track, snapshot, ExportFormat.WAV24, destination)
+    service.submit_mixdown(
+        track,
+        snapshot,
+        ExportFormat.WAV24,
+        destination,
+        normalize=True,
+    )
+
+    assert first == second
+    identities = [job.identity for job in runner.submitted]
+    assert identities[0] == identities[1]
+    assert identities[0][-2:] == ("normalize:none", "-")
+    assert identities[2][-2:] == ("normalize:peak", "-")
+    assert identities[0] != identities[2]

@@ -4214,6 +4214,7 @@ class WorkspacePage:
                 spec.destination_dir,
                 destination_name=spec.destination_name,
                 template=spec.template,
+                normalize=spec.normalize,
             )
         except StemForgeError as error:
             self._export_notice = MixdownFailure(
