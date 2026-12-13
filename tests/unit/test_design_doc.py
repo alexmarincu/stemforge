@@ -79,3 +79,24 @@ def test_hex_literals_outside_the_table_are_tokens() -> None:
         "DESIGN.md may only quote hex values declared as tokens in theme.TOKENS_CSS; "
         f"add the colour to the token block first: {offenders}"
     )
+
+
+CHECKLIST_TOPICS = (
+    "Names",
+    "Roles and states",
+    "Focus order and visibility",
+    "Keyboard operation",
+    "Contrast",
+    "Announcements",
+    "Reduced motion",
+)
+
+
+def test_the_design_document_carries_the_accessibility_checklist() -> None:
+    text = _design_text()
+    heading = "## 10. Accessibility checklist"
+    assert heading in text, "DESIGN.md must carry the accessibility checklist"
+    checklist = text.split(heading, 1)[1]
+    assert "- [ ]" in checklist
+    for topic in CHECKLIST_TOPICS:
+        assert f"**{topic}.**" in checklist, f"the checklist is missing {topic}"

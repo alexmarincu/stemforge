@@ -17,10 +17,15 @@ TOAST_TIMEOUT_MS: Final = 8_000
 
 
 def toast(message: str, *, type: ToastType | None = None) -> None:
-    """Show one dismissible eight-second notification."""
+    """Show one dismissible eight-second notification.
+
+    Every toast is an alert: completion, failure, and cancellation are announced
+    here and nowhere else, so a second live region would speak twice.
+    """
     ui.notify(
         message,
         type=type,
         timeout=TOAST_TIMEOUT_MS,
         close_button=True,
+        attrs={"role": "alert"},
     )

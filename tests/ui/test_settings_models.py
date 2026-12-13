@@ -475,6 +475,7 @@ async def test_an_offline_failure_shows_retry_details_and_the_installed_state(
             await _wait_for(lambda user=user: _visible(user, "settings-model-error-htdemucs"))
             await user.should_see("The model download failed.")
             await user.should_see("No connection. Check your network and try again.")
+            assert only_element(user, "settings-model-error-htdemucs").props["role"] == "alert"
             assert (
                 errors.SEPARATION_MODEL_DOWNLOAD_FAILED
                 in only_element(user, "settings-model-error-details-htdemucs-code").text

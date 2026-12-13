@@ -227,7 +227,17 @@ class SeparationCard:
             if checksum_failure is not None
             else None
         )
-        with ui.element("div").classes("sf-gate").mark("separation-gate"):
+        download = (
+            self._job is not None
+            and self._job.kind.value == "model_install"
+            and self._installing_model in {None, model.name}
+        )
+        download_failure = self._download_failures.get(model.name)
+        gate = ui.element("div").classes("sf-gate").mark("separation-gate")
+        if reason_copy is not None or download_failure is not None:
+            # A failed install reports only in the gate, so the gate is the alert.
+            gate.props("role=alert")
+        with gate:
             if reason_copy is not None:
                 heading(reason_copy.headline, level=3, css_class="sf-gate-title").mark(
                     "model-checksum-title"
@@ -250,12 +260,6 @@ class SeparationCard:
                 clipboard=self._clipboard,
                 open_path=self._open_path,
             )
-            download = (
-                self._job is not None
-                and self._job.kind.value == "model_install"
-                and self._installing_model in {None, model.name}
-            )
-            download_failure = self._download_failures.get(model.name)
             if download_failure is not None and not download:
                 self._download_error(download_failure, model.name, busy=busy)
             elif download:
@@ -415,7 +419,12 @@ class SeparationCard:
             formatting.reason_from_detail(failure.detail),
             context=failure.context,
         )
-        with ui.element("div").classes("sf-notice").mark("separation-error"):
+        with (
+            ui.element("div")
+            .classes("sf-notice")
+            .props("role=alert")
+            .mark("separation-error", "separation-notice")
+        ):
             ui.label(copy.headline).classes("sf-notice-headline")
             ui.label(copy.action).classes("sf-notice-action")
             error_details(

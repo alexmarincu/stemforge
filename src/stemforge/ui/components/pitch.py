@@ -303,7 +303,12 @@ class PitchCard:
             formatting.reason_from_detail(failure.detail),
             context=failure.context,
         )
-        with ui.element("div").classes("sf-notice").mark("pitch-error"):
+        with (
+            ui.element("div")
+            .classes("sf-notice")
+            .props("role=alert")
+            .mark("pitch-error", "pitch-notice")
+        ):
             ui.label(copy.headline).classes("sf-notice-headline")
             ui.label(copy.action).classes("sf-notice-action")
             error_details(

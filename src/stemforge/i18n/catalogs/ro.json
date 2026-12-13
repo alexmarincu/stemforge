@@ -343,6 +343,7 @@
   "page.exported_to": "Exportat în {path}",
   "page.import_audio": "Importă audio",
   "page.import_cancelled": "Import anulat.",
+  "page.job.announce_start": "Sarcina a început: {label}",
   "page.job.downloading_model": "Se descarcă modelul",
   "page.job.exporting": "Se exportă",
   "page.job.importing": "Se importă",
@@ -424,7 +425,7 @@
     "one": "{count} minut în urmă",
     "other": "{count} de minute în urmă"
   },
-  "page.recent_missing": "lipsă",
+  "page.recent_missing_retry": "lipsă · reîncearcă",
   "page.recent_nav_aria": "Recente",
   "page.recent_show_less": "Arată mai puțin",
   "page.recent_show_more": "Arată tot",

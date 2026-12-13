@@ -760,6 +760,7 @@ async def test_a_failed_render_is_inline_coded_and_retry_resubmits_the_request(
         await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         await user.should_see(marker="pitch-error")
+        assert _only(user, "pitch-notice").props["role"] == "alert"
         assert "pitch.render_failed" in _only(user, "pitch-error-code").text
         await user.should_see("The pitch render failed.")
         assert _only(user, "pitch-semitones").text == "+3"

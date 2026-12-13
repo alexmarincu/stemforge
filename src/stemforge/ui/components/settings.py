@@ -322,7 +322,10 @@ class SettingsDialog:
                     .mark(f"settings-model-action-{model.name}")
                 )
             failure = (
-                ui.element("div").classes("sf-notice").mark(f"settings-model-error-{model.name}")
+                ui.element("div")
+                .classes("sf-notice")
+                .props("role=alert")
+                .mark(f"settings-model-error-{model.name}")
             )
             failure.set_visibility(False)
             row = _ModelRow(name=model.name, status=status, action=action, failure=failure)

@@ -83,6 +83,7 @@ from stemforge.integration.dialogs import (
 )
 from stemforge.integration.shell import PathOpener
 from stemforge.ui import formatting, theme
+from stemforge.ui.announcements import JobAnnouncer
 from stemforge.ui.components.about import AboutDialog
 from stemforge.ui.components.diagnostics import (
     ClipboardWriter,
@@ -537,8 +538,12 @@ SHELL_CSS: Final = (
 .sf-recent-hit { display: flex; align-items: center; gap: 7px; padding: 3px 7px;
   border-radius: 6px; cursor: pointer; min-width: 0; flex: 1; }
 .sf-recent-hit:hover { background: var(--panel2); }
-.sf-recent-row.is-missing { opacity: 0.55; }
-.sf-recent-row.is-off { opacity: 0.55; }
+/* Unavailable keeps full-opacity text and names its state; a fade would leave
+   the 10 px metadata below AA while the row stays clickable to retry. */
+.sf-recent-row.is-missing .sf-recent-title,
+.sf-recent-row.is-off .sf-recent-title { color: var(--muted); }
+.sf-recent-row.is-missing .sf-recent-meta { color: var(--bad-dim); }
+.sf-recent-row.is-off .sf-recent-meta { color: var(--warn); }
 .sf-recent-hit.is-disabled { cursor: default; }
 .sf-recent-title { flex: 1; min-width: 0; font-size: 11.5px; white-space: nowrap;
   overflow: hidden; text-overflow: ellipsis; }
@@ -821,6 +826,11 @@ SHELL_CSS: Final = (
 .sf-unavailable { font-size: 11.5px; color: var(--bad-dim); margin-bottom: 6px; }
 .sf-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .sf-player { display: none; }
+/* The live region stays in the accessibility tree; clipping removes it from
+   sight without the display:none that silences a status region. */
+.sf-sr-only { position: absolute; width: 1px; height: 1px; margin: -1px;
+  padding: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%);
+  white-space: nowrap; border: 0; }
 .sf-separation-status { font-size: 11.5px; color: var(--muted); margin: 2px 0 6px; }
 .sf-gate { display: flex; flex-direction: column; gap: 6px; padding: 12px;
   border: 1px solid var(--line2); border-radius: 10px; background: var(--well);
@@ -908,6 +918,14 @@ SHELL_CSS: Final = (
   overflow-wrap: anywhere; }
 .sf-export-folder { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .sf-export-folder-path { overflow-wrap: anywhere; }
+/* The playhead, played edge, and overlays still update; only the glide between
+   states is motion the user asked the OS to remove. Focus rings and Quasar's
+   ripple are untouched because they carry feedback, not decoration. */
+@media (prefers-reduced-motion: reduce) {
+  .sf-waveform-played, .sf-waveform-playhead { transition: none; }
+  .q-dialog__inner, .q-dialog__backdrop, .q-menu, .q-tooltip, .q-notification {
+    animation: none !important; transition: none !important; }
+}
 """
 )
 
@@ -1069,6 +1087,8 @@ class WorkspacePage:
         self._import_retries: dict[str, Callable[[], str | None]] = {}
         self._job_signature: tuple[str, str, int, str, str] | None = None
         self._job_bar_visible = False
+        self._job_announcer = JobAnnouncer()
+        self._job_status: ui.label | None = None
         self._notice: Notice | None = None
         self._add_button: ui.button | None = None
         self._add_hint: ui.label | None = None
@@ -1182,6 +1202,15 @@ class WorkspacePage:
                 .props(aria_label(i18n.t("page.main_aria_label")))
                 .mark("main")
             ):
+                # One region from the first build: a Job that starts later always
+                # has somewhere to speak, and nothing refreshes it away.
+                with (
+                    ui.element("div")
+                    .classes("sf-sr-only")
+                    .props("role=status aria-live=polite aria-atomic=true")
+                    .mark("job-status-region")
+                ):
+                    self._job_status = ui.label("").mark("job-status")
                 with ui.element("div"):
                     self._banner()
                 with ui.element("div").classes("sf-scroll"):
@@ -1429,13 +1458,15 @@ class WorkspacePage:
                     ui.icon("movie" if entry.origin_kind is OriginKind.YOUTUBE else "description")
                     ui.label(entry.title).classes("sf-recent-title")
                     if blocked:
-                        ui.label(i18n.t("page.youtube_off")).classes("sf-recent-meta")
+                        ui.label(i18n.t("page.youtube_off")).classes("sf-recent-meta").mark(
+                            f"recent-meta-{entry.source_id}"
+                        )
                     else:
                         ui.label(
                             formatting.format_relative_time(entry.last_opened)
                             if available
-                            else i18n.t("page.recent_missing")
-                        ).classes("sf-recent-meta")
+                            else i18n.t("page.recent_missing_retry")
+                        ).classes("sf-recent-meta").mark(f"recent-meta-{entry.source_id}")
                 if not available:
                     (
                         ui.button(
@@ -3919,11 +3950,7 @@ class WorkspacePage:
         ):
             ui.element("span").classes("sf-dot is-run")
             label = self._job_label(snapshot.kind.value)
-            stage = formatting.job_stage(snapshot) or i18n.t("page.job.starting")
-            if snapshot.kind.value == "export_batch":
-                text = i18n.t("page.job.stage_inline", label=label, stage=stage)
-            else:
-                text = i18n.t("page.job.stage", label=label, stage=stage)
+            text = formatting.job_line(snapshot, label=label)
             ui.label(text).classes("sf-job-text").mark("job-stage")
             # Local imports keep their filename out of the bar until the Track
             # exists; YouTube's wait countdown and a batch's current output are
@@ -4815,6 +4842,7 @@ class WorkspacePage:
             self._job_bar_visible = False
             self._job_bar.refresh()
 
+        self._announce_job(snapshot)
         self._process_finished_jobs()
         self._reconcile_playback()
         self._poll_mixer()
@@ -5450,6 +5478,13 @@ class WorkspacePage:
         if kind == JobKind.MODEL_INSTALL.value:
             return i18n.t("page.job.downloading_model")
         return i18n.t("page.job.working")
+
+    def _announce_job(self, snapshot: JobView | None) -> None:
+        """Move the polite region for a Job start or stage change, never a tick."""
+        label = self._job_label(snapshot.kind.value) if snapshot is not None else ""
+        text = self._job_announcer.observe(snapshot, label=label)
+        if text is not None and self._job_status is not None:
+            self._job_status.set_text(text)
 
 
 def _dispatch_drop(event: NativeEventArguments) -> None:

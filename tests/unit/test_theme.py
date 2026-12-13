@@ -66,6 +66,13 @@ def test_dim_stays_the_third_text_level() -> None:
     assert _luminance(theme.TEXT) > _luminance(theme.MUTED) > _luminance(theme.DIM)
 
 
+def test_recent_row_state_tokens_clear_wcag_aa_on_the_rail() -> None:
+    """An unavailable recent row stays readable while it stays clickable to retry."""
+    for token in (theme.MUTED, theme.BAD_DIM, theme.WARN):
+        ratio = _contrast_ratio(token, theme.RAIL)
+        assert ratio >= 4.5, f"{token} on RAIL: {ratio:.2f}:1"
+
+
 def test_shell_colours_are_tokens_not_scattered_literals() -> None:
     # The tokens belong to theme; the shell rules must consume them, not restate them.
     shell_rules = page.SHELL_CSS.removeprefix(theme.TOKENS_CSS)

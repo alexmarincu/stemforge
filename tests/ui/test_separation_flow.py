@@ -669,6 +669,7 @@ async def test_offline_download_is_coded_and_retry_installs_the_model(tmp_path: 
                 "separation.model_download_failed"
                 in _only(user, "separation-model-error-code").text
             )
+            assert _only(user, "separation-gate").props["role"] == "alert"
             await user.should_see("The model download failed.")
             assert _enabled(user, "model-download-retry") is True
             assert harness.models.is_installed() is False
@@ -1114,6 +1115,7 @@ async def test_a_failed_reseparation_keeps_the_last_stems_playable(harness: Harn
         await _poll(user, workspace_page)
 
         await user.should_see(marker="separation-error")
+        assert _only(user, "separation-notice").props["role"] == "alert"
         assert errors.SEPARATION_WORKER_CRASHED in _only(user, "separation-error-code").text
         await user.should_see("Stems from the last successful Separation are still available.")
         await user.should_see(marker="output-row-vocals")

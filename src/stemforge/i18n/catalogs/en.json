@@ -339,6 +339,7 @@
   "page.exported_to": "Exported to {path}",
   "page.import_audio": "Import audio",
   "page.import_cancelled": "Import cancelled.",
+  "page.job.announce_start": "Job started: {label}",
   "page.job.downloading_model": "Downloading model",
   "page.job.exporting": "Exporting",
   "page.job.importing": "Importing",
@@ -416,7 +417,7 @@
     "one": "{count} min ago",
     "other": "{count} min ago"
   },
-  "page.recent_missing": "missing",
+  "page.recent_missing_retry": "missing · retry",
   "page.recent_nav_aria": "Recent",
   "page.recent_show_less": "Show less",
   "page.recent_show_more": "Show all",

@@ -8,7 +8,9 @@ the dialog configuration Quasar turns into a focus trap and Escape handling.
 from __future__ import annotations
 
 import asyncio
+import re
 from collections.abc import Iterator
+from dataclasses import replace
 
 import pytest
 import test_mixer_flow as mixer_flow
@@ -26,6 +28,8 @@ from settings_about_harness import (
 )
 
 from stemforge import i18n
+from stemforge.domain.progress import CodedText
+from stemforge.jobs.models import JobKind, JobSnapshot, JobState
 from stemforge.ui import page
 
 pytestmark = pytest.mark.ui
@@ -382,3 +386,125 @@ async def test_the_export_sheet_names_itself_and_its_heading(dialog_harness) -> 
         for row in user.find(kind=ui.element).elements:
             if row.props.get("role") == "radio":
                 assert row.props.get("aria-label"), f"{row} has no accessible name"
+
+
+async def test_the_job_status_region_exists_before_a_job_and_is_polite(
+    dialog_harness,
+) -> None:
+    async for user, _workspace_page in open_page(dialog_harness):
+        region = only_element(user, "job-status-region")
+        assert region.props["role"] == "status"
+        assert region.props["aria-live"] == "polite"
+        assert region.props["aria-atomic"] == "true"
+        assert "sf-sr-only" in region.classes
+        assert only_element(user, "job-status").text == ""
+
+
+async def test_the_job_status_region_speaks_start_and_each_stage_once(
+    dialog_harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async for user, workspace_page in open_page(dialog_harness):
+        jobs: list[JobSnapshot] = []
+        monkeypatch.setattr(dialog_harness.service, "jobs", lambda current=jobs: tuple(current))
+        label = i18n.t("page.job.importing")
+        probing = JobSnapshot(
+            job_id="job-announce",
+            kind=JobKind.IMPORT_LOCAL,
+            state=JobState.RUNNING,
+            progress=0.0,
+            stage=CodedText("Probing", code="job.stage.import.probing"),
+        )
+        jobs.append(probing)
+        with user:
+            workspace_page.poll()
+        start = i18n.t("page.job.announce_start", label=label)
+        assert only_element(user, "job-status").text == start
+
+        # A percentage tick is not speech.
+        jobs[:] = [replace(probing, progress=0.64)]
+        with user:
+            workspace_page.poll()
+        assert only_element(user, "job-status").text == start
+
+        decoding = replace(
+            probing,
+            progress=0.7,
+            stage=CodedText("Decoding", code="job.stage.import.decoding"),
+        )
+        jobs[:] = [decoding]
+        with user:
+            workspace_page.poll()
+        assert only_element(user, "job-status").text == i18n.t(
+            "page.job.stage", label=label, stage="Decoding"
+        )
+
+        # The same stage again stays silent.
+        jobs[:] = [replace(decoding, progress=0.9)]
+        with user:
+            workspace_page.poll()
+        assert only_element(user, "job-status").text == i18n.t(
+            "page.job.stage", label=label, stage="Decoding"
+        )
+
+        # A finished Job belongs to the alert toast; the polite region clears
+        # instead of speaking the failure a second time.
+        jobs[:] = [
+            replace(
+                decoding,
+                state=JobState.FAILED,
+                error_code="import.file_unavailable",
+            )
+        ]
+        with user:
+            workspace_page.poll()
+        assert only_element(user, "job-status").text == ""
+
+
+def test_reduced_motion_suppresses_the_playhead_and_overlay_transitions() -> None:
+    css = page.SHELL_CSS
+    marker = "@media (prefers-reduced-motion: reduce)"
+    assert marker in css
+    block = css.split(marker, 1)[1]
+    for selector in (
+        ".sf-waveform-played",
+        ".sf-waveform-playhead",
+        ".q-dialog__inner",
+        ".q-dialog__backdrop",
+    ):
+        assert selector in block, f"{selector} must stop moving under reduced motion"
+    assert "transition: none" in block
+    assert "animation: none" in block
+    assert ".q-ripple" not in block
+    assert "outline" not in block
+
+
+def test_the_missing_and_off_recent_rows_use_a_non_opacity_treatment() -> None:
+    css = page.SHELL_CSS
+    assert not re.search(
+        r"\.sf-recent-row\.is-(?:missing|off)\s*\{[^}]*opacity",
+        css,
+    ), "the unavailable recent row must not fade its text below AA"
+    assert ".sf-recent-row.is-missing .sf-recent-title" in css
+    assert ".sf-recent-row.is-off .sf-recent-title" in css
+    assert ".sf-recent-row.is-missing .sf-recent-meta { color: var(--bad-dim); }" in css
+    assert ".sf-recent-row.is-off .sf-recent-meta { color: var(--warn); }" in css
+
+
+async def test_a_missing_recent_row_names_retry_and_stays_a_button(
+    dialog_harness,
+) -> None:
+    dialog_harness.import_local_track("Gone.wav")
+    (dialog_harness.root / "Gone.wav").unlink()
+    async for user, _workspace_page in open_page(dialog_harness):
+        source_id = dialog_harness.service.recent_files()[0].source_id
+        assert "is-missing" in only_element(user, f"recent-{source_id}").classes
+        assert only_element(user, f"recent-meta-{source_id}").text == i18n.t(
+            "page.recent_missing_retry"
+        )
+
+        hit = only_element(user, "recent-row")
+        assert hit.props["role"] == "button"
+        assert hit.props["tabindex"] == "0"
+
+        user.find(marker="recent-row").click()
+        await user.should_see(marker="import-error")
