@@ -20,6 +20,7 @@ from stemforge.application import LicenceFiles, WorkspaceService
 from stemforge.integration.shell import PathOpener
 from stemforge.ui import formatting, theme
 from stemforge.ui.components.dialog_support import CodedFailureNotice, FolderOpener
+from stemforge.ui.semantics import aria_label, heading, titled_dialog
 
 
 class AboutDialog:
@@ -39,7 +40,7 @@ class AboutDialog:
     def open(self) -> None:
         files = self._service.licence_files()
         with (
-            ui.dialog() as dialog,
+            titled_dialog(i18n.t("about.title")) as dialog,
             ui.card().classes("sf-card sf-about").mark("about-dialog"),
         ):
             with ui.row().classes("w-full items-center justify-between"):
@@ -47,10 +48,10 @@ class AboutDialog:
                     mark = theme.image_html(theme.ABOUT_PNG, size=40, css_class="sf-about-mark")
                     if mark is not None:
                         ui.html(mark, sanitize=False).mark("about-app-mark")
-                    ui.label(i18n.t("about.title")).classes("sf-title")
+                    heading(i18n.t("about.title"), level=2, css_class="sf-title")
                 (
                     ui.button(icon="close", on_click=dialog.close, color=None)
-                    .props("flat dense round size=sm")
+                    .props("flat dense round size=sm " + aria_label(i18n.t("common.dismiss")))
                     .mark("about-dismiss")
                 )
             self._app_section(files)
@@ -63,7 +64,7 @@ class AboutDialog:
         dialog.open()
 
     def _app_section(self, files: LicenceFiles) -> None:
-        ui.label(i18n.t("about.app")).classes("sf-card-title")
+        heading(i18n.t("about.app"), level=3, css_class="sf-card-title")
         self._row(
             i18n.t("about.version_label"),
             i18n.t("about.version_value", app=i18n.t("app.name"), version=__version__),
@@ -135,9 +136,11 @@ class AboutDialog:
             self._error.show(code=errors.LICENSING_FILES_MISSING)
 
     def _models_section(self) -> None:
-        ui.label(i18n.t("about.separation_models")).classes("sf-card-title").mark(
-            "about-separation-models"
-        )
+        heading(
+            i18n.t("about.separation_models"),
+            level=3,
+            css_class="sf-card-title",
+        ).mark("about-separation-models")
         for model in self._service.separation_models():
             self._row(
                 formatting.separation_model_label(model),
@@ -178,7 +181,7 @@ class AboutDialog:
                     on_click=lambda: self._show_document(title, path),
                     color=None,
                 )
-                .props("flat no-caps")
+                .props("flat no-caps " + aria_label(i18n.t("about.view_aria", label=label)))
                 .mark(button_marker)
             )
 
@@ -190,13 +193,13 @@ class AboutDialog:
                 self._error.show(code=errors.LICENSING_FILES_MISSING)
             return
         with (
-            ui.dialog() as dialog,
+            titled_dialog(title) as dialog,
             ui.card().classes("sf-card sf-about about-document").mark("about-document"),
         ):
             with ui.row().classes("w-full items-center justify-between"):
-                ui.label(title).classes("sf-title")
+                heading(title, level=2, css_class="sf-title")
                 ui.button(icon="close", on_click=dialog.close, color=None).props(
-                    "flat dense round size=sm"
+                    "flat dense round size=sm " + aria_label(i18n.t("common.dismiss"))
                 ).mark("about-document-dismiss")
             with ui.element("pre").classes("sf-licence-text").mark("about-document-text"):
                 ui.label(text).classes("whitespace-pre-wrap")

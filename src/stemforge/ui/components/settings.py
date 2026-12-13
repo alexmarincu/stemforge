@@ -34,6 +34,7 @@ from stemforge.ui.components.diagnostics import (
 )
 from stemforge.ui.components.dialog_support import CodedFailureNotice, FolderOpener
 from stemforge.ui.failure import JobFailure
+from stemforge.ui.semantics import aria_label, heading, titled_dialog
 from stemforge.ui.toast import toast
 
 if TYPE_CHECKING:
@@ -116,14 +117,14 @@ class SettingsDialog:
 
     def open(self) -> None:
         with (
-            ui.dialog() as dialog,
+            titled_dialog(i18n.t("settings.title")) as dialog,
             ui.card().classes("sf-card sf-settings").mark("settings-dialog"),
         ):
             with ui.row().classes("w-full items-center justify-between"):
-                ui.label(i18n.t("settings.title")).classes("sf-title")
+                heading(i18n.t("settings.title"), level=2, css_class="sf-title")
                 (
                     ui.button(icon="close", on_click=dialog.close, color=None)
-                    .props("flat dense round size=sm")
+                    .props("flat dense round size=sm " + aria_label(i18n.t("common.dismiss")))
                     .mark("settings-dismiss")
                 )
             self._storage_section()
@@ -148,7 +149,7 @@ class SettingsDialog:
     # -- Storage -----------------------------------------------------------
 
     def _storage_section(self) -> None:
-        ui.label(i18n.t("settings.storage")).classes("sf-card-title")
+        heading(i18n.t("settings.storage"), level=3, css_class="sf-card-title")
         with ui.element("div").classes("sf-setting-row"):
             with ui.element("div").classes("sf-setting-main"):
                 ui.label(i18n.t("settings.cache_label")).classes("sf-setting-label")
@@ -295,9 +296,11 @@ class SettingsDialog:
 
     def _separation_models_section(self) -> None:
         """The pinned inventory from the store's cheap status, never a weight re-hash."""
-        ui.label(i18n.t("settings.separation_models.section")).classes("sf-card-title").mark(
-            "settings-separation-models"
-        )
+        heading(
+            i18n.t("settings.separation_models.section"),
+            level=3,
+            css_class="sf-card-title",
+        ).mark("settings-separation-models")
         models = self._service.separation_models()
         self._model_total = (
             ui.label(formatting.separation_model_weights_total(models))
@@ -533,14 +536,14 @@ class SettingsDialog:
         spec = self._service.model_spec(name)
         copy = formatting.model_licence_copy(spec, formatting.separation_model_label(model))
         with (
-            ui.dialog() as dialog,
+            titled_dialog(copy.title) as dialog,
             ui.card().classes("sf-card").mark("settings-model-consent-dialog"),
         ):
-            ui.label(copy.title).classes("sf-title").mark("settings-model-consent-title")
+            heading(copy.title, level=2, css_class="sf-title").mark("settings-model-consent-title")
             ui.label(copy.summary).classes("sf-lede").mark("settings-model-consent-summary")
             ui.label(copy.identity).classes("sf-gate-meta").mark("settings-model-consent-identity")
             ui.label(copy.files).classes("sf-fineprint").mark("settings-model-consent-files")
-            ui.label(copy.details_label).classes("sf-card-title")
+            heading(copy.details_label, level=3, css_class="sf-card-title")
             ui.label(copy.notice).classes("sf-gate-notice").mark("settings-model-consent-notice")
             ui.label(i18n.t("separation.model.consent")).classes("sf-fineprint").mark(
                 "settings-model-consent-consent"
@@ -595,13 +598,12 @@ class SettingsDialog:
             return
         label = formatting.separation_model_label(model)
         size = formatting.model_size(model.total_size_bytes)
+        title = i18n.t("settings.separation_models.remove_title", model=label)
         with (
-            ui.dialog() as dialog,
+            titled_dialog(title) as dialog,
             ui.card().classes("sf-card").mark("settings-model-remove-dialog"),
         ):
-            ui.label(i18n.t("settings.separation_models.remove_title", model=label)).classes(
-                "sf-title"
-            ).mark("settings-model-remove-title")
+            heading(title, level=2, css_class="sf-title").mark("settings-model-remove-title")
             ui.label(i18n.t("settings.separation_models.remove_body", size=size)).classes(
                 "sf-lede"
             ).mark("settings-model-remove-body")
@@ -671,7 +673,7 @@ class SettingsDialog:
     # -- Behaviour ---------------------------------------------------------
 
     def _behaviour_section(self) -> None:
-        ui.label(i18n.t("settings.behaviour")).classes("sf-card-title")
+        heading(i18n.t("settings.behaviour"), level=3, css_class="sf-card-title")
         self._language_row()
         with ui.element("div").classes("sf-setting-row"):
             with ui.element("div").classes("sf-setting-main"):
@@ -679,7 +681,7 @@ class SettingsDialog:
             toggle = (
                 ui.switch(value=self._service.keyboard_shortcuts_enabled())
                 .mark("shortcuts-toggle")
-                .props("dense")
+                .props("dense " + aria_label(i18n.t("settings.keyboard_shortcuts_label")))
             )
             toggle.on_value_change(self._apply_keyboard_shortcuts_toggle)
         with ui.element("div").classes("sf-setting-row"):
@@ -689,7 +691,7 @@ class SettingsDialog:
             toggle = (
                 ui.switch(value=self._service.youtube_enabled())
                 .mark("youtube-toggle")
-                .props("dense")
+                .props("dense " + aria_label(i18n.t("settings.youtube_label")))
             )
             toggle.on_value_change(self._apply_youtube_toggle)
         ui.label(i18n.t("settings.youtube_note")).classes("sf-fineprint").mark(
@@ -720,7 +722,7 @@ class SettingsDialog:
                 )
             (
                 ui.select(options, value=preference, on_change=self._apply_language)
-                .props("dense options-dense")
+                .props("dense options-dense " + aria_label(i18n.t("settings.language_label")))
                 .mark("language-select")
             )
 
@@ -752,7 +754,7 @@ class SettingsDialog:
 
     def _export_section(self) -> None:
         """The template field, its syntax help, and the five-row live preview."""
-        ui.label(i18n.t("settings.export.section")).classes("sf-card-title")
+        heading(i18n.t("settings.export.section"), level=3, css_class="sf-card-title")
         template = self._service.export_filename_template()
         with ui.element("div").classes("sf-setting-row").mark("export-template-row"):
             with ui.element("div").classes("sf-setting-main"):
@@ -763,7 +765,7 @@ class SettingsDialog:
             with ui.row().classes("items-center gap-2"):
                 self._template_input = (
                     ui.input(value=template, on_change=self._apply_export_template)
-                    .props(f'dense outlined aria-label="{i18n.t("settings.export.label")}"')
+                    .props("dense outlined " + aria_label(i18n.t("settings.export.label")))
                     .classes("w-80")
                     .mark("export-template-input")
                 )
@@ -787,9 +789,11 @@ class SettingsDialog:
             )
         self._template_error = ui.label("").classes("sf-field-error").mark("export-template-error")
         self._template_error.set_visibility(False)
-        ui.label(i18n.t("settings.export.preview_title")).classes("sf-versions-label").mark(
-            "export-template-preview-title"
-        )
+        heading(
+            i18n.t("settings.export.preview_title"),
+            level=4,
+            css_class="sf-versions-label",
+        ).mark("export-template-preview-title")
         preview = self._service.preview_export_filename_template(
             template,
             title=self._preview_title(),
@@ -870,7 +874,7 @@ class SettingsDialog:
     # -- Support -----------------------------------------------------------
 
     def _support_section(self) -> None:
-        ui.label(i18n.t("settings.support")).classes("sf-card-title")
+        heading(i18n.t("settings.support"), level=3, css_class="sf-card-title")
         with ui.element("div").classes("sf-setting-row"):
             with ui.element("div").classes("sf-setting-main"):
                 ui.label(i18n.t("settings.log_label")).classes("sf-setting-label")

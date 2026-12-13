@@ -190,6 +190,18 @@ dependency.
 - Use mono for anything numeric, any path, any code, and the licence text.
 - No italics, no decorative text shadows, and no letter-spacing on body text.
 
+### Outline
+
+The page has one `h1`: the selected Track's title, or the empty state's "Import a track". Every
+card title is an `h2`, and so is every dialog title (`sf-title`, `sf-export-title`). A dialog's
+sections carry `sf-card-title` at `h3`, and the Separation gate is `h3` with its licence-details
+label at `h4`; the Export sheet's Format, Imported file, and Mixer balance labels are `h3`, and the
+Settings template-preview label is `h4`. `heading()` in `ui/semantics.py` is the only constructor;
+the shell resets heading margins so the outline does not move the layout. The rail is a labelled
+`aside` with labelled Tracks and Recent `nav`s, the main pane is a labelled `main`, and the
+transport and Job bar are labelled regions. Toggles and A/B sides take `pressed()`; every dialog is
+built through `titled_dialog()` so its visible title is also its accessible name.
+
 ## 4. Component Stylings
 
 The shell has roughly 150 `sf-` classes. They are not a class-by-class API; they are a small set of
@@ -207,10 +219,12 @@ turned amber, and `.q-btn.bg-primary` sets its text to `ink`. A neutral `flat` c
 and moves to `text` on hover. The button's hover and focus fill is a non-animated `::after` overlay
 at 15% of the control's current text colour on hover and 22% on keyboard focus; Quasar's button
 focus helper is hidden because its opacity fade promotes a composited layer and repaints the whole
-window. Other controls keep their helper. Focus and ripple still come from Quasar's palette; do not
-remove them. The disabled state is Quasar's own opacity and pointer behaviour, reached through
-`set_enabled(False)`. The active state for a tab or A/B side is the `is-active` class, not a
-pressed-button style.
+window. A keyboard-focused button also carries a 2 px `accent` outline offset by 2 px, so focus
+stays visible where the fill is subtle. Other controls keep Quasar's helper. Ripple still comes
+from Quasar's palette; do not remove it. The disabled state is Quasar's own opacity and pointer
+behaviour, reached through `set_enabled(False)`. The active state for a tab or A/B side is the
+`is-active` class for sight and `aria-pressed` or `aria-selected` for assistive technology; the two
+are driven by the same selection.
 
 **Classes.** `sf-control`, `sf-control--icon`, `sf-control--primary`; `sf-primary-button` only adds
 weight 600 to the full-width rail Import button.
@@ -277,12 +291,15 @@ token.
 **Anatomy.** `sf-track` is a 7 px-padded flex row with a 9 px gap, a transparent one-pixel border,
 and an 8 px radius. The clickable `sf-track-hit` holds a 26 px icon tile, an `sf-track-main` column,
 and a status `sf-dot`. The title is 12.5 px at weight 550; the metadata is 10.5 px dim. Both
-ellipsis. `sf-track-remove` is opacity 0 until the row is hovered or selected. `sf-recent-row`
-repeats the pattern one level smaller: `sf-recent-hit` hovers to `panel2`, the title is 11.5 px, and
-the metadata is 10 px.
+ellipsis. `sf-track-remove` is opacity 0 until the row is hovered, selected, or holds keyboard
+focus (`:focus-within` on the row, plus `:focus-visible` on the button). `sf-recent-row` repeats the
+pattern one level smaller: `sf-recent-hit` hovers to `panel2`, the title is 11.5 px, and the
+metadata is 10 px.
 
 **States.** A track row is default, hover (`panel2`), selected (`panel2` plus a `line2` border, with
-the icon tile turning `accent-soft`/`accent`). A recent row can be available, missing, or off;
+the icon tile turning `accent-soft`/`accent`). The hit is a `role=button` with a `0` tabindex, Enter
+and Space activation, `aria-current` while selected, and the shared 2 px `accent` focus outline. A
+recent row can be available, missing, or off;
 missing and off drop to 0.55 opacity, and a blocked hit uses `is-disabled` with a default cursor.
 The dot is `dim` by default, `good` after a successful Separation, `accent` while a Job runs, and
 `bad` after a failure.
@@ -541,9 +558,10 @@ and an optional model note. `sf-dropzone` is a `well` field with a dashed `line2
 radius, 30 px by 20 px padding, centred content, and a 6 px gap. Inside are a `muted` upload icon, a
 13 px weight-600 title, and 11.5 px `muted` subtext.
 
-**States.** The drop zone is default, hover (`panel2` with an `accent-line` border), and disabled
-(`is-disabled`: 0.55 opacity, default cursor, no click). The empty state is the only place in the
-shell that uses 24 px type.
+**States.** The drop zone is default, hover (`panel2` with an `accent-line` border), focused (the
+shared 2 px `accent` outline), and disabled (`is-disabled`: 0.55 opacity, default cursor, no click,
+removed from the tab order). It is a `role=button` with Enter and Space activation. The empty state
+is the only place in the shell that uses 24 px type, and its title is the page's `h1`.
 
 **Classes.** `sf-empty`, `sf-empty-card`, `sf-empty-title`, `sf-lede`, `sf-dropzone`,
 `sf-drop-icon`, `sf-drop-title`, `sf-drop-sub`, `is-disabled`, `sf-model-card`, `sf-or`.

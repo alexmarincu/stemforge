@@ -32,6 +32,7 @@ from stemforge.ui.components.diagnostics import (
     error_details,
 )
 from stemforge.ui.failure import JobFailure
+from stemforge.ui.semantics import aria_label, heading, pressed, titled_dialog
 
 if TYPE_CHECKING:
     from stemforge.application import JobView, SeparationModelView, WorkspaceService
@@ -108,7 +109,7 @@ class SeparationCard:
                 checksum_failure = candidate
                 break
         with ui.element("section").classes("sf-card").mark("separation-card"):
-            ui.label(i18n.t("separation.title")).classes("sf-card-title")
+            heading(i18n.t("separation.title"), level=2, css_class="sf-card-title")
             self._selector(selected, models, busy=busy)
             gate_visible = not selected.installed or model_missing
             if gate_visible:
@@ -178,19 +179,21 @@ class SeparationCard:
     ) -> None:
         with ui.element("div").classes("sf-model-choice-row").mark("separation-model-selector"):
             ui.label(i18n.t("separation.model.choose")).classes("sf-fineprint")
-            with ui.element("div").classes("sf-model-choices"):
+            with (
+                ui.element("div")
+                .classes("sf-model-choices")
+                .props(f"role=group {aria_label(i18n.t('separation.model.choose'))}")
+            ):
                 for model in models:
+                    active = model.name == selected.name
                     button = (
                         ui.button(
                             formatting.separation_model_label(model),
                             on_click=lambda _=None, name=model.name: self._choose_model(name),
                             color=None,
                         )
-                        .props("flat dense no-caps")
-                        .classes(
-                            "sf-control sf-model-choice"
-                            + (" is-active" if model.name == selected.name else "")
-                        )
+                        .props("flat dense no-caps " + pressed(active))
+                        .classes("sf-control sf-model-choice" + (" is-active" if active else ""))
                         .mark(f"separation-model-{model.name}")
                     )
                     button.set_enabled(not busy)
@@ -226,14 +229,16 @@ class SeparationCard:
         )
         with ui.element("div").classes("sf-gate").mark("separation-gate"):
             if reason_copy is not None:
-                ui.label(reason_copy.headline).classes("sf-gate-title").mark("model-checksum-title")
+                heading(reason_copy.headline, level=3, css_class="sf-gate-title").mark(
+                    "model-checksum-title"
+                )
                 ui.label(reason_copy.action).classes("sf-gate-summary").mark("model-checksum-hint")
             else:
-                ui.label(copy.title).classes("sf-gate-title")
+                heading(copy.title, level=3, css_class="sf-gate-title")
                 ui.label(copy.summary).classes("sf-gate-summary").mark("model-summary")
             ui.label(copy.identity).classes("sf-gate-meta").mark("model-identity")
             ui.label(copy.files).classes("sf-fineprint").mark("model-files")
-            ui.label(copy.details_label).classes("sf-card-title")
+            heading(copy.details_label, level=4, css_class="sf-card-title")
             ui.label(copy.notice).classes("sf-gate-notice").mark("model-licence-notice")
             ui.label(i18n.t("separation.model.consent")).classes("sf-fineprint")
             error_details(
@@ -490,10 +495,14 @@ class SeparationCard:
             if item.scope is RenderScope.STEMS and not item.based_on_earlier_separation
         ]
         with (
-            ui.dialog() as dialog,
+            titled_dialog(i18n.t("separation.replace.title")) as dialog,
             ui.card().classes("sf-card").mark("separation-replace-dialog"),
         ):
-            ui.label(i18n.t("separation.replace.title")).classes("sf-title")
+            heading(
+                i18n.t("separation.replace.title"),
+                level=2,
+                css_class="sf-title",
+            )
             ui.label(
                 i18n.t("separation.replace.body", current=current_label, next=next_label)
             ).classes("sf-lede").mark("separation-replace-body")

@@ -45,6 +45,7 @@ COPY_ARGUMENTS: dict[str, frozenset[str]] = {
     "ui.switch": frozenset({"text", "label"}),
     "ui.expansion": frozenset({"text"}),
     "ui.image": frozenset({"alt"}),
+    "heading": frozenset({"text"}),
     "preflight.NativeChrome": frozenset(
         {
             "fatal_title",

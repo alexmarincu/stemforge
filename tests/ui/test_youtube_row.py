@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 from media_fake import FakeMedia
+from nicegui import ui
 from nicegui.testing.user_simulation import user_simulation
 
 from stemforge import errors
@@ -251,6 +252,31 @@ async def test_consent_appears_once_then_persists_with_the_disclaimer(
         user.find(marker="youtube-import").click()
         await user.should_not_see(marker="youtube-consent")
         assert len(calls) == 3
+
+
+async def test_escape_abandons_only_the_attempt_and_the_consent_asks_again(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _spy_seam(harness, monkeypatch)
+
+    async for user, _workspace_page in _open_page(harness):
+        user.find(marker="youtube-url").type(VALID_URL)
+        user.find(marker="youtube-import").click()
+        await user.should_see(marker="youtube-consent")
+
+        dialog = next(dialog for dialog in user.find(kind=ui.dialog).elements if dialog.value)
+        with user:
+            dialog.value = False
+        await asyncio.sleep(0)
+        await user.should_not_see(marker="youtube-consent")
+        assert calls == []
+        assert harness.service.youtube_notice_acknowledged() is False
+
+        # The closed dialog must not swallow the next attempt.
+        user.find(marker="youtube-url").type(VALID_URL)
+        user.find(marker="youtube-import").click()
+        await user.should_see(marker="youtube-consent")
+        assert calls == []
 
 
 async def test_declining_consent_disables_the_row_and_blocks_the_seam(

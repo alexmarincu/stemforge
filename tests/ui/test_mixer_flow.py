@@ -1471,7 +1471,9 @@ async def test_every_mixer_and_transport_control_has_an_accessible_name(
             assert _only(user, f"mixer-gain-{role}").props["aria-label"] == (
                 f"Mixer gain for {stem}"
             )
-            assert _only(user, f"mixer-db-{role}").props["aria-label"] == f"Mixer gain for {stem}"
+            # The readout must keep its value as the accessible name, not lose it
+            # to a label that repeats the slider's name.
+            assert "aria-label" not in _only(user, f"mixer-db-{role}").props
 
         assert _only(user, "mixer-reset").props["aria-label"] == "Reset"
         mixdown = _only(user, "mixer-export")

@@ -21,6 +21,7 @@ from nicegui import ui
 from stemforge import i18n
 from stemforge.domain.section import SectionEdge
 from stemforge.ui import formatting
+from stemforge.ui.semantics import aria_label
 
 if TYPE_CHECKING:
     from stemforge.application import SectionView
@@ -143,7 +144,7 @@ class SectionRow:
             ui.element("div")
             .classes(classes)
             .props(
-                f'role=group aria-label="{i18n.t("page.section_aria_label")}" '
+                f"role=group {aria_label(i18n.t('page.section_aria_label'))} "
                 f'data-section-ready="{"true" if ready else "false"}"'
             )
             .mark("section-row")
@@ -176,7 +177,7 @@ class SectionRow:
                     on_click=lambda _=None: on_clear(),
                     color=None,
                 )
-                .props(f'flat dense no-caps aria-label="{i18n.t("page.section_clear_aria_label")}"')
+                .props("flat dense no-caps " + aria_label(i18n.t("page.section_clear_aria_label")))
                 .classes("sf-control sf-section-clear")
                 .mark("section-clear")
             )
@@ -223,7 +224,9 @@ class SectionRow:
                 .props(
                     "type=text inputmode=decimal autocomplete=off spellcheck=false "
                     f'placeholder="{i18n.t("page.section_time_hint")}" '
-                    f'aria-label="{label}" ' + (f'value="{value}" ' if value else "")
+                    + aria_label(label)
+                    + " "
+                    + (f'value="{value}" ' if value else "")
                 )
                 .classes("sf-section-input")
                 .mark(f"section-{edge.value}")
