@@ -120,6 +120,7 @@ from stemforge.ui.components.youtube import YouTubeRow
 from stemforge.ui.failure import JobFailure
 from stemforge.ui.semantics import (
     BUTTON_KEYS_JS,
+    DIALOG_FOCUS_TRAP_JS,
     aria_label,
     button_key_handler,
     heading,
@@ -195,6 +196,16 @@ SEEK_PROGRESS_JS: Final = """
       );
     }
   }
+  // The slider announces its own value while the audio clock is still idle;
+  // keep the spoken time in step with the thumb instead of the stale render.
+  const total = Math.max(0, Math.round(value));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = String(total % 60).padStart(2, '0');
+  event.target.setAttribute(
+    'aria-valuetext',
+    hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}` : `${minutes}:${seconds}`
+  );
   emit(value);
 }
 """
@@ -447,8 +458,25 @@ SHELL_CSS: Final = (
     + """
 .nicegui-content { padding: 0 !important; gap: 0 !important; align-items: stretch !important; }
 .sf-primary-button { font-weight: 600; }
-.q-btn.bg-primary,
-.q-btn.bg-negative { color: var(--ink) !important; }
+/* Quasar's .text-white is !important inside the quasar_importants layer, which
+   beats an unlayered !important; the earlier overrides layer wins for important
+   declarations, so filled primary and negative buttons keep the ink text. The
+   same layering keeps notification text off white-on-state, and its actions
+   (Quasar paints them with the amber primary) on the ink colour. */
+@layer overrides {
+  .q-btn.bg-primary,
+  .q-btn.bg-negative,
+  .q-notification.bg-primary,
+  .q-notification.bg-positive,
+  .q-notification.bg-negative,
+  .q-notification.bg-warning,
+  .q-notification.bg-info { color: var(--ink) !important; }
+  .q-notification.bg-primary .q-btn,
+  .q-notification.bg-positive .q-btn,
+  .q-notification.bg-negative .q-btn,
+  .q-notification.bg-warning .q-btn,
+  .q-notification.bg-info .q-btn { color: var(--ink) !important; }
+}
 /* Neutral flat controls inherit the muted ink, not Quasar's
    blue primary; active tabs and A/B overrides below still win. */
 .q-btn--flat { color: var(--muted); }
@@ -605,7 +633,7 @@ SHELL_CSS: Final = (
 .sf-detail-meta { font-size: 11.5px; color: var(--muted); display: flex;
   flex-wrap: wrap; gap: 6px; }
 .sf-card { border: 1px solid var(--line); border-radius: var(--radius);
-  background: var(--panel); padding: 16px; }
+  background: var(--panel); padding: 16px; color: var(--text); }
 /* Quasar gives every q-card a drop shadow; the shell is flat, so a dialog
    card cancels it while section cards never had one. */
 .q-card.sf-card { box-shadow: none; }
@@ -1192,6 +1220,7 @@ class WorkspacePage:
         ui.add_css(SHELL_CSS)
         ui.add_body_html(f"<script>{WAVEFORM_DRAW_JS}</script>")
         ui.add_body_html(f"<script>{SHORTCUTS_JS}</script>")
+        ui.add_body_html(f"<script>{DIALOG_FOCUS_TRAP_JS}</script>")
         theme.apply().mark("theme-colors")
         ui.dark_mode(True)
         with ui.element("div").classes("sf-shell"):
@@ -3857,6 +3886,8 @@ class WorkspacePage:
         player = self._player
         if player is not None and self._player_on_track(self._selected_id):
             player.seek(self._position_s)
+        if self._elapsed_label is not None:
+            self._elapsed_label.set_text(formatting.format_duration(self._position_s))
 
     def _playback_allowed(self) -> bool:
         """Playback is independent of Jobs; only a degraded host blocks it."""

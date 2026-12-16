@@ -266,6 +266,32 @@ def test_worker_command_requires_a_worker_name() -> None:
 
 
 @pytest.mark.unit
+def test_the_frozen_linux_spec_excludes_the_gstreamer_gi_namespaces() -> None:
+    """A frozen Gst node adds pyi_rth_gstreamer, hiding host plugins from WebKit."""
+    spec = PROJECT_ROOT / "packaging" / "pyinstaller" / "stemforge_linux.spec"
+    tree = ast.parse(spec.read_text(encoding="utf-8"))
+    analysis = next(
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "Analysis"
+    )
+    excludes = next(keyword for keyword in analysis.keywords if keyword.arg == "excludes")
+    assert isinstance(excludes.value, ast.List)
+    names = {
+        element.value
+        for element in excludes.value.elts
+        if isinstance(element, ast.Constant) and isinstance(element.value, str)
+    }
+    assert {
+        "gi.repository.Gst",
+        "gi.repository.GstAudio",
+        "gi.repository.GstBase",
+        "gi.repository.GstPbutils",
+        "gi.repository.GstVideo",
+    } <= names
+
+
+@pytest.mark.unit
 def test_the_frozen_runtime_hook_guards_nicegui_imports(tmp_path: Path) -> None:
     hook = PROJECT_ROOT / "packaging" / "pyinstaller" / "runtime-hooks" / "rthook_stemforge_env.py"
     script = "\n".join(

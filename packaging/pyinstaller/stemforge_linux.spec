@@ -82,7 +82,24 @@ a = Analysis(
     # mypy is a pydantic hook side effect and is only needed at type-check time.
     # pycairo is a build dependency of PyGObject; StemForge never calls
     # gi.require_foreign("cairo"), so the wheel stays out of the payload.
-    excludes=["tkinter", "mypy", "pydantic.mypy", "pydantic.v1.mypy", "cairo"],
+    # GStreamer stays on the host (ADR 0011): a frozen gi.repository.Gst node
+    # adds PyInstaller's pyi_rth_gstreamer runtime hook, whose bundle-only
+    # GST_PLUGIN_PATH and empty GST_PLUGIN_SYSTEM_PATH survive into the
+    # native-window child (spawned before configure() runs). WebKitGTK would
+    # then hide the host plugins and lose its media pipeline on the first
+    # <audio> element. Preflight still imports the host Gst typelib dynamically.
+    excludes=[
+        "tkinter",
+        "mypy",
+        "pydantic.mypy",
+        "pydantic.v1.mypy",
+        "cairo",
+        "gi.repository.Gst",
+        "gi.repository.GstAudio",
+        "gi.repository.GstBase",
+        "gi.repository.GstPbutils",
+        "gi.repository.GstVideo",
+    ],
     noarchive=False,
     optimize=0,
 )

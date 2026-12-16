@@ -81,11 +81,18 @@ class YouTubeRow:
                     .classes("sf-yt-button")
                     .mark("youtube-import")
                 )
-            self._error = ui.label("").classes("sf-yt-error").mark("youtube-field-error")
+            self._error = (
+                ui.label("").classes("sf-yt-error").props("role=alert").mark("youtube-field-error")
+            )
             self._error.set_visibility(False)
             self._error_details = ui.column().classes("w-full").mark("youtube-error-details")
             self._error_details.set_visibility(False)
-            self._status = ui.label("").classes("sf-yt-status").mark("youtube-status")
+            self._status = (
+                ui.label("")
+                .classes("sf-yt-status")
+                .props("role=status aria-live=polite")
+                .mark("youtube-status")
+            )
             self._status.set_visibility(False)
             ui.label(i18n.t("youtube.disclaimer")).classes("sf-yt-disclaimer").mark(
                 "youtube-disclaimer"

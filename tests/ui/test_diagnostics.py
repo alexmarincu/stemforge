@@ -184,6 +184,9 @@ async def test_settings_has_copy_diagnostics_and_a_read_only_modal(harness: Harn
         assert harness.clipboard.texts == [REPORT]
         assert harness.job_ids == [None]
         await user.should_see("Copied.")
+        status = next(iter(user.find(marker="diagnostics-status").elements))
+        assert status.props.get("role") == "status"
+        assert status.props.get("aria-live") == "polite"
         await user.should_see(marker="diagnostics-text")
 
 

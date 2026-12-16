@@ -790,7 +790,9 @@ class SettingsDialog:
             ui.label(i18n.t("settings.export.escapes_help")).classes("sf-fineprint").mark(
                 "export-template-escapes"
             )
-        self._template_error = ui.label("").classes("sf-field-error").mark("export-template-error")
+        self._template_error = (
+            ui.label("").classes("sf-field-error").props("role=alert").mark("export-template-error")
+        )
         self._template_error.set_visibility(False)
         heading(
             i18n.t("settings.export.preview_title"),

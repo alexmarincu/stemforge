@@ -21,7 +21,12 @@ class CodedFailureNotice:
     """A hidden headline/action pair plus its code, revealed by a failure."""
 
     def __init__(self, *, message_marker: str, code_marker: str) -> None:
-        self._message = ui.label("").classes("sf-fineprint sf-field-error").mark(message_marker)
+        self._message = (
+            ui.label("")
+            .classes("sf-fineprint sf-field-error")
+            .props("role=alert")
+            .mark(message_marker)
+        )
         self._message.visible = False
         self._code = ui.label("").classes("sf-notice-detail").mark(code_marker)
         self._code.visible = False

@@ -90,7 +90,12 @@ def open_diagnostics_modal(
         ui.textarea(value=text).props(
             "readonly outlined autogrow " + aria_label(dialog_title)
         ).classes("sf-diagnostics-text").mark("diagnostics-text")
-        status = ui.label("").classes("sf-fineprint").mark("diagnostics-status")
+        status = (
+            ui.label("")
+            .classes("sf-fineprint")
+            .props("role=status aria-live=polite")
+            .mark("diagnostics-status")
+        )
 
         async def copy() -> None:
             copied = await writer.write_text(text)

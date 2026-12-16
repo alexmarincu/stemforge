@@ -32,6 +32,42 @@ BUTTON_KEYS_JS: Final = """
 """
 
 
+# Quasar leaves the next Tab after a dialog's last control on the document body
+# before wrapping; the page keeps Tab cycling inside the topmost open modal.
+DIALOG_FOCUS_TRAP_JS: Final = """
+(() => {
+  if (window.sfDialogFocusTrap) return;
+  window.sfDialogFocusTrap = true;
+  const selector = 'a[href], button, input, select, textarea, [tabindex]';
+  const shown = (el) => el.getClientRects().length > 0 &&
+    getComputedStyle(el).visibility !== 'hidden';
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey) return;
+    const dialogs = [...document.querySelectorAll('[role="dialog"][aria-modal="true"]')]
+      .filter((dialog) => shown(dialog) && dialog.getAttribute('aria-hidden') !== 'true');
+    if (dialogs.length === 0) return;
+    const dialog = dialogs[dialogs.length - 1];
+    const items = [...dialog.querySelectorAll(selector)]
+      .filter((el) => el.tabIndex >= 0 && !el.disabled && shown(el));
+    if (items.length === 0) return;
+    const first = items[0];
+    const last = items[items.length - 1];
+    const active = document.activeElement;
+    if (!items.includes(active)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    } else if (event.shiftKey && active === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && active === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }, true);
+})();
+"""
+
+
 def heading(text: str, *, level: int, css_class: str = "") -> ui.label:
     """One heading element at ``level`` carrying literal ``text``.
 
@@ -52,10 +88,11 @@ def heading(text: str, *, level: int, css_class: str = "") -> ui.label:
 def titled_dialog(title: str) -> ui.dialog:
     """A modal named by its visible title.
 
-    Quasar owns the focus trap, the Escape close, and the return of focus to the
-    opening control. ``role`` and ``aria-modal`` are written out so the modal
-    contract is explicit on the element rather than only a runtime default; the
-    caller still renders ``title`` as the dialog heading.
+    Quasar owns the Escape close and the return of focus to the opening control;
+    ``DIALOG_FOCUS_TRAP_JS`` keeps Tab cycling inside the open modal. ``role`` and
+    ``aria-modal`` are written out so the modal contract is explicit on the
+    element rather than only a runtime default; the caller still renders
+    ``title`` as the dialog heading.
     """
     return ui.dialog().props("role=dialog aria-modal=true").props(aria_label(title))
 

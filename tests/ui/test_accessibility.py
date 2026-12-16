@@ -222,6 +222,16 @@ async def test_output_versions_and_ab_sides_announce_the_selection(
         assert only_element(user, "ab-original").props["aria-pressed"] == "true"
 
 
+def test_the_page_keeps_tab_inside_the_topmost_open_dialog() -> None:
+    """Quasar leaves the wrap Tab on the document body; the page trap owns that step."""
+    script = page.DIALOG_FOCUS_TRAP_JS
+    assert "window.sfDialogFocusTrap" in script
+    assert 'role="dialog"' in script
+    assert "aria-modal" in script
+    assert "keydown" in script
+    assert "Tab" in script
+
+
 def test_the_shell_styles_reveal_focus_and_the_track_remove_control() -> None:
     css = page.SHELL_CSS
     assert ".sf-track:focus-within .sf-track-remove" in css

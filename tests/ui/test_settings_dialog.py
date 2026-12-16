@@ -291,10 +291,10 @@ async def test_an_invalid_template_shows_the_error_and_keeps_the_last_valid_valu
         await asyncio.sleep(0)
 
         assert harness.settings.export_filename_template == "{track}[ ({output})]"
-        assert only_element(user, "export-template-error").visible is True
-        assert only_element(user, "export-template-error").text == i18n.t(
-            "settings.export.error.unknown_token", token="artist"
-        )
+        error = only_element(user, "export-template-error")
+        assert error.visible is True
+        assert error.props.get("role") == "alert"
+        assert error.text == i18n.t("settings.export.error.unknown_token", token="artist")
         assert only_element(user, "export-template-preview-stem").text == ("Example Track (Vocals)")
 
         user.find(marker="settings-close").click()

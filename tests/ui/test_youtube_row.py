@@ -193,6 +193,8 @@ async def test_a_rejected_link_is_a_field_error_and_never_calls_the_seam(
 
         await user.should_see(marker="youtube-field-error")
         await user.should_see(message)
+        error = next(iter(user.find(marker="youtube-field-error").elements))
+        assert error.props.get("role") == "alert"
         await user.should_not_see(marker="youtube-consent")
         await user.should_not_see(marker="job-bar")
         assert calls == []
