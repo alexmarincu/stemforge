@@ -926,3 +926,5 @@ roles, states, focus behaviour, and announcements; this list is a review gate, n
 - [ ] **Tests.** A UI test pins the visible behaviour or marker; a unit test pins any catalogue key,
   token pair, or stylesheet rule the control depends on. `scripts/check.sh` passes.
 - [ ] **No asset.** A screenshot belongs in the pull-request description only; never commit one.
+
+The page-wide pass and its evidence live in [the Accessibility verification record](docs/verification/accessibility.md).
