@@ -130,6 +130,20 @@ def _only(user, marker: str):
     return elements[0]
 
 
+async def _wait_for_job_stage(user, stage: str) -> None:
+    """Wait for the Job bar itself; the polite region also carries the stage text."""
+    expected = i18n.t(
+        "page.job.stage",
+        label=i18n.t("page.job.importing"),
+        stage=stage,
+    )
+    for _ in range(300):
+        if any(label.text == expected for label in user.find(marker="job-stage").elements):
+            return
+        await asyncio.sleep(0.01)
+    pytest.fail(f"the Job bar never showed {expected!r}")
+
+
 async def _finish_jobs(
     harness: Harness, user, workspace_page: page.WorkspacePage, *, expected_jobs: int | None = None
 ) -> None:
@@ -389,8 +403,7 @@ async def test_the_job_bar_reports_stage_progress_and_cancel(harness: Harness) -
             workspace_page.poll()
 
         await user.should_see(marker="job-bar")
-        await user.should_see("Importing")
-        await user.should_see("Decoding")
+        await _wait_for_job_stage(user, "Decoding")
         await user.should_see("Cancel")
         await user.should_not_see("My Song")
 
@@ -424,7 +437,7 @@ async def test_the_job_bar_and_cancel_follow_the_running_job_not_a_queued_one(
             workspace_page.poll()
 
         await user.should_see(marker="job-bar")
-        await user.should_see("Decoding")
+        await _wait_for_job_stage(user, "Decoding")
         assert _only(user, "job-stage").text.endswith("Decoding")
 
         user.find(marker="cancel-job").click()

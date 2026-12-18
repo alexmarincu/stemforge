@@ -526,12 +526,52 @@ def label_text(label: LabelRef | None, *, fallback: str = "") -> str:
     return display_label(label.key, label.context, fallback=fallback)
 
 
+@dataclass(frozen=True, slots=True)
+class _JobPresentation:
+    """The per-kind Job line and detail policy the bar and status region share."""
+
+    inline_stage: bool = False
+    show_detail: bool = False
+
+
+_JOB_PRESENTATION: Final[Mapping[str, _JobPresentation]] = {
+    "import_youtube": _JobPresentation(show_detail=True),
+    "export_batch": _JobPresentation(inline_stage=True, show_detail=True),
+}
+
+
 def job_stage(job: JobView) -> str:
     """A Job's stage from its code, or the English text for an unknown code."""
     code = job.stage.code
     if code and i18n.has_message(code):
         return i18n.t(code, **dict(job.stage.context))
     return job.stage.text
+
+
+def job_stage_text(job: JobView) -> str:
+    """A Job's resolved stage, or the starting fallback when it has none yet."""
+    return job_stage(job) or i18n.t("page.job.starting")
+
+
+def job_start_announcement(job: JobView, *, label: str) -> str:
+    """The polite region's start sentence, naming a stage present at first poll."""
+    stage = job_stage(job)
+    if stage:
+        return i18n.t("page.job.announce_start_stage", label=label, stage=stage)
+    return i18n.t("page.job.announce_start", label=label)
+
+
+def job_line(job: JobView, *, label: str) -> str:
+    """The one Job line the bar and the polite status region render.
+
+    A batch counts items inside its stage, so its label and stage join without
+    the separator the other kinds use.
+    """
+    stage = job_stage_text(job)
+    presentation = _JOB_PRESENTATION.get(job.kind.value)
+    if presentation is not None and presentation.inline_stage:
+        return i18n.t("page.job.stage_inline", label=label, stage=stage)
+    return i18n.t("page.job.stage", label=label, stage=stage)
 
 
 def job_detail(job: JobView) -> str | None:
@@ -546,6 +586,18 @@ def job_detail(job: JobView) -> str | None:
             fallback=detail.text,
         )
     return detail.text
+
+
+def job_bar_detail(job: JobView) -> str | None:
+    """The detail the Job bar shows, or ``None`` when the kind keeps it internal.
+
+    Local imports keep their filename out of the bar until the Track exists;
+    YouTube's wait countdown and a batch's current output are user-facing.
+    """
+    presentation = _JOB_PRESENTATION.get(job.kind.value)
+    if presentation is None or not presentation.show_detail:
+        return None
+    return job_detail(job)
 
 
 def model_download_progress(job: JobView) -> str:

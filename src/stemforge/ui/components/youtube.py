@@ -26,6 +26,7 @@ from stemforge.ui.components.diagnostics import (
     DiagnosticsProvider,
     error_details,
 )
+from stemforge.ui.semantics import aria_label, heading, titled_dialog
 
 if TYPE_CHECKING:
     from stemforge.application import WorkspaceService
@@ -69,7 +70,7 @@ class YouTubeRow:
             with ui.element("div").classes("sf-yt-row"):
                 self._input = (
                     ui.input(placeholder=i18n.t("youtube.url_placeholder"))
-                    .props("dense outlined")
+                    .props("dense outlined " + aria_label(i18n.t("youtube.url_label")))
                     .classes("sf-yt-input")
                     .mark("youtube-url")
                 )
@@ -80,11 +81,18 @@ class YouTubeRow:
                     .classes("sf-yt-button")
                     .mark("youtube-import")
                 )
-            self._error = ui.label("").classes("sf-yt-error").mark("youtube-field-error")
+            self._error = (
+                ui.label("").classes("sf-yt-error").props("role=alert").mark("youtube-field-error")
+            )
             self._error.set_visibility(False)
             self._error_details = ui.column().classes("w-full").mark("youtube-error-details")
             self._error_details.set_visibility(False)
-            self._status = ui.label("").classes("sf-yt-status").mark("youtube-status")
+            self._status = (
+                ui.label("")
+                .classes("sf-yt-status")
+                .props("role=status aria-live=polite")
+                .mark("youtube-status")
+            )
             self._status.set_visibility(False)
             ui.label(i18n.t("youtube.disclaimer")).classes("sf-yt-disclaimer").mark(
                 "youtube-disclaimer"
@@ -159,10 +167,12 @@ class YouTubeRow:
     def _open_consent(self) -> None:
         if self._dialog is not None:
             return
-        dialog = ui.dialog()
+        title = i18n.t("page.youtube_modal_title")
+        dialog = titled_dialog(title)
         self._dialog = dialog
+        dialog.on_value_change(self._on_consent_change)
         with dialog, ui.card().classes("sf-card sf-consent").mark("youtube-consent"):
-            ui.label(i18n.t("page.youtube_modal_title")).classes("sf-title")
+            heading(title, level=2, css_class="sf-title")
             ui.label(i18n.t("youtube.consent_body")).classes("sf-lede")
             with ui.row().classes("w-full justify-end gap-2"):
                 (
@@ -176,6 +186,14 @@ class YouTubeRow:
                     .mark("youtube-consent-accept")
                 )
         dialog.open()
+
+    def _on_consent_change(self, event: object) -> None:
+        """Escape or the backdrop abandons this attempt, never the consent."""
+        value = getattr(event, "value", None)
+        if value or self._dialog is None:
+            return
+        self._pending_url = None
+        self._close_dialog()
 
     def _accept(self) -> None:
         self._service.accept_youtube_notice()
@@ -193,10 +211,11 @@ class YouTubeRow:
             self._on_declined()
 
     def _close_dialog(self) -> None:
-        if self._dialog is not None:
-            self._dialog.close()
-            self._dialog.delete()
-            self._dialog = None
+        dialog = self._dialog
+        self._dialog = None
+        if dialog is not None:
+            dialog.close()
+            dialog.delete()
 
     def _show_field_error(self, error: StemForgeError) -> None:
         copy = formatting.copy_for(error.code, formatting.reason_from_detail(error.detail))

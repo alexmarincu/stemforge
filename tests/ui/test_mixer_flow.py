@@ -1312,6 +1312,7 @@ async def test_a_failed_render_keeps_the_old_mix_playable_and_retry_recovers(
         assert workspace_page._is_playing is True
         assert _enabled(user, "transport-play") is True
         assert _count(user, "mixer-error") == 1
+        assert _only(user, "mixer-error").props.get("role") == "alert"
         assert _only(user, "mixer-error-headline").text == "Couldn't encode the file."
         assert _only(user, "mixer-retry").text == "Retry"
         assert _only(user, "mixer-retry").props["aria-label"] == "Retry"
@@ -1353,6 +1354,7 @@ async def test_a_failed_first_render_shows_the_error_and_does_not_play_nothing(
         assert workspace_page._is_playing is False
         assert _enabled(user, "transport-play") is False
         assert _count(user, "mixer-error") == 1
+        assert _only(user, "mixer-error").props.get("role") == "alert"
         assert _only(user, "mixer-error-headline").text == "Couldn't encode the file."
         assert _only(user, "mixer-retry").text == "Retry"
         assert _only(user, "mixer-retry").props["aria-label"] == "Retry"
@@ -1471,7 +1473,9 @@ async def test_every_mixer_and_transport_control_has_an_accessible_name(
             assert _only(user, f"mixer-gain-{role}").props["aria-label"] == (
                 f"Mixer gain for {stem}"
             )
-            assert _only(user, f"mixer-db-{role}").props["aria-label"] == f"Mixer gain for {stem}"
+            # The readout must keep its value as the accessible name, not lose it
+            # to a label that repeats the slider's name.
+            assert "aria-label" not in _only(user, f"mixer-db-{role}").props
 
         assert _only(user, "mixer-reset").props["aria-label"] == "Reset"
         mixdown = _only(user, "mixer-export")

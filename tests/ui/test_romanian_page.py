@@ -405,9 +405,7 @@ async def test_the_romanian_mixer_renders_its_terms_and_accessible_names(
             assert _only(user, f"mixer-gain-{role}").props["aria-label"] == (
                 f"Câștig Mixer pentru {stem}"
             )
-            assert _only(user, f"mixer-db-{role}").props["aria-label"] == (
-                f"Câștig Mixer pentru {stem}"
-            )
+            assert "aria-label" not in _only(user, f"mixer-db-{role}").props
             assert _only(user, f"mixer-db-{role}").text == "0.0 dB"
 
         action = _only(user, "mixer-export")

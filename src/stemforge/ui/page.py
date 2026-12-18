@@ -83,6 +83,7 @@ from stemforge.integration.dialogs import (
 )
 from stemforge.integration.shell import PathOpener
 from stemforge.ui import formatting, theme
+from stemforge.ui.announcements import JobAnnouncer
 from stemforge.ui.components.about import AboutDialog
 from stemforge.ui.components.diagnostics import (
     ClipboardWriter,
@@ -117,6 +118,18 @@ from stemforge.ui.components.settings import SettingsDialog
 from stemforge.ui.components.shortcuts import ShortcutsDialog
 from stemforge.ui.components.youtube import YouTubeRow
 from stemforge.ui.failure import JobFailure
+from stemforge.ui.semantics import (
+    BUTTON_KEYS_JS,
+    DIALOG_FOCUS_TRAP_JS,
+    FOCUS_PRESERVATION_JS,
+    aria_label,
+    button_key_handler,
+    dismiss_button,
+    focus_key,
+    heading,
+    pressed,
+    titled_dialog,
+)
 from stemforge.ui.shortcuts import (
     AB_ORIGINAL,
     AB_RENDER,
@@ -186,6 +199,16 @@ SEEK_PROGRESS_JS: Final = """
       );
     }
   }
+  // The slider announces its own value while the audio clock is still idle;
+  // keep the spoken time in step with the thumb instead of the stale render.
+  const total = Math.max(0, Math.round(value));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = String(total % 60).padStart(2, '0');
+  event.target.setAttribute(
+    'aria-valuetext',
+    hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}` : `${minutes}:${seconds}`
+  );
   emit(value);
 }
 """
@@ -438,8 +461,25 @@ SHELL_CSS: Final = (
     + """
 .nicegui-content { padding: 0 !important; gap: 0 !important; align-items: stretch !important; }
 .sf-primary-button { font-weight: 600; }
-.q-btn.bg-primary,
-.q-btn.bg-negative { color: var(--ink) !important; }
+/* Quasar's .text-white is !important inside the quasar_importants layer, which
+   beats an unlayered !important; the earlier overrides layer wins for important
+   declarations, so filled primary and negative buttons keep the ink text. The
+   same layering keeps notification text off white-on-state, and its actions
+   (Quasar paints them with the amber primary) on the ink colour. */
+@layer overrides {
+  .q-btn.bg-primary,
+  .q-btn.bg-negative,
+  .q-notification.bg-primary,
+  .q-notification.bg-positive,
+  .q-notification.bg-negative,
+  .q-notification.bg-warning,
+  .q-notification.bg-info { color: var(--ink) !important; }
+  .q-notification.bg-primary .q-btn,
+  .q-notification.bg-positive .q-btn,
+  .q-notification.bg-negative .q-btn,
+  .q-notification.bg-warning .q-btn,
+  .q-notification.bg-info .q-btn { color: var(--ink) !important; }
+}
 /* Neutral flat controls inherit the muted ink, not Quasar's
    blue primary; active tabs and A/B overrides below still win. */
 .q-btn--flat { color: var(--muted); }
@@ -455,6 +495,10 @@ SHELL_CSS: Final = (
   background: color-mix(in srgb, currentColor 15%, transparent); }
 .q-btn:not(.disabled):focus-visible::after {
   background: color-mix(in srgb, currentColor 22%, transparent); }
+/* Quasar's focus fill is subtle on the dark palette; a ring makes the focused
+   control identifiable on every surface, not only where the fill is visible. */
+.q-btn:not(.disabled):focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px; }
 /* Compact controls own their box through this class, not Quasar's size prop:
    size=sm writes an inline font-size that a stylesheet cannot override.
    Applied to controls marked ``sf-control``; other sm/dense buttons keep
@@ -508,6 +552,16 @@ SHELL_CSS: Final = (
 .sf-dot.is-bad { background: var(--bad); }
 .sf-track-remove { opacity: 0; }
 .sf-track:hover .sf-track-remove, .sf-track.is-selected .sf-track-remove { opacity: 1; }
+/* Focus lands on the row and its buttons, so the remove control must be visible
+   for keyboard users before it is pressed, not only under the pointer. */
+.sf-track:focus-within .sf-track-remove,
+.sf-track-remove:focus-visible { opacity: 1; }
+.sf-track-hit:focus-visible, .sf-recent-hit:focus-visible,
+.sf-dropzone:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px; }
+/* A heading is the same box as the label it replaces; the browser's default
+   margins and font would move every card title. */
+:where(h1, h2, h3, h4, h5, h6) { margin: 0; }
 .sf-recent { padding: 10px 8px 6px; border-top: 1px solid var(--line);
   flex: 0 1 auto; min-height: 0; max-height: 38vh; overflow-y: auto; }
 .sf-recent-row { display: flex; align-items: center; gap: 5px; padding: 2px 0;
@@ -515,8 +569,12 @@ SHELL_CSS: Final = (
 .sf-recent-hit { display: flex; align-items: center; gap: 7px; padding: 3px 7px;
   border-radius: 6px; cursor: pointer; min-width: 0; flex: 1; }
 .sf-recent-hit:hover { background: var(--panel2); }
-.sf-recent-row.is-missing { opacity: 0.55; }
-.sf-recent-row.is-off { opacity: 0.55; }
+/* Unavailable keeps full-opacity text and names its state; a fade would leave
+   the 10 px metadata below AA while the row stays clickable to retry. */
+.sf-recent-row.is-missing .sf-recent-title,
+.sf-recent-row.is-off .sf-recent-title { color: var(--muted); }
+.sf-recent-row.is-missing .sf-recent-meta { color: var(--bad-dim); }
+.sf-recent-row.is-off .sf-recent-meta { color: var(--warn); }
 .sf-recent-hit.is-disabled { cursor: default; }
 .sf-recent-title { flex: 1; min-width: 0; font-size: 11.5px; white-space: nowrap;
   overflow: hidden; text-overflow: ellipsis; }
@@ -578,7 +636,7 @@ SHELL_CSS: Final = (
 .sf-detail-meta { font-size: 11.5px; color: var(--muted); display: flex;
   flex-wrap: wrap; gap: 6px; }
 .sf-card { border: 1px solid var(--line); border-radius: var(--radius);
-  background: var(--panel); padding: 16px; }
+  background: var(--panel); padding: 16px; color: var(--text); }
 /* Quasar gives every q-card a drop shadow; the shell is flat, so a dialog
    card cancels it while section cards never had one. */
 .q-card.sf-card { box-shadow: none; }
@@ -799,6 +857,11 @@ SHELL_CSS: Final = (
 .sf-unavailable { font-size: 11.5px; color: var(--bad-dim); margin-bottom: 6px; }
 .sf-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .sf-player { display: none; }
+/* The live region stays in the accessibility tree; clipping removes it from
+   sight without the display:none that silences a status region. */
+.sf-sr-only { position: absolute; width: 1px; height: 1px; margin: -1px;
+  padding: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%);
+  white-space: nowrap; border: 0; }
 .sf-separation-status { font-size: 11.5px; color: var(--muted); margin: 2px 0 6px; }
 .sf-gate { display: flex; flex-direction: column; gap: 6px; padding: 12px;
   border: 1px solid var(--line2); border-radius: 10px; background: var(--well);
@@ -886,6 +949,14 @@ SHELL_CSS: Final = (
   overflow-wrap: anywhere; }
 .sf-export-folder { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .sf-export-folder-path { overflow-wrap: anywhere; }
+/* The playhead, played edge, and overlays still update; only the glide between
+   states is motion the user asked the OS to remove. Focus rings and Quasar's
+   ripple are untouched because they carry feedback, not decoration. */
+@media (prefers-reduced-motion: reduce) {
+  .sf-waveform-played, .sf-waveform-playhead { transition: none; }
+  .q-dialog__inner, .q-dialog__backdrop, .q-menu, .q-tooltip, .q-notification {
+    animation: none !important; transition: none !important; }
+}
 """
 )
 
@@ -1047,6 +1118,8 @@ class WorkspacePage:
         self._import_retries: dict[str, Callable[[], str | None]] = {}
         self._job_signature: tuple[str, str, int, str, str] | None = None
         self._job_bar_visible = False
+        self._job_announcer = JobAnnouncer()
+        self._job_status: ui.label | None = None
         self._notice: Notice | None = None
         self._add_button: ui.button | None = None
         self._add_hint: ui.label | None = None
@@ -1150,11 +1223,27 @@ class WorkspacePage:
         ui.add_css(SHELL_CSS)
         ui.add_body_html(f"<script>{WAVEFORM_DRAW_JS}</script>")
         ui.add_body_html(f"<script>{SHORTCUTS_JS}</script>")
+        ui.add_body_html(f"<script>{DIALOG_FOCUS_TRAP_JS}</script>")
+        ui.add_body_html(f"<script>{FOCUS_PRESERVATION_JS}</script>")
         theme.apply().mark("theme-colors")
         ui.dark_mode(True)
         with ui.element("div").classes("sf-shell"):
             self._build_rail()
-            with ui.element("main").classes("sf-main"):
+            with (
+                ui.element("main")
+                .classes("sf-main")
+                .props(aria_label(i18n.t("page.main_aria_label")))
+                .mark("main")
+            ):
+                # One region from the first build: a Job that starts later always
+                # has somewhere to speak, and nothing refreshes it away.
+                with (
+                    ui.element("div")
+                    .classes("sf-sr-only")
+                    .props("role=status aria-live=polite aria-atomic=true")
+                    .mark("job-status-region")
+                ):
+                    self._job_status = ui.label("").mark("job-status")
                 with ui.element("div"):
                     self._banner()
                 with ui.element("div").classes("sf-scroll"):
@@ -1162,7 +1251,7 @@ class WorkspacePage:
                         self._notice_block()
                     with ui.element("div").classes("sf-detail-slot"):
                         self._detail()
-                with ui.element("div"):
+                with ui.element("div").mark("job-slot"):
                     self._job_bar()
                 # One element per client for the whole app.
                 with ui.element("div").classes("sf-player"):
@@ -1223,7 +1312,7 @@ class WorkspacePage:
                     )
                 # A host outside every refreshable region so Settings or About
                 # stays open when a Job finishes and refreshes the rail footer.
-                self._dialog_host = ui.element("div")
+                self._dialog_host = ui.element("div").mark("dialog-host")
         # The sheet is one persistent dialog; see ExportSheet.build for why.
         self._export_sheet.build()
         ui.timer(POLL_INTERVAL_S, self.poll)
@@ -1231,7 +1320,12 @@ class WorkspacePage:
         self._maybe_open_restore()
 
     def _build_rail(self) -> None:
-        with ui.element("aside").classes("sf-rail"):
+        with (
+            ui.element("aside")
+            .classes("sf-rail")
+            .props(aria_label(i18n.t("page.rail_aria_label")))
+            .mark("rail")
+        ):
             with ui.element("div").classes("sf-brand"):
                 mark = theme.image_html(theme.LOGO_SVG, size=28, css_class="sf-brand-mark")
                 if mark is not None:
@@ -1242,7 +1336,7 @@ class WorkspacePage:
             with ui.element("div").classes("sf-add"):
                 self._add_button = (
                     ui.button(i18n.t("page.import_audio"), icon="add", on_click=self._open_files)
-                    .props("unelevated no-caps")
+                    .props("unelevated no-caps " + focus_key("import-audio"))
                     .classes("w-full sf-primary-button")
                     .mark("add-audio")
                 )
@@ -1255,15 +1349,24 @@ class WorkspacePage:
                         icon="smart_display",
                         on_click=self._open_youtube,
                     )
-                    .props("outline no-caps")
+                    .props("outline no-caps " + focus_key("youtube-action"))
                     .classes("w-full sf-add-secondary")
                     .mark("youtube-action")
                 )
                 self._youtube_action.set_visibility(self.service.youtube_enabled())
                 self._youtube_action.set_enabled(not self._busy())
-            with ui.element("div").classes("sf-tracks").mark("tracks"):
+            with (
+                ui.element("nav")
+                .classes("sf-tracks")
+                .props(aria_label(i18n.t("page.tracks_nav_aria")))
+                .mark("tracks")
+            ):
                 self._tracks()
-            with ui.element("div").classes("sf-recent"):
+            with (
+                ui.element("nav")
+                .classes("sf-recent")
+                .props(aria_label(i18n.t("page.recent_nav_aria")))
+            ):
                 self._recent()
             with ui.element("div").classes("sf-foot"):
                 self._footer()
@@ -1278,7 +1381,8 @@ class WorkspacePage:
             ui.label(i18n.t("page.tracks_empty")).classes("sf-rail-empty")
             return
         for track in snapshot.tracks:
-            selected = " is-selected" if track.track_id == self._selected_id else ""
+            current = track.track_id == self._selected_id
+            selected = " is-selected" if current else ""
             row = (
                 ui.element("div")
                 .classes(f"sf-track{selected}")
@@ -1289,8 +1393,18 @@ class WorkspacePage:
                 hit = (
                     ui.element("div")
                     .classes("sf-track-hit")
+                    .props(
+                        "role=button tabindex=0 "
+                        + focus_key(f"track-row-{track.track_id}")
+                        + (' aria-current="true"' if current else "")
+                    )
                     .mark("track-row", f"track-row-{track.track_id}")
                     .on("click", lambda _=None, item=track: self._select_track(item.track_id))
+                    .on(
+                        "keydown",
+                        button_key_handler(partial(self._select_track, track.track_id)),
+                        js_handler=BUTTON_KEYS_JS,
+                    )
                 )
                 with hit:
                     (
@@ -1315,7 +1429,17 @@ class WorkspacePage:
                         on_click=lambda _=None, item=track: self._play_from_row(item.track_id),
                         color=None,
                     )
-                    .props("flat dense round size=sm")
+                    .props(
+                        "flat dense round size=sm "
+                        + aria_label(
+                            i18n.t(
+                                "page.track_pause_aria" if playing else "page.track_play_aria",
+                                title=track.title,
+                            )
+                        )
+                        + " "
+                        + focus_key(f"track-play-{track.track_id}")
+                    )
                     .mark("track-play", f"track-play-{track.track_id}")
                 )
                 self._apply_play_enabled(play, available=self._track_has_playable(track))
@@ -1325,7 +1449,12 @@ class WorkspacePage:
                         on_click=lambda _=None, item=track: self._confirm_remove(item),
                         color=None,
                     )
-                    .props("flat dense round size=sm")
+                    .props(
+                        "flat dense round size=sm "
+                        + aria_label(i18n.t("page.track_remove_aria", title=track.title))
+                        + " "
+                        + focus_key(f"track-remove-{track.track_id}")
+                    )
                     .classes("sf-track-remove")
                     .mark("remove-track")
                 )
@@ -1356,21 +1485,29 @@ class WorkspacePage:
                     .mark("recent-row")
                 )
                 if not blocked:
+                    hit.props("role=button tabindex=0")
                     hit.on(
                         "click",
                         lambda _=None, item=entry: self._open_recent(item),
+                    )
+                    hit.on(
+                        "keydown",
+                        button_key_handler(partial(self._open_recent, entry)),
+                        js_handler=BUTTON_KEYS_JS,
                     )
                 with hit:
                     ui.icon("movie" if entry.origin_kind is OriginKind.YOUTUBE else "description")
                     ui.label(entry.title).classes("sf-recent-title")
                     if blocked:
-                        ui.label(i18n.t("page.youtube_off")).classes("sf-recent-meta")
+                        ui.label(i18n.t("page.youtube_off")).classes("sf-recent-meta").mark(
+                            f"recent-meta-{entry.source_id}"
+                        )
                     else:
                         ui.label(
                             formatting.format_relative_time(entry.last_opened)
                             if available
-                            else i18n.t("page.recent_missing")
-                        ).classes("sf-recent-meta")
+                            else i18n.t("page.recent_missing_retry")
+                        ).classes("sf-recent-meta").mark(f"recent-meta-{entry.source_id}")
                 if not available:
                     (
                         ui.button(
@@ -1378,7 +1515,10 @@ class WorkspacePage:
                             on_click=lambda _=None, item=entry: self._remove_recent(item),
                             color=None,
                         )
-                        .props("flat dense round size=xs")
+                        .props(
+                            "flat dense round size=xs "
+                            + aria_label(i18n.t("page.recent_forget_aria", title=entry.title))
+                        )
                         .mark("forget-recent")
                     )
         if len(entries) > RECENT_VISIBLE:
@@ -1404,7 +1544,14 @@ class WorkspacePage:
                     cap=formatting.format_bytes(cap),
                 )
             )
-        bar = ui.element("div").classes("sf-bar")
+        bar = (
+            ui.element("div")
+            .classes("sf-bar")
+            .props(
+                f"role=progressbar aria-valuemin=0 aria-valuemax=100 aria-valuenow={percent} "
+                + aria_label(i18n.t("page.cache_usage_aria"))
+            )
+        )
         with bar:
             ui.element("i").style(f"width:{percent}%")
         with ui.element("div").classes("sf-foot-line"):
@@ -1413,7 +1560,7 @@ class WorkspacePage:
                     ui.button(icon="keyboard", on_click=self._open_shortcuts, color=None)
                     .props("flat dense round")
                     .classes("sf-control sf-control--icon")
-                    .props(f'aria-label="{i18n.t("shortcut.title")}"')
+                    .props(aria_label(i18n.t("shortcut.title")) + " " + focus_key("open-shortcuts"))
                     .mark("open-shortcuts")
                 )
                 if self.service.keyboard_shortcuts_enabled():
@@ -1422,13 +1569,13 @@ class WorkspacePage:
                     entry.tooltip(i18n.t("shortcut.title"))
                 (
                     ui.button(i18n.t("settings.title"), on_click=self._open_settings, color=None)
-                    .props("flat dense no-caps size=sm")
+                    .props("flat dense no-caps size=sm " + focus_key("open-settings"))
                     .classes("sf-fineprint")
                     .mark("open-settings")
                 )
                 (
                     ui.button(i18n.t("about.title"), on_click=self._open_about, color=None)
-                    .props("flat dense no-caps size=sm")
+                    .props("flat dense no-caps size=sm " + focus_key("open-about"))
                     .classes("sf-fineprint")
                     .mark("open-about")
                 )
@@ -1551,7 +1698,7 @@ class WorkspacePage:
         with ui.element("div").classes("sf-detail").mark("track-detail"):
             with ui.element("div").classes("sf-head"):
                 with ui.element("div"):
-                    ui.label(track.title).classes("sf-title")
+                    heading(track.title, level=1, css_class="sf-title")
                     (ui.label(" · ".join(meta)).classes("sf-detail-meta").mark("detail-meta"))
                     level_adjusted = formatting.level_adjusted_label(track.gain_db)
                     if level_adjusted is not None:
@@ -1563,7 +1710,12 @@ class WorkspacePage:
                 with ui.element("div").classes("sf-head-actions"):
                     (
                         ui.button(icon="settings", on_click=self._open_settings, color=None)
-                        .props("flat dense round size=sm")
+                        .props(
+                            "flat dense round size=sm "
+                            + aria_label(i18n.t("page.open_settings_aria"))
+                            + " "
+                            + focus_key("detail-settings")
+                        )
                         .mark("detail-settings")
                         .tooltip(i18n.t("settings.title"))
                     )
@@ -1573,7 +1725,12 @@ class WorkspacePage:
                             on_click=lambda _=None, item=track: self._confirm_remove(item),
                             color=None,
                         )
-                        .props("flat dense round size=sm")
+                        .props(
+                            "flat dense round size=sm "
+                            + aria_label(i18n.t("page.track_remove_aria", title=track.title))
+                            + " "
+                            + focus_key("detail-remove")
+                        )
                         .mark("detail-remove")
                         .tooltip(i18n.t("page.remove_track_tooltip"))
                     )
@@ -1595,13 +1752,28 @@ class WorkspacePage:
             ui.element("div").classes("sf-empty").mark("empty-state"),
             ui.element("div").classes("sf-empty-card"),
         ):
-            ui.label(i18n.t("page.empty_title")).classes("sf-empty-title")
+            heading(
+                i18n.t("page.empty_title"),
+                level=1,
+                css_class="sf-empty-title",
+            )
             ui.label(lede).classes("sf-lede")
             dropzone = (
                 ui.element("div")
                 .classes(f"sf-dropzone{disabled}")
+                .props(
+                    aria_label(i18n.t("page.import_audio"))
+                    + " "
+                    + focus_key("dropzone")
+                    + (" tabindex=-1 aria-disabled=true" if busy else " role=button tabindex=0")
+                )
                 .mark("dropzone")
                 .on("click", self._open_files)
+                .on(
+                    "keydown",
+                    button_key_handler(self._open_files),
+                    js_handler=BUTTON_KEYS_JS,
+                )
             )
             with dropzone:
                 ui.icon("upload_file").classes("text-3xl sf-drop-icon")
@@ -2389,7 +2561,7 @@ class WorkspacePage:
         with (
             ui.element("section")
             .classes("sf-transport")
-            .props(f"aria-label={i18n.t('page.transport_aria_label')}")
+            .props(aria_label(i18n.t("page.transport_aria_label")))
             .mark("transport")
         ):
             play = (
@@ -2397,7 +2569,12 @@ class WorkspacePage:
                     icon="pause" if playing else "play_arrow",
                     on_click=lambda _=None: self._toggle_transport(track.track_id),
                 )
-                .props("unelevated round")
+                .props(
+                    "unelevated round "
+                    + aria_label(i18n.t("page.pause_aria" if playing else "page.play_aria"))
+                    + " "
+                    + focus_key("transport-play")
+                )
                 .classes("sf-play-lg")
                 .mark("transport-play")
             )
@@ -2483,7 +2660,7 @@ class WorkspacePage:
                         .props(
                             f"type=range min=0 max={slider_max} step=0.1 "
                             f"value={min(max(position, 0.0), slider_max)} "
-                            f'aria-label="{i18n.t("page.playback_position_aria_label")}" '
+                            f"{aria_label(i18n.t('page.playback_position_aria_label'))} "
                             f'aria-valuetext="{formatting.format_duration(position)}"'
                         )
                         .classes("sf-waveform-hit")
@@ -2546,7 +2723,11 @@ class WorkspacePage:
                     can_export=not self._busy() and section_export_key is not None,
                 )
             with ui.element("div").classes("sf-transport-right"):
-                with ui.element("div").classes("sf-ab"):
+                with (
+                    ui.element("div")
+                    .classes("sf-ab")
+                    .props(f"role=group {aria_label(i18n.t('page.ab_label'))}")
+                ):
                     ui.label(i18n.t("page.ab_label")).classes("sf-ab-label").mark("ab-label")
                     original = (
                         ui.button(
@@ -2554,7 +2735,12 @@ class WorkspacePage:
                             on_click=lambda _=None: self._select_ab(track, "original"),
                             color=None,
                         )
-                        .props("flat dense no-caps")
+                        .props(
+                            "flat dense no-caps "
+                            + pressed(active_key == "original")
+                            + " "
+                            + focus_key("ab-original")
+                        )
                         .classes("sf-control" + (" is-active" if active_key == "original" else ""))
                         .mark("ab-original")
                     )
@@ -2573,7 +2759,12 @@ class WorkspacePage:
                             on_click=lambda _=None: self._select_ab(track, "render"),
                             color=None,
                         )
-                        .props("flat dense no-caps")
+                        .props(
+                            "flat dense no-caps "
+                            + pressed(ab_version is not None and active_key == ab_version.key)
+                            + " "
+                            + focus_key("ab-render")
+                        )
                         # B names one stable set, the newest Render at 100% Speed;
                         # any other active Render leaves neither side lit rather
                         # than mislabelling the active set.
@@ -2605,8 +2796,12 @@ class WorkspacePage:
                             color=None,
                         )
                         .props(
-                            f'flat dense no-caps aria-label="{toggle_label}" '
-                            f'aria-pressed="{"true" if mixer_on else "false"}"'
+                            "flat dense no-caps "
+                            + aria_label(toggle_label)
+                            + " "
+                            + pressed(mixer_on)
+                            + " "
+                            + focus_key("mixer-toggle")
                         )
                         .classes(
                             "sf-control sf-mixer-toggle"
@@ -2626,7 +2821,7 @@ class WorkspacePage:
                         on_click=lambda _=None: self._open_export(track, export_key=export_key),
                         color=None,
                     )
-                    .props("flat dense no-caps")
+                    .props("flat dense no-caps " + focus_key("export-action"))
                     .classes("sf-control")
                     .mark("export-action")
                 )
@@ -2662,7 +2857,7 @@ class WorkspacePage:
         handle = (
             ui.element("button")
             .props(
-                f'type=button role=slider aria-orientation=horizontal aria-label="{label}" '
+                f"type=button role=slider aria-orientation=horizontal {aria_label(label)} "
                 f"{aria} data-edge={edge.value}"
             )
             .classes(classes + f" is-{edge.value}")
@@ -2725,7 +2920,7 @@ class WorkspacePage:
         rows = view.active.outputs
         with ui.element("section").classes("sf-card").mark("outputs"):
             with ui.element("div").classes("sf-card-head"):
-                ui.label(i18n.t("page.outputs_title")).classes("sf-card-title")
+                heading(i18n.t("page.outputs_title"), level=2, css_class="sf-card-title")
                 with ui.element("div").classes("sf-actions"):
                     if len(view.versions) > 1:
                         self._version_tabs(track, view)
@@ -2739,7 +2934,7 @@ class WorkspacePage:
                             ),
                             color=None,
                         )
-                        .props("flat dense no-caps")
+                        .props("flat dense no-caps " + focus_key("outputs-export-all"))
                         .classes("sf-control")
                         .mark("outputs-export-all")
                     )
@@ -2768,7 +2963,7 @@ class WorkspacePage:
                             on_click=lambda _=None: self._toggle_stems(track),
                             color=None,
                         )
-                        .props("flat dense no-caps size=sm")
+                        .props("flat dense no-caps size=sm aria-expanded=true")
                         .classes("sf-fineprint")
                         .mark("outputs-show-less")
                     )
@@ -2780,7 +2975,7 @@ class WorkspacePage:
                             on_click=lambda _=None: self._toggle_stems(track),
                             color=None,
                         )
-                        .props("flat dense no-caps size=sm")
+                        .props("flat dense no-caps size=sm aria-expanded=false")
                         .classes("sf-fineprint")
                         .mark("outputs-show-more")
                     )
@@ -2788,7 +2983,12 @@ class WorkspacePage:
                 self._outputs_placeholder(track, running=self._separation_running(track))
 
     def _version_tabs(self, track: Track, view: TrackOutputView) -> None:
-        with ui.element("div").classes("sf-tabs").mark("output-tabs"):
+        with (
+            ui.element("div")
+            .classes("sf-tabs")
+            .props(f"role=group {aria_label(i18n.t('page.version_tabs_aria'))}")
+            .mark("output-tabs")
+        ):
             original = view.versions[0]
             (
                 ui.button(
@@ -2796,7 +2996,12 @@ class WorkspacePage:
                     on_click=lambda _=None: self._select_version(track.track_id, original.key),
                     color=None,
                 )
-                .props("flat dense no-caps")
+                .props(
+                    "flat dense no-caps "
+                    + pressed(view.active.key == original.key)
+                    + " "
+                    + focus_key("output-tab-original")
+                )
                 .classes(
                     "sf-version-tab sf-control"
                     + (" is-active" if view.active.key == original.key else "")
@@ -2819,7 +3024,12 @@ class WorkspacePage:
                         ),
                         color=None,
                     )
-                    .props("flat dense no-caps")
+                    .props(
+                        "flat dense no-caps "
+                        + pressed(version.key == view.active.key)
+                        + " "
+                        + focus_key(f"output-tab-{version.key}")
+                    )
                     .classes(classes)
                     .mark("output-tab", f"output-tab-{version.key}")
                 )
@@ -2853,13 +3063,24 @@ class WorkspacePage:
         if unavailable:
             classes += " is-unavailable"
         with ui.element("div").classes(classes).mark("output-row", f"output-row-{row.key}"):
+            output_name = formatting.label_text(row.label)
             play = (
                 ui.button(
                     icon="pause" if playing else "play_arrow",
                     on_click=lambda _=None, item=row: self._toggle_row(track, item),
                     color=None,
                 )
-                .props("flat dense round")
+                .props(
+                    "flat dense round "
+                    + aria_label(
+                        i18n.t(
+                            "page.output_pause_aria" if playing else "page.output_play_aria",
+                            output=output_name,
+                        )
+                    )
+                    + " "
+                    + focus_key(f"output-play-{row.key}")
+                )
                 .classes("sf-control sf-control--icon")
                 .mark("output-play", f"output-play-{row.key}")
             )
@@ -2907,7 +3128,12 @@ class WorkspacePage:
                     ),
                     color=None,
                 )
-                .props("flat dense round")
+                .props(
+                    "flat dense round "
+                    + aria_label(i18n.t("page.output_export_aria", output=output_name))
+                    + " "
+                    + focus_key(f"output-export-{row.key}")
+                )
                 .classes("sf-control sf-control--icon")
                 .mark("output-export", f"output-export-{row.key}")
             )
@@ -3703,6 +3929,8 @@ class WorkspacePage:
         player = self._player
         if player is not None and self._player_on_track(self._selected_id):
             player.seek(self._position_s)
+        if self._elapsed_label is not None:
+            self._elapsed_label.set_text(formatting.format_duration(self._position_s))
 
     def _playback_allowed(self) -> bool:
         """Playback is independent of Jobs; only a degraded host blocks it."""
@@ -3788,20 +4016,18 @@ class WorkspacePage:
                     open_path=self.context.open_path,
                 )
             return
-        with ui.element("div").classes("sf-jobbar").mark("job-bar"):
+        with (
+            ui.element("div")
+            .classes("sf-jobbar")
+            .props(f"role=region {aria_label(i18n.t('page.job_bar_aria_label'))}")
+            .mark("job-bar")
+        ):
             ui.element("span").classes("sf-dot is-run")
             label = self._job_label(snapshot.kind.value)
-            stage = formatting.job_stage(snapshot) or i18n.t("page.job.starting")
-            if snapshot.kind.value == "export_batch":
-                text = i18n.t("page.job.stage_inline", label=label, stage=stage)
-            else:
-                text = i18n.t("page.job.stage", label=label, stage=stage)
+            text = formatting.job_line(snapshot, label=label)
             ui.label(text).classes("sf-job-text").mark("job-stage")
-            # Local imports keep their filename out of the bar until the Track
-            # exists; YouTube's wait countdown and a batch's current output are
-            # user-facing.
-            detail = formatting.job_detail(snapshot)
-            if snapshot.kind.value in {"import_youtube", "export_batch"} and detail:
+            detail = formatting.job_bar_detail(snapshot)
+            if detail:
                 ui.label(detail).classes("sf-job-detail").mark("job-detail")
             ui.linear_progress(value=float(snapshot.progress), show_value=False).classes(
                 "sf-job-progress"
@@ -3893,16 +4119,15 @@ class WorkspacePage:
 
     def _build_youtube_dialog(self) -> None:
         """Build the modal for one open; NiceGUI parents it to the client layout."""
-        dialog = ui.dialog()
+        title = i18n.t("page.youtube_modal_title")
+        dialog = titled_dialog(title)
         self._youtube_dialog = dialog
         dialog.on_value_change(self._on_youtube_dialog_change)
         with dialog, ui.card().classes("sf-card sf-youtube-modal").mark("youtube-modal"):
             with ui.row().classes("w-full items-center justify-between"):
-                ui.label(i18n.t("page.youtube_modal_title")).classes("sf-title")
-                (
-                    ui.button(icon="close", on_click=self._close_youtube_dialog, color=None)
-                    .props("flat dense round size=sm")
-                    .mark("youtube-modal-close")
+                heading(title, level=2, css_class="sf-title")
+                dismiss_button(dialog, on_click=self._close_youtube_dialog).mark(
+                    "youtube-modal-close"
                 )
             self._youtube_dialog_row = self._make_youtube_row(busy=self._busy())
             self._youtube_dialog_row.build()
@@ -3958,19 +4183,15 @@ class WorkspacePage:
         self._open_restore_offer(offer)
 
     def _open_restore_offer(self, offer: RestoreOfferView) -> None:
-        dialog = ui.dialog()
+        dialog = titled_dialog(i18n.t("restore.title"))
         self._restore_dialog = dialog
         self._restore_checks = {}
         self._restore_confirm = None
         dialog.on_value_change(self._on_restore_dialog_change)
         with dialog, ui.card().classes("sf-card sf-restore-modal").mark("restore-modal"):
             with ui.row().classes("w-full items-center justify-between"):
-                ui.label(i18n.t("restore.title")).classes("sf-title")
-                (
-                    ui.button(icon="close", on_click=dialog.close, color=None)
-                    .props("flat dense round size=sm")
-                    .mark("restore-close")
-                )
+                heading(i18n.t("restore.title"), level=2, css_class="sf-title")
+                dismiss_button(dialog).mark("restore-close")
             ui.label(i18n.t("restore.body")).classes("sf-lede")
             with ui.element("div").classes("sf-restore-list").mark("restore-list"):
                 for index, candidate in enumerate(offer.entries):
@@ -3981,7 +4202,10 @@ class WorkspacePage:
                     ):
                         check = (
                             ui.checkbox(value=True, on_change=self._on_restore_check_change)
-                            .props("dense")
+                            .props(
+                                "dense "
+                                + aria_label(i18n.t("restore.check_aria", title=candidate.title))
+                            )
                             .mark("restore-check", f"restore-check-{candidate.source_id}")
                         )
                         (
@@ -4683,6 +4907,7 @@ class WorkspacePage:
             self._job_bar_visible = False
             self._job_bar.refresh()
 
+        self._announce_job(snapshot)
         self._process_finished_jobs()
         self._reconcile_playback()
         self._poll_mixer()
@@ -4919,8 +5144,12 @@ class WorkspacePage:
     # -- remove and recent --------------------------------------------------
 
     def _confirm_remove(self, track: Track) -> None:
-        with ui.dialog() as dialog, ui.card().classes("sf-card").mark("remove-dialog"):
-            ui.label(i18n.t("page.remove_track_title", title=track.title)).classes("sf-title")
+        title = i18n.t("page.remove_track_title", title=track.title)
+        with (
+            titled_dialog(title) as dialog,
+            ui.card().classes("sf-card").mark("remove-dialog"),
+        ):
+            heading(title, level=2, css_class="sf-title")
             ui.label(i18n.t("page.remove_track_body")).classes("sf-lede")
             with ui.row().classes("w-full justify-end gap-2"):
                 ui.button(i18n.t("common.cancel"), on_click=dialog.close, color=None).props(
@@ -5314,6 +5543,13 @@ class WorkspacePage:
         if kind == JobKind.MODEL_INSTALL.value:
             return i18n.t("page.job.downloading_model")
         return i18n.t("page.job.working")
+
+    def _announce_job(self, snapshot: JobView | None) -> None:
+        """Move the polite region for a Job start or stage change, never a tick."""
+        label = self._job_label(snapshot.kind.value) if snapshot is not None else ""
+        text = self._job_announcer.observe(snapshot, label=label)
+        if text is not None and self._job_status is not None:
+            self._job_status.set_text(text)
 
 
 def _dispatch_drop(event: NativeEventArguments) -> None:

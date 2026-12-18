@@ -22,6 +22,7 @@ from stemforge.application import (
 )
 from stemforge.domain.models import Track
 from stemforge.ui import formatting
+from stemforge.ui.semantics import aria_label, focus_key, heading, pressed, value_text
 from stemforge.ui.shortcuts import MUTE, SOLO, apply_hint
 
 if TYPE_CHECKING:
@@ -43,6 +44,7 @@ class MixerCard:
     def __init__(self) -> None:
         self._current_track_id: str | None = None
         self._readouts: dict[str, ui.label] = {}
+        self._sliders: dict[str, ui.slider] = {}
         self._rows: dict[str, ui.element] = {}
         self._card: ui.element | None = None
         self._badge_row: ui.element | None = None
@@ -77,6 +79,7 @@ class MixerCard:
     ) -> None:
         self._current_track_id = track.track_id
         self._readouts = {}
+        self._sliders = {}
         self._rows = {}
         self._clipping = clipping
         classes = "sf-card sf-mixer"
@@ -91,7 +94,7 @@ class MixerCard:
         with ui.element("section").classes(classes).mark("mixer-card", "mixer") as card:
             self._card = card
             with ui.element("div").classes("sf-mixer-head"):
-                ui.label(i18n.t("page.mixer_title")).classes("sf-card-title")
+                heading(i18n.t("page.mixer_title"), level=2, css_class="sf-card-title")
                 with ui.element("div").classes("sf-mixer-badge") as badge_row:
                     self._badge_row = badge_row
                     self._clipping_badge = None
@@ -105,7 +108,12 @@ class MixerCard:
                         on_click=lambda _=None: on_export_mixdown(),
                         color=None,
                     )
-                    .props(f'flat dense no-caps aria-label="{i18n.t("page.mixer_export_mixdown")}"')
+                    .props(
+                        "flat dense no-caps "
+                        + aria_label(i18n.t("page.mixer_export_mixdown"))
+                        + " "
+                        + focus_key("mixer-export")
+                    )
                     .classes("sf-control sf-mixer-export")
                     .mark("mixer-export")
                 )
@@ -116,7 +124,12 @@ class MixerCard:
                         on_click=lambda _=None: self._reset(on_reset),
                         color=None,
                     )
-                    .props(f'flat dense no-caps aria-label="{i18n.t("page.mixer_reset")}"')
+                    .props(
+                        "flat dense no-caps "
+                        + aria_label(i18n.t("page.mixer_reset"))
+                        + " "
+                        + focus_key("mixer-reset")
+                    )
                     .classes("sf-control sf-mixer-reset")
                     .mark("mixer-reset")
                 )
@@ -152,13 +165,13 @@ class MixerCard:
                         on_click=lambda _=None: on_repair(),
                         color=None,
                     )
-                    .props(f'flat dense no-caps size=sm aria-label="{repair_action}"')
+                    .props("flat dense no-caps size=sm " + aria_label(repair_action))
                     .mark("mixer-repair")
                 )
 
     def _error(self, error_code: str, on_retry: Callable[[], None] | None) -> None:
         copy = formatting.copy_for(error_code)
-        with ui.element("div").classes("sf-mixer-error").mark("mixer-error"):
+        with ui.element("div").classes("sf-mixer-error").props("role=alert").mark("mixer-error"):
             with ui.element("div").classes("sf-mixer-error-copy"):
                 ui.label(copy.headline).classes("sf-notice-headline").mark("mixer-error-headline")
                 ui.label(copy.action).classes("sf-notice-action")
@@ -169,7 +182,7 @@ class MixerCard:
                         on_click=lambda _=None: on_retry(),
                         color=None,
                     )
-                    .props(f'flat dense no-caps aria-label="{i18n.t("common.retry")}"')
+                    .props("flat dense no-caps " + aria_label(i18n.t("common.retry")))
                     .classes("sf-control sf-mixer-retry")
                     .mark("mixer-retry")
                 )
@@ -220,7 +233,7 @@ class MixerCard:
             with ui.element("div").classes("sf-mixer-ms"):
                 self._toggle(
                     role,
-                    pressed=channel.muted,
+                    active=channel.muted,
                     short_key="page.mixer_mute_short",
                     label_key="page.mixer_mute",
                     marker="mixer-mute",
@@ -231,7 +244,7 @@ class MixerCard:
                 )
                 self._toggle(
                     role,
-                    pressed=channel.soloed,
+                    active=channel.soloed,
                     short_key="page.mixer_solo_short",
                     label_key="page.mixer_solo",
                     marker="mixer-solo",
@@ -240,7 +253,7 @@ class MixerCard:
                     toggled=not channel.soloed,
                     shortcuts_enabled=shortcuts_enabled,
                 )
-            (
+            slider = (
                 ui.slider(
                     min=MIN_MIXER_GAIN_DB,
                     max=MAX_MIXER_GAIN_DB,
@@ -248,13 +261,18 @@ class MixerCard:
                     value=gain_db,
                     on_change=lambda event, item=role: self._gain_changed(item, event, on_gain),
                 )
-                .props(f'dense track-size=5px thumb-size=12px aria-label="{gain_label}"')
+                .props(
+                    "dense track-size=5px thumb-size=12px "
+                    f"{aria_label(gain_label)} "
+                    f"{value_text(formatting.format_gain_db(gain_db))} "
+                    f"{focus_key(f'mixer-gain-{role}')}"
+                )
                 .classes("sf-mixer-gain")
                 .mark("mixer-gain", f"mixer-gain-{role}")
             )
+            self._sliders[role] = slider
             self._readouts[role] = (
                 ui.label(formatting.format_gain_db(gain_db))
-                .props(f'aria-label="{gain_label}"')
                 .classes("sf-mixer-db")
                 .mark("mixer-db", f"mixer-db-{role}")
             )
@@ -303,7 +321,7 @@ class MixerCard:
         self,
         role: str,
         *,
-        pressed: bool,
+        active: bool,
         short_key: str,
         label_key: str,
         marker: str,
@@ -318,8 +336,8 @@ class MixerCard:
                 i18n.t(short_key), on_click=lambda _=None: on_toggle(role, toggled), color=None
             )
             .props(
-                f'flat dense no-caps aria-label="{label}" '
-                f'aria-pressed="{"true" if pressed else "false"}"'
+                f"flat dense no-caps {aria_label(label)} {pressed(active)} "
+                f"{focus_key(f'{marker}-{role}')}"
             )
             .classes("sf-control sf-control--icon")
             .mark(marker, f"{marker}-{role}")
@@ -338,6 +356,11 @@ class MixerCard:
         readout = self._readouts.get(role)
         if readout is not None:
             readout.set_text(formatting.format_gain_db(gain_db))
+        slider = self._sliders.get(role)
+        if slider is not None:
+            # The announced gain keeps its unit while the thumb moves; Quasar's
+            # own aria-valuenow is the bare number.
+            slider.props(value_text(formatting.format_gain_db(gain_db)))
         on_gain(role, gain_db)
 
     def _reset(self, on_reset: Callable[[], None]) -> None:

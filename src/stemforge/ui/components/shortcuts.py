@@ -13,6 +13,7 @@ from typing import Final
 from nicegui import ui
 
 from stemforge import i18n
+from stemforge.ui.semantics import dismiss_button, heading, titled_dialog
 from stemforge.ui.shortcuts import SHORTCUTS, Shortcut, ShortcutGroup, display_caps
 
 _GROUP_LABELS: Final = (
@@ -36,16 +37,12 @@ class ShortcutsDialog:
 
     def open(self) -> None:
         with (
-            ui.dialog() as dialog,
+            titled_dialog(i18n.t("shortcut.title")) as dialog,
             ui.card().classes("sf-card sf-shortcuts").mark("shortcuts-dialog"),
         ):
             with ui.row().classes("w-full items-center justify-between"):
-                ui.label(i18n.t("shortcut.title")).classes("sf-title")
-                (
-                    ui.button(icon="close", on_click=dialog.close, color=None)
-                    .props("flat dense round size=sm")
-                    .mark("shortcuts-dismiss")
-                )
+                heading(i18n.t("shortcut.title"), level=2, css_class="sf-title")
+                dismiss_button(dialog).mark("shortcuts-dismiss")
             if not self._enabled:
                 ui.label(i18n.t("shortcut.off_note")).classes("sf-fineprint").mark(
                     "shortcuts-off-note"
@@ -54,9 +51,11 @@ class ShortcutsDialog:
                 rows = [item for item in SHORTCUTS if item.group is group]
                 if not rows:
                     continue
-                ui.label(i18n.t(label_key)).classes("sf-card-title").mark(
-                    "shortcut-group", f"shortcut-group-{group.value}"
-                )
+                heading(
+                    i18n.t(label_key),
+                    level=3,
+                    css_class="sf-card-title",
+                ).mark("shortcut-group", f"shortcut-group-{group.value}")
                 for item in rows:
                     self._row(item)
             with ui.row().classes("w-full justify-end"):

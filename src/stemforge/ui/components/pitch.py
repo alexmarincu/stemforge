@@ -36,6 +36,7 @@ from stemforge.ui.components.diagnostics import (
     error_details,
 )
 from stemforge.ui.failure import JobFailure
+from stemforge.ui.semantics import aria_label, focus_key, heading, pressed, value_text
 
 if TYPE_CHECKING:
     from stemforge.application import PitchSet, WorkspaceService
@@ -104,13 +105,14 @@ class PitchCard:
         self._failures: dict[str, PitchFailure] = {}
         self._current_track_id: str | None = None
         self._speed_value_label: ui.label | None = None
+        self._speed_slider: ui.slider | None = None
 
     @ui.refreshable_method
     def build(self, track: Track, *, active_key: str, busy: bool) -> None:
         self._current_track_id = track.track_id
         request = self._request(track.track_id)
         with ui.element("section").classes("sf-card").mark("pitch-card"):
-            ui.label(i18n.t("pitch.title")).classes("sf-card-title")
+            heading(i18n.t("pitch.title"), level=2, css_class="sf-card-title")
             self._stepper(track, request.semitones)
             self._speed_control(track, request.speed_percent)
             self._request_state(track, active_key, busy)
@@ -155,7 +157,12 @@ class PitchCard:
         with ui.element("div").classes("sf-stepper"):
             (
                 ui.button(icon="remove", on_click=lambda _=None: self._step(track, -1), color=None)
-                .props("flat dense round")
+                .props(
+                    "flat dense round "
+                    + aria_label(i18n.t("pitch.lower_aria"))
+                    + " "
+                    + focus_key("pitch-down")
+                )
                 .classes("sf-control sf-control--icon")
                 .mark("pitch-down")
                 .set_enabled(semitones > MIN_SEMITONES)
@@ -167,7 +174,12 @@ class PitchCard:
                 ui.label(i18n.t("pitch.semitones")).classes("sf-semi-unit")
             (
                 ui.button(icon="add", on_click=lambda _=None: self._step(track, 1), color=None)
-                .props("flat dense round")
+                .props(
+                    "flat dense round "
+                    + aria_label(i18n.t("pitch.raise_aria"))
+                    + " "
+                    + focus_key("pitch-up")
+                )
                 .classes("sf-control sf-control--icon")
                 .mark("pitch-up")
                 .set_enabled(semitones < MAX_SEMITONES)
@@ -182,7 +194,7 @@ class PitchCard:
                     .classes("sf-speed-value")
                     .mark("pitch-speed-value")
                 )
-            (
+            self._speed_slider = (
                 ui.slider(
                     min=MIN_SPEED_PERCENT,
                     max=MAX_SPEED_PERCENT,
@@ -190,21 +202,35 @@ class PitchCard:
                     value=speed_percent,
                     on_change=lambda event: self._slide_speed(track, event),
                 )
-                .props(f"dense track-size=5px thumb-size=0px aria-label={i18n.t('pitch.speed')}")
+                .props(
+                    "dense track-size=5px thumb-size=0px "
+                    f"{aria_label(i18n.t('pitch.speed'))} "
+                    f"{value_text(formatting.format_speed(speed_percent))} "
+                    f"{focus_key('pitch-speed')}"
+                )
                 .classes("sf-progress sf-speed-slider")
                 .mark("pitch-speed")
             )
-            with ui.element("div").classes("sf-speed-presets"):
+            with (
+                ui.element("div")
+                .classes("sf-speed-presets")
+                .props(f"role=group {aria_label(i18n.t('pitch.speed'))}")
+            ):
                 for preset in SPEED_PRESETS:
-                    active = " is-active" if preset == speed_percent else ""
+                    active = preset == speed_percent
                     (
                         ui.button(
                             formatting.format_speed(preset),
                             on_click=lambda _=None, value=preset: self._choose_speed(track, value),
                             color=None,
                         )
-                        .props("flat dense no-caps")
-                        .classes(f"sf-speed-preset{active}")
+                        .props(
+                            "flat dense no-caps "
+                            + pressed(active)
+                            + " "
+                            + focus_key(f"pitch-speed-preset-{preset}")
+                        )
+                        .classes(f"sf-speed-preset{' is-active' if active else ''}")
                         .mark("pitch-speed-preset", f"pitch-speed-preset-{preset}")
                     )
 
@@ -258,7 +284,7 @@ class PitchCard:
                     on_click=lambda _=None: self._select(track, existing.render_key),
                     color=None,
                 )
-                .props("flat no-caps")
+                .props("flat no-caps " + focus_key("pitch-primary"))
                 .classes("sf-control")
                 .mark("pitch-primary", "pitch-open")
             )
@@ -268,7 +294,7 @@ class PitchCard:
                 i18n.t("pitch.render_action", label=self._pair_label(track, request)),
                 on_click=lambda _=None: self._submit(track, request, self._current_scope(track)),
             )
-            .props("unelevated no-caps")
+            .props("unelevated no-caps " + focus_key("pitch-primary"))
             .classes("sf-control sf-control--primary")
             .mark("pitch-primary", "pitch-render")
         )
@@ -293,7 +319,12 @@ class PitchCard:
             formatting.reason_from_detail(failure.detail),
             context=failure.context,
         )
-        with ui.element("div").classes("sf-notice").mark("pitch-error"):
+        with (
+            ui.element("div")
+            .classes("sf-notice")
+            .props("role=alert")
+            .mark("pitch-error", "pitch-notice")
+        ):
             ui.label(copy.headline).classes("sf-notice-headline")
             ui.label(copy.action).classes("sf-notice-action")
             error_details(
@@ -360,6 +391,8 @@ class PitchCard:
         )
         if self._speed_value_label is not None:
             self._speed_value_label.set_text(formatting.format_speed(speed))
+        if self._speed_slider is not None:
+            self._speed_slider.props(value_text(formatting.format_speed(speed)))
 
     def _select(self, track: Track, render_key: str) -> None:
         self._on_select(track.track_id, render_key)

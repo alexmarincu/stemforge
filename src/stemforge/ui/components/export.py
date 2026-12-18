@@ -58,6 +58,7 @@ from stemforge.ui.components.diagnostics import (
     error_details,
 )
 from stemforge.ui.failure import JobFailure
+from stemforge.ui.semantics import aria_label, focus_key, heading, pressed, titled_dialog
 from stemforge.ui.toast import toast
 
 if TYPE_CHECKING:
@@ -277,7 +278,7 @@ class ExportSheet:
         """
         if self._dialog is not None:
             return
-        self._dialog = ui.dialog()
+        self._dialog = titled_dialog(i18n.t("export.title"))
         with (
             self._dialog,
             ui.card().classes("sf-card sf-export-modal").mark("export-sheet") as card,
@@ -454,6 +455,16 @@ class ExportSheet:
             return None
         return selection
 
+    def _dialog_heading(self, title: str) -> None:
+        """The open sheet's title; the dialog takes the same name.
+
+        The card persists across modes, so every render rewrites the name along
+        with the heading instead of leaving the first mode's name behind.
+        """
+        heading(title, level=2, css_class="sf-export-title")
+        if self._dialog is not None:
+            self._dialog.props(aria_label(title))
+
     def _render(self, *, busy: bool) -> None:
         body = self._body
         track = self._track
@@ -472,12 +483,12 @@ class ExportSheet:
         targets = self._service.export_targets(track)
         selected_target = self._selected_target(track, targets)
         with body:
-            ui.label(i18n.t("export.title")).classes("sf-export-title")
+            self._dialog_heading(i18n.t("export.title"))
             if selected_target is None:
                 ui.label(i18n.t("export.no_targets")).classes("sf-lede")
                 self._footer(busy=busy, can_submit=False)
                 return
-            ui.label(i18n.t("export.format")).classes("sf-versions-label")
+            heading(i18n.t("export.format"), level=3, css_class="sf-versions-label")
             self._format_rows(
                 track,
                 duration_s=duration_or(selected_target.duration_s, track.duration_s),
@@ -497,13 +508,13 @@ class ExportSheet:
         selected_target = self._selected_target(track, targets)
         section_s = self._section_length_s(section)
         with body:
-            ui.label(i18n.t("export.section.title")).classes("sf-export-title")
+            self._dialog_heading(i18n.t("export.section.title"))
             if selected_target is None:
                 ui.label(i18n.t("export.no_targets")).classes("sf-lede")
                 self._footer(busy=busy, can_submit=False)
                 return
             self._scope_choice(track, busy=busy)
-            ui.label(i18n.t("export.format")).classes("sf-versions-label")
+            heading(i18n.t("export.format"), level=3, css_class="sf-versions-label")
             self._format_rows(track, duration_s=section_s)
             self._normalize_checkbox(track, set_scope=False, busy=busy)
             self._section_summary(track, selected_target, section)
@@ -517,18 +528,18 @@ class ExportSheet:
         targets = self._batch_targets(track)
         section = self._section if self._section_mode else None
         with body:
-            ui.label(
+            self._dialog_heading(
                 i18n.t("export.section.title")
                 if section is not None
                 else i18n.t("page.outputs_export_all")
-            ).classes("sf-export-title")
+            )
             if section is not None:
                 self._scope_choice(track, busy=busy)
             if not targets:
                 ui.label(i18n.t("export.no_targets")).classes("sf-lede")
                 self._footer(busy=busy, can_submit=False)
                 return
-            ui.label(i18n.t("export.format")).classes("sf-versions-label")
+            heading(i18n.t("export.format"), level=3, css_class="sf-versions-label")
             if section is None:
                 self._format_rows(
                     track,
@@ -570,11 +581,11 @@ class ExportSheet:
             else snapshot.duration_s
         )
         with body:
-            ui.label(i18n.t("export.mixdown.title")).classes("sf-export-title")
+            self._dialog_heading(i18n.t("export.mixdown.title"))
             self._mixdown_version()
-            ui.label(i18n.t("export.mixdown.balance")).classes("sf-versions-label")
+            heading(i18n.t("export.mixdown.balance"), level=3, css_class="sf-versions-label")
             self._mixdown_balance(snapshot)
-            ui.label(i18n.t("export.format")).classes("sf-versions-label")
+            heading(i18n.t("export.format"), level=3, css_class="sf-versions-label")
             self._format_rows(track, duration_s=duration_s)
             self._normalize_checkbox(track, set_scope=False, busy=busy)
             self._mixdown_summary(track, snapshot)
@@ -659,7 +670,7 @@ class ExportSheet:
         with (
             ui.element("div")
             .classes("sf-export-scope")
-            .props(f'role=group aria-label="{i18n.t("export.section.scope_aria_label")}"')
+            .props(f"role=group {aria_label(i18n.t('export.section.scope_aria_label'))}")
             .mark("export-section-scope")
         ):
             for batch, label_key, marker in (
@@ -677,7 +688,9 @@ class ExportSheet:
                     )
                     .props(
                         "flat dense no-caps "
-                        f'aria-pressed="{"true" if batch == self._batch_mode else "false"}"'
+                        + pressed(batch == self._batch_mode)
+                        + " "
+                        + focus_key("export-scope-all" if batch else "export-scope-this")
                     )
                     .classes(f"sf-control{active}")
                     .mark(marker)
@@ -700,7 +713,11 @@ class ExportSheet:
         count: int = 1,
     ) -> None:
         selected = self._formats.get(track.track_id, DEFAULT_FORMAT)
-        with ui.element("div").classes("sf-format-list"):
+        with (
+            ui.element("div")
+            .classes("sf-format-list")
+            .props(f"role=radiogroup {aria_label(i18n.t('export.format'))}")
+        ):
             for fmt in FORMAT_ORDER:
                 active = " is-active" if fmt is selected else ""
                 label = i18n.t("export.format_option", format=_format_label(fmt))
@@ -708,7 +725,10 @@ class ExportSheet:
                 row = (
                     ui.element("div")
                     .classes(f"sf-format-row{active}")
-                    .props(f'role=radio tabindex=0 aria-label="{label}" aria-checked="{checked}"')
+                    .props(
+                        f"role=radio tabindex=0 {aria_label(label)} "
+                        f'aria-checked="{checked}" {focus_key(f"export-format-{fmt.value}")}'
+                    )
                     .mark("export-format", f"export-format-{fmt.value}")
                 )
                 with row:
@@ -742,11 +762,15 @@ class ExportSheet:
         """
         label_key = "export.normalize.set_label" if set_scope else "export.normalize.label"
         with ui.element("div").classes("sf-export-normalize"):
-            checkbox = ui.checkbox(
-                i18n.t(label_key),
-                value=self._normalizations.get(track.track_id, False),
-                on_change=lambda event: self._set_normalize(track, bool(event.value)),
-            ).mark("export-normalize")
+            checkbox = (
+                ui.checkbox(
+                    i18n.t(label_key),
+                    value=self._normalizations.get(track.track_id, False),
+                    on_change=lambda event: self._set_normalize(track, bool(event.value)),
+                )
+                .props(focus_key("export-normalize"))
+                .mark("export-normalize")
+            )
             checkbox.set_enabled(not busy and not self._saving)
             ui.label(i18n.t("export.normalize.hint")).classes("sf-fineprint").mark(
                 "export-normalize-hint"
@@ -895,7 +919,7 @@ class ExportSheet:
         if imported is None:
             return
         with ui.element("div").classes("sf-export-summary").mark("imported-file"):
-            ui.label(i18n.t("export.imported_file")).classes("sf-versions-label")
+            heading(i18n.t("export.imported_file"), level=3, css_class="sf-versions-label")
             ui.label(formatting.imported_file_meta(imported.suffix, imported.size_bytes)).classes(
                 "sf-fact"
             ).mark("imported-file-meta")
@@ -906,7 +930,7 @@ class ExportSheet:
                     on_click=self._confirm_save_original,
                     color=None,
                 )
-                .props("flat dense no-caps size=sm")
+                .props("flat dense no-caps size=sm " + focus_key("export-save-original"))
                 .classes("sf-imported-action")
                 .mark("save-original")
             )
@@ -921,7 +945,7 @@ class ExportSheet:
             formatting.reason_from_detail(failure.detail),
             context=failure.context,
         )
-        with ui.element("div").classes("sf-notice").mark("export-submit-error"):
+        with ui.element("div").classes("sf-notice").props("role=alert").mark("export-submit-error"):
             ui.label(copy.headline).classes("sf-notice-headline")
             ui.label(copy.action).classes("sf-notice-action")
             error_details(
@@ -944,14 +968,19 @@ class ExportSheet:
             cancel_label = i18n.t("common.cancel")
             cancel = (
                 ui.button(cancel_label, on_click=lambda _=None: self.close(), color=None)
-                .props(f'flat no-caps size=sm aria-label="{cancel_label}"')
+                .props(
+                    f"flat no-caps size=sm {aria_label(cancel_label)} {focus_key('export-cancel')}"
+                )
                 .mark("export-cancel")
             )
             cancel.set_enabled(not busy)
             confirm_label = confirm if confirm is not None else i18n.t("common.export")
             confirm_button = (
                 ui.button(confirm_label, on_click=on_confirm or self._confirm)
-                .props(f'unelevated no-caps size=sm aria-label="{confirm_label}"')
+                .props(
+                    f"unelevated no-caps size=sm {aria_label(confirm_label)} "
+                    f"{focus_key('export-confirm')}"
+                )
                 .classes("sf-export-confirm")
                 .mark("export-confirm")
             )

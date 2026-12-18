@@ -143,12 +143,11 @@ surface colour.
 
 ### Known exceptions
 
-`--dim` clears 4.5:1 against each shell surface it is drawn on — `bg`, `rail`, `panel`, `panel2`,
-and `well` — and stays darker than `muted`, so the three-level text hierarchy survives. One shipped
-state still falls below AA: a missing or off recent row fades the whole row to 0.55 opacity, which
-leaves its 10 px metadata at about 2.5:1 on the rail. The fade marks the Source as unavailable and
-the row can still be clicked to retry the Import, so it is recorded here rather than presented as an
-intentional low-contrast style.
+There are none. A disabled control's text is exempt as inactive UI (WCAG 1.4.3), so the
+0.55-opacity drop zone is not recorded here. A missing or off recent row stays interactive or
+informative, so it keeps full-opacity text and names its state: the title uses `muted`, the metadata
+uses `bad-dim` for missing and `warn` for off, and every pair clears 4.5:1 on the rail. The row stays
+a button while the Source can be retried.
 
 ## 3. Typography Rules
 
@@ -190,6 +189,20 @@ dependency.
 - Use mono for anything numeric, any path, any code, and the licence text.
 - No italics, no decorative text shadows, and no letter-spacing on body text.
 
+### Outline
+
+The page has one `h1`: the selected Track's title, or the empty state's "Import a track". Every
+card title is an `h2`, and so is every dialog title (`sf-title`, `sf-export-title`). A dialog's
+sections carry `sf-card-title` at `h3`, and the Separation gate is `h3` with its licence-details
+label at `h4`; the Export sheet's Format, Imported file, and Mixer balance labels are `h3`, and the
+Settings template-preview label is `h4`. `heading()` in `ui/semantics.py` is the only constructor;
+the shell resets heading margins so the outline does not move the layout. The rail is a labelled
+`aside` with labelled Tracks and Recent `nav`s, the main pane is a labelled `main`, and the
+transport and Job bar are labelled regions. Toggles and A/B sides take `pressed()`; every dialog is
+built through `titled_dialog()` so its visible title is also its accessible name. A control that a
+server re-render replaces carries `focus_key()` so the shared focus script restores it, and closing
+a dialog returns focus to the control that opened it.
+
 ## 4. Component Stylings
 
 The shell has roughly 150 `sf-` classes. They are not a class-by-class API; they are a small set of
@@ -207,10 +220,12 @@ turned amber, and `.q-btn.bg-primary` sets its text to `ink`. A neutral `flat` c
 and moves to `text` on hover. The button's hover and focus fill is a non-animated `::after` overlay
 at 15% of the control's current text colour on hover and 22% on keyboard focus; Quasar's button
 focus helper is hidden because its opacity fade promotes a composited layer and repaints the whole
-window. Other controls keep their helper. Focus and ripple still come from Quasar's palette; do not
-remove them. The disabled state is Quasar's own opacity and pointer behaviour, reached through
-`set_enabled(False)`. The active state for a tab or A/B side is the `is-active` class, not a
-pressed-button style.
+window. A keyboard-focused button also carries a 2 px `accent` outline offset by 2 px, so focus
+stays visible where the fill is subtle. Other controls keep Quasar's helper. Ripple still comes
+from Quasar's palette; do not remove it. The disabled state is Quasar's own opacity and pointer
+behaviour, reached through `set_enabled(False)`. The active state for a tab or A/B side is the
+`is-active` class for sight and `aria-pressed` or `aria-selected` for assistive technology; the two
+are driven by the same selection.
 
 **Classes.** `sf-control`, `sf-control--icon`, `sf-control--primary`; `sf-primary-button` only adds
 weight 600 to the full-width rail Import button.
@@ -277,15 +292,19 @@ token.
 **Anatomy.** `sf-track` is a 7 px-padded flex row with a 9 px gap, a transparent one-pixel border,
 and an 8 px radius. The clickable `sf-track-hit` holds a 26 px icon tile, an `sf-track-main` column,
 and a status `sf-dot`. The title is 12.5 px at weight 550; the metadata is 10.5 px dim. Both
-ellipsis. `sf-track-remove` is opacity 0 until the row is hovered or selected. `sf-recent-row`
-repeats the pattern one level smaller: `sf-recent-hit` hovers to `panel2`, the title is 11.5 px, and
-the metadata is 10 px.
+ellipsis. `sf-track-remove` is opacity 0 until the row is hovered, selected, or holds keyboard
+focus (`:focus-within` on the row, plus `:focus-visible` on the button). `sf-recent-row` repeats the
+pattern one level smaller: `sf-recent-hit` hovers to `panel2`, the title is 11.5 px, and the
+metadata is 10 px.
 
 **States.** A track row is default, hover (`panel2`), selected (`panel2` plus a `line2` border, with
-the icon tile turning `accent-soft`/`accent`). A recent row can be available, missing, or off;
-missing and off drop to 0.55 opacity, and a blocked hit uses `is-disabled` with a default cursor.
-The dot is `dim` by default, `good` after a successful Separation, `accent` while a Job runs, and
-`bad` after a failure.
+the icon tile turning `accent-soft`/`accent`). The hit is a `role=button` with a `0` tabindex, Enter
+and Space activation, `aria-current` while selected, and the shared 2 px `accent` focus outline. A
+recent row can be available, missing, or off. Missing and off keep full-opacity text: the title
+turns `muted`, and the metadata names the state in `bad-dim` (missing) or `warn` (off). A missing
+row keeps its button role and retry action, and its metadata reads **missing · retry**; a blocked
+hit uses `is-disabled` with a default cursor. The dot is `dim` by default, `good` after a successful
+Separation, `accent` while a Job runs, and `bad` after a failure.
 
 **Classes.** `sf-track`, `sf-track-hit`, `sf-track-main`, `sf-track-title`, `sf-track-meta`,
 `sf-track-ic`, `sf-track-remove`, `sf-dot`, `is-selected`, `is-ok`, `is-run`, `is-bad`; `sf-recent`,
@@ -353,7 +372,9 @@ keeps the strip seekable; a manifest-listed sidecar that is missing invalidates 
 while a set that never listed one draws the placeholder. While the Mixer is the source the strip
 carries `is-mix` and dims the dry row's envelope, because the temporary mix has no envelope of its
 own. The played tint and playhead follow the audio element between server updates; the elapsed label
-and slider value still update once per second. A/B has one active side: Original or the newest Render
+and slider value still update once per second. Under `prefers-reduced-motion: reduce` the
+played-edge and playhead transitions are suppressed; both still update from the media clock, so
+progress stays readable. A/B has one active side: Original or the newest Render
 at 100% Speed. When the active version is not that set, neither side is lit rather than mislabelling
 it. A visible fineprint reason explains a disabled B when a Render exists but none is at 100% Speed.
 The Mixer toggle is active only while the Mixer source is on, and absent when the active version
@@ -525,8 +546,15 @@ rail's cache meter is `sf-bar`: a 4 px `line` track with an `accent` fill.
 or shows the Export status bar. The progress value is the Job's own progress, never a simulated
 value. A stalled Separation adds `sf-stall` inside its card rather than replacing the bar.
 
+The page also keeps one clipped `sf-sr-only` status region, `role=status` with
+`aria-live=polite` and `aria-atomic=true`, built before any Job starts. It announces the Job start
+and each stage change once; percentage ticks and details stay silent. A batch's item-counter
+changes are progress inside one stage and stay silent; entering that stage announces its first
+item once. Completion, failure, and cancellation stay on the alert toast, or on the card's alert
+notice when that is the only surface, so nothing speaks twice.
+
 **Classes.** `sf-jobbar`, `sf-job-text`, `sf-job-detail`, `sf-job-progress`, `sf-job-pct`,
-`sf-dot is-run`, `sf-bar`; `sf-waveform` belongs to the transport, not the Job bar.
+`sf-dot is-run`, `sf-bar`, `sf-sr-only`; `sf-waveform` belongs to the transport, not the Job bar.
 
 **Do.** Keep one Job bar for the one active Job. Use `sf-bar` for a passive meter and `sf-waveform`
 for the seek control.
@@ -541,9 +569,11 @@ and an optional model note. `sf-dropzone` is a `well` field with a dashed `line2
 radius, 30 px by 20 px padding, centred content, and a 6 px gap. Inside are a `muted` upload icon, a
 13 px weight-600 title, and 11.5 px `muted` subtext.
 
-**States.** The drop zone is default, hover (`panel2` with an `accent-line` border), and disabled
-(`is-disabled`: 0.55 opacity, default cursor, no click). The empty state is the only place in the
-shell that uses 24 px type.
+**States.** The drop zone is default, hover (`panel2` with an `accent-line` border), focused (the
+shared 2 px `accent` outline), and disabled (`is-disabled`: 0.55 opacity, default cursor, no click,
+removed from the tab order). It is a `role=button` activated with Enter; Space stays the Play/Pause
+shortcut. The empty state is the only place in the shell that uses 24 px type, and its title is the
+page's `h1`.
 
 **Classes.** `sf-empty`, `sf-empty-card`, `sf-empty-title`, `sf-lede`, `sf-dropzone`,
 `sf-drop-icon`, `sf-drop-title`, `sf-drop-sub`, `is-disabled`, `sf-model-card`, `sf-or`.
@@ -604,7 +634,12 @@ flat **Not now**, and the primary **Restore selected**; the close control, Escap
 backdrop all behave as Not now. The card is `min(560px, 94vw)` and has no second surface,
 elevation, or new token.
 
-**States.** A long document scrolls inside its own `pre`, not in the page. The consent dialog is a
+**States.** Every toast is an alert (`role="alert"`), eight seconds, and dismissible. A Job outcome
+that reports only in its card, such as a failed Separation or Render, uses that card's alert notice
+instead, so the outcome is announced once either way. Under `prefers-reduced-motion: reduce` the
+dialog, menu, tooltip, and toast transitions are suppressed; dialogs still open, focus still moves,
+and the focus ring and ripple remain. A long document scrolls inside its own `pre`, not in the
+page. The consent dialog is a
 one-time gate; declining disables the YouTube surfaces for the session rather than showing the
 dialog again. The Restore offer opens only when the Workspace is empty, the record has at
 least one valid entry, and the run has not dismissed it; a page reload does not re-ask.
@@ -858,3 +893,44 @@ Before adding or changing UI, work through this list:
 6. Run `scripts/check.sh`; the design-doc test must pass.
 7. If the change is visual, capture a screenshot for the pull request description only; never commit
    it as an asset.
+8. Walk the accessibility checklist at the end of this document for every control you touched.
+
+## 10. Accessibility checklist
+
+Check every new or changed control against this list before merge. Every control owns its names,
+roles, states, focus behaviour, and announcements; this list is a review gate, not a later sweep.
+
+- [ ] **Names.** Every control has an accessible name: visible text, a `<label>`, or `aria_label()`
+  with catalogue copy. Icon-only controls name their action. Every dialog is built through
+  `titled_dialog()` so its visible title is also its accessible name.
+- [ ] **Roles and states.** Use the native element where one exists. A clickable `div` carries
+  `role=button`, `tabindex=0`, and Enter activation through `button_key_handler()`. Toggles
+  expose `aria-pressed` from the same value that paints `is-active`; sliders expose
+  `aria-valuemin`, `aria-valuemax`, `aria-valuenow`, and `aria-valuetext`. The Job status region is
+  `role=status` with `aria-live=polite` and `aria-atomic=true`; an outcome that reports only inline
+  uses `role=alert` on its notice.
+- [ ] **Focus order and visibility.** DOM order follows the visual layout, and a dialog owns focus
+  while it is open. Closing a dialog returns focus to its opener; a control whose subtree rebuilds
+  keeps focus through `focus_key()` and the shared focus script. Focus is always visible: the 2 px
+  `accent` outline, the button fill, the waveform and handle rings, and a remove control revealed
+  by `:focus-within`. No control is reachable only by pointer.
+- [ ] **Keyboard operation.** Every action works with the keyboard alone. A text field, slider,
+  Section handle, or open dialog owns its keys; the shortcut map yields to them and stays
+  off-switchable. Escape closes a dialog, and a repeated key does not toggle a control.
+- [ ] **Contrast.** Text clears WCAG AA at its shipped size: 4.5:1 for normal text and 3:1 for
+  large or bold text. Colour never carries state alone; pair it with a label, value, or action.
+  Check every token pair on the surface it lands on, including `muted`, `dim`, and the state
+  colours.
+- [ ] **Announcements.** A Job start and each stage change speak once through the polite status
+  region; a stage already present at the first poll is part of the start announcement. Percentage
+  ticks, details, and per-item counter changes inside one stage stay silent. Completion, failure,
+  and cancellation speak once through the alert toast, or through the card's alert notice when the
+  flow reports only in place, never twice.
+- [ ] **Reduced motion.** With `prefers-reduced-motion: reduce`, the waveform playhead and
+  played-edge transitions and dialog and overlay transitions are suppressed. Focus and ripple
+  feedback remain, and the playhead, played edge, progress, and dialogs still update.
+- [ ] **Tests.** A UI test pins the visible behaviour or marker; a unit test pins any catalogue key,
+  token pair, or stylesheet rule the control depends on. `scripts/check.sh` passes.
+- [ ] **No asset.** A screenshot belongs in the pull-request description only; never commit one.
+
+The page-wide pass and its evidence live in [the Accessibility verification record](docs/verification/accessibility.md).

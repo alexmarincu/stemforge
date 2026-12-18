@@ -66,6 +66,124 @@ def test_dim_stays_the_third_text_level() -> None:
     assert _luminance(theme.TEXT) > _luminance(theme.MUTED) > _luminance(theme.DIM)
 
 
+def test_recent_row_state_tokens_clear_wcag_aa_on_the_rail() -> None:
+    """An unavailable recent row stays readable while it stays clickable to retry."""
+    for token in (theme.MUTED, theme.BAD_DIM, theme.WARN):
+        ratio = _contrast_ratio(token, theme.RAIL)
+        assert ratio >= 4.5, f"{token} on RAIL: {ratio:.2f}:1"
+
+
+def _composite_hex(top: str, bottom: str) -> str:
+    """The opaque colour a translucent token paints over an opaque token."""
+    match = re.fullmatch(r"rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)", top)
+    assert match is not None, f"{top} is not an rgba colour"
+    alpha = float(match.group(4))
+    top_channels = (int(match.group(1)), int(match.group(2)), int(match.group(3)))
+    bottom_channels = tuple(int(bottom[i : i + 2], 16) for i in (1, 3, 5))
+    blended = (
+        round(top_channel * alpha + base * (1 - alpha))
+        for top_channel, base in zip(top_channels, bottom_channels, strict=True)
+    )
+    return "#" + "".join(f"{channel:02x}" for channel in blended)
+
+
+def _pair_colours(pair: tuple[str, str | tuple[str, str]]) -> tuple[str, str]:
+    foreground, background = pair
+    if isinstance(background, tuple):
+        tint, surface = background
+        return getattr(theme, foreground), _composite_hex(
+            getattr(theme, tint), getattr(theme, surface)
+        )
+    return getattr(theme, foreground), getattr(theme, background)
+
+
+SHIPPED_TEXT_PAIRS = (
+    # Body and card text on the shell surfaces and the failure/warning bars.
+    ("TEXT", "BG"),
+    ("TEXT", "RAIL"),
+    ("TEXT", "PANEL"),
+    ("TEXT", "PANEL2"),
+    ("TEXT", "WELL"),
+    ("TEXT", "BAD_BG"),
+    ("TEXT", "WARN_BG"),
+    ("TEXT", ("ACCENT_SOFT", "PANEL")),
+    # Flat controls and secondary prose.
+    ("MUTED", "BG"),
+    ("MUTED", "RAIL"),
+    ("MUTED", "PANEL"),
+    ("MUTED", "PANEL2"),
+    ("MUTED", "WELL"),
+    ("MUTED", "BAD_BG"),
+    ("MUTED", "WARN_BG"),
+    ("MUTED", ("ACCENT_SOFT", "PANEL")),
+    # Metadata, fineprint, and uppercase labels.
+    ("DIM", "BG"),
+    ("DIM", "RAIL"),
+    ("DIM", "PANEL"),
+    ("DIM", "PANEL2"),
+    ("DIM", "WELL"),
+    # The accent as text: outline action, active version, selected A/B side, active model.
+    ("ACCENT", "RAIL"),
+    ("ACCENT", "PANEL"),
+    ("ACCENT", ("ACCENT_SOFT", "PANEL")),
+    ("ACCENT", ("ACCENT_SOFT", "WELL")),
+    # State colours on the surfaces they land on.
+    ("GOOD", "BG"),
+    ("GOOD", "PANEL"),
+    ("BAD_TEXT", "PANEL"),
+    ("BAD_TEXT", "BAD_BG"),
+    ("BAD_ACTION", "BAD_BG"),
+    ("BAD_DIM", "RAIL"),
+    ("BAD_DIM", "PANEL"),
+    ("BAD_DIM", "BAD_BG"),
+    ("WARN", "RAIL"),
+    ("WARN", "PANEL"),
+    ("WARN", "WARN_BG"),
+    ("WARN", "WELL"),
+    # Ink on amber, filled negative buttons, and the four typed toasts.
+    ("INK", "ACCENT"),
+    ("INK", "BAD"),
+    ("INK", "GOOD"),
+    ("INK", "WARN"),
+    ("INK", "MUTED"),
+)
+
+
+def test_every_shipped_text_pair_clears_wcag_aa() -> None:
+    """Every rendered text pair is pinned, so a token edit cannot quietly drop AA."""
+    for pair in SHIPPED_TEXT_PAIRS:
+        foreground, background = _pair_colours(pair)
+        ratio = _contrast_ratio(foreground, background)
+        assert ratio >= 4.5, f"{pair}: {foreground} on {background}: {ratio:.2f}:1"
+
+
+def test_the_filled_and_toast_overrides_live_in_the_earlier_layer() -> None:
+    """Quasar's layered !important text-white beats an unlayered override."""
+    css = page.SHELL_CSS
+    block = re.search(r"@layer overrides\s*\{(.*?)\n\}", css, re.DOTALL)
+    assert block is not None
+    overrides = block.group(1)
+    for selector in (
+        ".q-btn.bg-primary",
+        ".q-btn.bg-negative",
+        ".q-notification.bg-positive",
+        ".q-notification.bg-negative",
+        ".q-notification.bg-warning",
+        ".q-notification.bg-info",
+        ".q-notification.bg-positive .q-btn",
+        ".q-notification.bg-warning .q-btn",
+    ):
+        assert selector in overrides
+    assert "color: var(--ink) !important" in overrides
+    assert "inherit !important" not in overrides
+
+
+def test_cards_carry_the_text_token_inside_and_outside_the_shell() -> None:
+    """Dialogs are portaled outside .sf-shell, so the card itself must set the ink."""
+    card = _rule(page.SHELL_CSS, ".sf-card")
+    assert "color: var(--text)" in card
+
+
 def test_shell_colours_are_tokens_not_scattered_literals() -> None:
     # The tokens belong to theme; the shell rules must consume them, not restate them.
     shell_rules = page.SHELL_CSS.removeprefix(theme.TOKENS_CSS)
@@ -186,6 +304,46 @@ def test_the_selected_mixer_row_keeps_the_accent_bar_off_the_stem_name() -> None
 
     assert "padding-left: 10px" in row
     assert "inset 2px 0 0 var(--accent)" in selected
+
+
+def test_the_shell_styles_reveal_focus_and_the_track_remove_control() -> None:
+    css = page.SHELL_CSS
+    assert ".sf-track:focus-within .sf-track-remove" in css
+    assert ".sf-track-remove:focus-visible" in css
+    assert ".q-btn:not(.disabled):focus-visible" in css
+    assert ".sf-track-hit:focus-visible" in css
+    assert ".sf-recent-hit:focus-visible" in css
+    assert ".sf-dropzone:focus-visible" in css
+
+
+def test_reduced_motion_suppresses_the_playhead_and_overlay_transitions() -> None:
+    css = page.SHELL_CSS
+    marker = "@media (prefers-reduced-motion: reduce)"
+    assert marker in css
+    block = css.split(marker, 1)[1]
+    for selector in (
+        ".sf-waveform-played",
+        ".sf-waveform-playhead",
+        ".q-dialog__inner",
+        ".q-dialog__backdrop",
+    ):
+        assert selector in block, f"{selector} must stop moving under reduced motion"
+    assert "transition: none" in block
+    assert "animation: none" in block
+    assert ".q-ripple" not in block
+    assert "outline" not in block
+
+
+def test_the_missing_and_off_recent_rows_use_a_non_opacity_treatment() -> None:
+    css = page.SHELL_CSS
+    assert not re.search(
+        r"\.sf-recent-row\.is-(?:missing|off)\s*\{[^}]*opacity",
+        css,
+    ), "the unavailable recent row must not fade its text below AA"
+    assert ".sf-recent-row.is-missing .sf-recent-title" in css
+    assert ".sf-recent-row.is-off .sf-recent-title" in css
+    assert ".sf-recent-row.is-missing .sf-recent-meta { color: var(--bad-dim); }" in css
+    assert ".sf-recent-row.is-off .sf-recent-meta { color: var(--warn); }" in css
 
 
 def test_brand_assets_are_available_as_data_urls() -> None:

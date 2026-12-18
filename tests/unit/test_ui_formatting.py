@@ -466,6 +466,33 @@ def test_a_job_stage_prefers_its_code_and_falls_back_to_the_english_text() -> No
     assert formatting.job_detail(unknown) == "future detail"
 
 
+def test_the_job_line_and_bar_detail_follow_one_kind_policy() -> None:
+    detail = CodedText("1 of 3", code="job.detail.future.unknown")
+    batch = SimpleNamespace(
+        kind=SimpleNamespace(value="export_batch"),
+        stage=CodedText(
+            "1 of 3", code="job.stage.export_batch.item", context={"index": 1, "total": 3}
+        ),
+        detail=detail,
+    )
+    youtube = SimpleNamespace(
+        kind=SimpleNamespace(value="import_youtube"),
+        stage=CodedText("Probing", code="job.stage.import.probing"),
+        detail=detail,
+    )
+    local = SimpleNamespace(
+        kind=SimpleNamespace(value="import_local"),
+        stage=CodedText("Probing", code="job.stage.import.probing"),
+        detail=detail,
+    )
+
+    assert formatting.job_line(batch, label="Exporting") == "Exporting 1 of 3"
+    assert formatting.job_line(local, label="Importing") == "Importing · Probing"
+    assert formatting.job_bar_detail(batch) == "1 of 3"
+    assert formatting.job_bar_detail(youtube) == "1 of 3"
+    assert formatting.job_bar_detail(local) is None
+
+
 def test_render_pair_labels_name_the_changed_dimensions() -> None:
     assert formatting.render_pair_label(scope="original", collision=False, semitones=3) == "+3"
     assert (

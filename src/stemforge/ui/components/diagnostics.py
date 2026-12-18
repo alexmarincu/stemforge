@@ -20,6 +20,7 @@ from stemforge import errors, i18n
 from stemforge.errors import StemForgeError
 from stemforge.integration.shell import PathOpener
 from stemforge.ui import formatting
+from stemforge.ui.semantics import aria_label, dismiss_button, heading, titled_dialog
 from stemforge.ui.toast import toast
 
 DiagnosticsProvider = Callable[[str | None], str]
@@ -75,22 +76,24 @@ def open_diagnostics_modal(
 ) -> None:
     """Show the report in a read-only textarea and offer a copy button."""
     writer = clipboard if clipboard is not None else BrowserClipboard()
+    dialog_title = title if title is not None else i18n.t("diagnostics.title")
     with (
-        ui.dialog() as dialog,
+        titled_dialog(dialog_title) as dialog,
         ui.card().classes("sf-card sf-diagnostics").mark("diagnostics-dialog"),
     ):
         with ui.row().classes("w-full items-center justify-between"):
-            ui.label(title if title is not None else i18n.t("diagnostics.title")).classes(
-                "sf-title"
-            )
-            ui.button(icon="close", on_click=dialog.close, color=None).props(
-                "flat dense round size=sm"
-            ).mark("diagnostics-dismiss")
+            heading(dialog_title, level=2, css_class="sf-title")
+            dismiss_button(dialog).mark("diagnostics-dismiss")
         ui.label(i18n.t("diagnostics.notice")).classes("sf-fineprint").mark("diagnostics-notice")
-        ui.textarea(value=text).props("readonly outlined autogrow").classes(
-            "sf-diagnostics-text"
-        ).mark("diagnostics-text")
-        status = ui.label("").classes("sf-fineprint").mark("diagnostics-status")
+        ui.textarea(value=text).props(
+            "readonly outlined autogrow " + aria_label(dialog_title)
+        ).classes("sf-diagnostics-text").mark("diagnostics-text")
+        status = (
+            ui.label("")
+            .classes("sf-fineprint")
+            .props("role=status aria-live=polite")
+            .mark("diagnostics-status")
+        )
 
         async def copy() -> None:
             copied = await writer.write_text(text)
