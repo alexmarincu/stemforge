@@ -28,11 +28,12 @@ The app is not a marketing site. There is no hero, no gradient, no glass, no pla
 no oversized display type, and no light theme. The one image in the shell is the Badge, an amber
 disc with four ink bars; it appears in the rail and in About.
 
-![The StemForge Workspace after a Separation: the left rail lists the demo Track and the main pane shows the transport with its Waveform strip, the Mixer card with four Stem rows, the Pitch & Speed card at 100%, and Outputs listing the Original, Vocals, and Instrumental.](docs/screenshots/workspace.png)
+![The StemForge Workspace after a Separation at v0.4.0: the left rail lists the demo Track and the main pane shows the transport with its Waveform strip and Section row, the Mixer card with four Stem rows, the Pitch & Speed card at 100%, and Outputs listing the Original, Vocals, and Instrumental.](docs/screenshots/workspace.png)
 
 *The Workspace after a Separation. The rail-and-detail shell keeps the Track list, the transport,
 and the Outputs card in one window; the Mixer card sits between the transport and the Pitch & Speed
-card, which sits at 100%. The Waveform strip fills the width under the play control.*
+card, which sits at 100%. The Waveform strip fills the width under the play control with the
+Section row beneath it.*
 
 ![The Pitch & Speed card set to plus three semitones and 90% Speed, the +3 · 90% version selected with the rendered Vocals and Instrumental listed, and the transport's Waveform strip above.](docs/screenshots/pitch.png)
 

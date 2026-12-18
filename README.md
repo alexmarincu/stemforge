@@ -5,10 +5,10 @@
 <h1 align="center">StemForge</h1>
 
 <p align="center">
-  <b>Local stem separation, a per-Stem Mixer, Pitch and Speed, and export.</b><br>
+  <b>Local stem separation, a per-Stem Mixer, Sections, Pitch and Speed, and export.</b><br>
   Take a song apart on your own machine: four or six stems, an Instrumental, a
-  per-Stem Mixer, and Render sets at any Pitch and Speed, with no account and no
-  upload.
+  per-Stem Mixer, Sections, and Render sets at any Pitch and Speed, with no account
+  and no upload.
 </p>
 
 <p align="center">
@@ -33,40 +33,49 @@
 StemForge is a desktop app for taking a song apart. Import an audio file — or a YouTube
 link — and StemForge separates the Track into four or six Stems, depending on the
 Separation model: vocals, drums, bass, and other, plus guitar and piano with Six stems.
-Vocals and Instrumental are the two primary outputs. From there you can shift Pitch by
-up to twelve semitones and set Speed from 50% to 150%: Pitch keeps the duration, Speed
-keeps the pitch and formants, and one Render captures both. Preview every version on the
-transport's Waveform strip and click or drag it to seek, balance the Stems with the
-Mixer's gain, mute, and solo, A/B the 100% Speed sets against the Original, and export
-WAV, FLAC, or MP3.
+Vocals and Instrumental are the two primary outputs.
+
+From there you can shift Pitch by up to twelve semitones and set Speed from 50% to 150%:
+Pitch keeps the duration, Speed keeps the pitch and formants, and one Render captures
+both in one Rubber Band pass. Preview every version on the transport's Waveform strip
+with its Playhead and Section handles. Set a Section's in and out points, play it once
+from In to Out, and export the span. Balance the Stems with the Mixer's gain, Mute, and
+Solo, A/B the 100% Speed sets against the Original, and export WAV, FLAC, or MP3 — one
+output, every output in a Batch export, a Section, or a Mixdown under the frozen Mixer
+state — with optional Peak normalize and one Export filename template.
+
+At launch with an empty Workspace, Restore offers the Tracks most recently open from the
+cache with each selected Output version. Keyboard shortcuts cover Space and seek, A/B,
+the visible Outputs, Mute and Solo on the Selected Stem, and `?` for the Keyboard
+shortcuts dialog.
 
 Everything runs on your machine. There is no account and no telemetry, and your audio
-is never uploaded. StemForge uses the network only to download a separation model
-once, after you accept the model notice, and — if you use YouTube import — to fetch the
-single video you ask for. YouTube import is consent-gated and can be turned off in
-Settings.
+is never uploaded. StemForge uses the network only to download a separation model's
+pinned weights after you accept the model notice — or to fetch the single YouTube video
+you ask for. YouTube import is consent-gated and can be turned off in Settings, and
+Settings → Separation models downloads or removes each model's weights.
 
 ## Screenshots
 
 <p align="center">
-  <img src="docs/screenshots/workspace.png" width="900" alt="The StemForge Workspace with the demo Track after a Separation: the transport's Waveform strip sits above the Mixer card's four Stem rows at 0.0 dB, the Pitch &amp; Speed card is at 100%, and Outputs lists the Original, Vocals, and Instrumental.">
+  <img src="docs/screenshots/workspace.png" width="900" alt="The StemForge Workspace at v0.4.0 with the demo Track after a Separation: the transport's Waveform strip and Section row sit above the Mixer card's four Stem rows at 0.0 dB, the Pitch &amp; Speed card is at 100%, and Outputs lists the Original, Vocals, and Instrumental.">
 </p>
 <p align="center">
-  <sub>The Workspace after a Separation: the Waveform strip fills the transport, the Mixer card lists the four Stems at neutral gain, the Pitch &amp; Speed card sits at 100%, and the primary outputs come first.</sub>
+  <sub>The Workspace after a Separation: the Waveform strip fills the transport above its Section row, the Mixer card lists the four Stems at neutral gain, the Pitch &amp; Speed card sits at 100%, and the primary outputs come first.</sub>
 </p>
 
 <p align="center">
   <img src="docs/screenshots/pitch.png" width="900" alt="The Pitch &amp; Speed card set to plus 3 semitones and 90% Speed, the +3 · 90% version selected in Outputs with the rendered Vocals and Instrumental listed at 0:22, and the transport's Waveform strip above.">
 </p>
 <p align="center">
-  <sub>A +3 semitone / 90% Speed Render, with the +3 · 90% version active; the Waveform strip shows that version's structure. A/B needs a Render set at 100% Speed, so neither side is lit here.</sub>
+  <sub>A +3 semitone / 90% Speed Render, with the +3 · 90% version active; the Waveform strip shows that version's structure and Outputs marks it level-adjusted −2.9 dB. A/B needs a Render set at 100% Speed, so neither side is lit here.</sub>
 </p>
 
 <p align="center">
   <img src="docs/screenshots/mixer.png" width="900" alt="The Mixer on the +3 · 90% Render: the Mixer toggle is active, now-playing reads Mixer · +3 · 90%, Vocals is soloed in amber at +3.0 dB, Drums sits at −2.0 dB, Bass at +1.5 dB, Other at 0.0 dB, and the Waveform strip is dimmed for the Mixer source.">
 </p>
 <p align="center">
-  <sub>The Mixer on the +3 · 90% Render: solo Vocals and trim Drums and Bass with per-Stem gain. The Waveform strip dims because the temporary mix has no envelope of its own. The Mixer is session-only and per Track, and it never rewrites an Artifact.</sub><br>
+  <sub>The Mixer on the +3 · 90% Render: solo Vocals and shape Drums and Bass with per-Stem Mixer gain. The Waveform strip dims because the temporary mix has no envelope of its own. The Mixer is session-only and per Track; it shapes Preview and a Mixdown and never rewrites an Artifact.</sub><br>
   <sub>Screenshots use a synthesised demo track.</sub>
 </p>
 
@@ -78,7 +87,7 @@ Settings.
       <h3>Four or six stems, two headline outputs</h3>
       Standard and Fine-tuned produce vocals, drums, bass, and other; Six stems adds
       guitar and piano. Vocals and Instrumental are presented first; the remaining
-      stems are one click away.
+      Stems are one click away.
     </td>
     <td width="33%" valign="top">
       <h3>Pitch &amp; Speed</h3>
@@ -88,10 +97,33 @@ Settings.
       only at 100% Speed.
     </td>
     <td width="33%" valign="top">
-      <h3>Listen before you commit</h3>
-      Preview any Artifact, set per-Stem gain, mute, or solo in the Mixer, A/B
-      against the Original or the newest Render at 100% Speed, then export
-      through a native save dialog.
+      <h3>Listen and shape</h3>
+      Preview any Artifact, set per-Stem Mixer gain, Mute, or Solo, A/B against the
+      Original or the newest Render at 100% Speed, and export a single output, a
+      Batch export, a Section, or a Mixdown through a native save dialog.
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top">
+      <h3>Waveform and Sections</h3>
+      The Waveform strip draws each Artifact's peak envelope with a Playhead and
+      Section handles. Set in and out points on one Output version, play once from
+      In to Out, and export the span. Loop is deferred.
+    </td>
+    <td width="33%" valign="top">
+      <h3>Export filename template and Peak normalize</h3>
+      One Settings template with <code>{track}</code>, <code>{output}</code>,
+      <code>{version}</code>, <code>{pitch}</code>, <code>{speed}</code>, and
+      <code>{section}</code> tokens names every Export except Save original.
+      Optional Peak normalize scales the written copy to −1 dBFS sample peak; a
+      Batch export shares one gain.
+    </td>
+    <td width="33%" valign="top">
+      <h3>Restore and Keyboard shortcuts</h3>
+      At launch, Restore offers the Tracks most recently open from the cache with
+      their selected Output versions. Keyboard shortcuts cover transport, A/B,
+      Outputs, Mute and Solo, and <code>?</code>; Settings → Behaviour turns them
+      off.
     </td>
   </tr>
   <tr>
@@ -104,23 +136,27 @@ Settings.
     <td width="33%" valign="top">
       <h3>Offline by design</h3>
       No account, no telemetry, no upload. The only network use is a model
-      download and an import you explicitly ask for.
+      weight download and an import you explicitly ask for.
     </td>
     <td width="33%" valign="top">
       <h3>Jobs you can see and stop</h3>
-      Every import, Separation, Render, and Export reports progress and can be
-      cancelled. Recent files and the cache are managed in Settings.
+      Every Import, Separation, Render, Mixdown, and Export reports progress and
+      can be cancelled. Recent files, Restore, and the cache are managed in
+      Settings.
     </td>
   </tr>
 </table>
 
 ## Good to know
 
-- **The separation models are separate downloads with no granted licence.** StemForge
-  bundles the app, not the weights. A Separation downloads the pinned weights for its
-  chosen model — about 84 MB for Standard, 336 MB for Fine-tuned, and 55 MB for Six
-  stems — after a separate notice. The Demucs author says the weights' licence is not
-  clear and likely non-commercial, because the training data included research-only
+- **The Separation models are separate downloads with no granted licence.** StemForge
+  bundles the app, not the weights. Standard (`htdemucs`) downloads about 84 MB,
+  Fine-tuned (`htdemucs_ft`) about 336 MB, and Six stems (`htdemucs_6s`) about 55 MB
+  after a separate notice. Settings → Separation models lists each model's installed
+  state and sizes, downloads absent weights through the install Job, and removes
+  installed weights; removal is refused while a Job is queued or running and never
+  deletes committed Stems or Separations. The Demucs author says the weights' licence is
+  not clear and likely non-commercial, because the training data included research-only
   MusDB material.
 - **YouTube import is deliberately narrow.** One public, non-age-gated video per
   import, with no playlists, channels, accounts, or cookies. You confirm you have the
@@ -130,10 +166,24 @@ Settings.
 - **It runs on the CPU.** A long track takes minutes, not seconds, and progress and
   cancellation stay available throughout.
 - **The Workspace is a session, not a project library.** Tracks and their Artifacts
-  live in a cache that survives restarts; the list of open Tracks does not.
-- **The Mixer is a session setting.** Gain, mute, and solo are per Track and reset
-  when the app closes; they shape Preview only and never change an Artifact or an
-  Export.
+  live in a cache that survives restarts. On launch with an empty Workspace, Restore
+  offers the Tracks most recently open (up to 50, newest first) and reopens them from
+  committed cache manifests with each selected Output version. Restore stores no audio,
+  names, folders, tags, search, or Mixer state, and clearing it never deletes cached
+  audio.
+- **Mixer state, Sections, and the Selected Stem are session-only.** Mixer gain, Mute,
+  and Solo are per Track and reset when the app closes; they shape Preview and a
+  Mixdown only and never rewrite an Artifact or the Artifact set's presentation gain.
+  A Section belongs to one Output version and clears when the version changes; Play
+  stops once at Out, and Loop is deferred.
+- **Peak normalize targets sample peak, not loudness.** It scales only the copy an
+  Export writes so its loudest sample reaches −1 dBFS; true-peak metering, LUFS, and a
+  limiter are absent, and MP3 can decode slightly above the target.
+- **Accessibility is part of the shell.** Controls expose names, roles, and states;
+  focus order follows the layout; dialogs trap focus; Job state changes are announced;
+  reduced motion is honoured; and shipped text clears WCAG AA contrast. Two follow-ups
+  remain tracked: Linux speech gaps with WebKitGTK 2.54.4 and Orca 51.2 (#226) and
+  focus retention across some re-renders and dialog closes (#225).
 - **On Linux, Preview needs the GStreamer stack.** Without it StemForge still separates
   and exports, announces the degraded mode in the app, and never fails silently.
 
@@ -188,24 +238,29 @@ corresponding-source archive; see [Licence and source](#licence-and-source).
 ## How it works
 
 StemForge is a Python application: NiceGUI for the interface, pywebview for the native
-window, Demucs for Separation, Rubber Band for Pitch and Speed, and FFmpeg for decoding
-and export. Separation runs in a separate worker process, and one queue serialises every
-Job so the window stays responsive.
+window, Demucs for Separation, Rubber Band for Pitch and Speed, and FFmpeg for decoding,
+export, and the temporary Mixer mix. Separation runs in a separate worker process, and
+one queue serialises every Job so the window stays responsive.
 
 1. **Import** decodes a Source once into a canonical stereo 44.1 kHz float32 WAV in
-   the cache. The original file is kept untouched.
-2. **Separation** sends overlapping 8-minute blocks to the chosen model in the
-   worker, crossfades the overlaps, and writes its four or six Stems plus the
-   Instrumental.
+   the cache. The native file is kept untouched.
+2. **Separation** sends overlapping 8-minute blocks to the chosen model in the worker,
+   crossfades the overlaps, writes its four or six Stems plus the Instrumental, and
+   records one peak-envelope Waveform sidecar per output.
 3. **Render** applies one Pitch and Speed pair to the original Track or all of its
    Stems in one Rubber Band pass: Pitch keeps the duration, Speed keeps the pitch and
-   formants, and the original is never modified.
-4. **Export** copies an Artifact to a location you choose through a native save
-   dialog. An Artifact never overwrites the source audio.
+   formants, and the original is never modified. One pair makes one Render set and one
+   Output version.
+4. **Export** copies an Artifact, or derives a copy at export time, to a location you
+   choose through a native save dialog: a single output, a Batch export, a Section, or
+   a Mixdown, with optional Peak normalize and the Export filename template. Derived
+   copies are never cached, and an Export never overwrites the source audio or an
+   existing file.
 
-The Mixer shapes Preview without touching that pipeline: per-Stem gain, mute, and solo
-are summed into a temporary lossless file and played through the same transport.
-Artifacts, manifests, and Exports never see the Mixer state.
+The Mixer shapes Preview and a Mixdown without touching that pipeline: per-Stem gain,
+Mute, and Solo are summed into a temporary lossless file for Preview, and a Mixdown
+stages its own mix inside the Export Job. The Waveform strip draws the manifest-listed
+peak envelopes, and Restore rebuilds Tracks from committed cache manifests.
 
 The [architecture decision records](docs/adr/) explain why the pipeline looks like
 this, from the canonical audio format to the one-worker job queue.
@@ -252,7 +307,7 @@ tests exercise torch and Demucs. Bundle and installer builds live in
 | Path | What it covers |
 |---|---|
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | How the system is put together: packages, Jobs, the worker boundary, deployment, and crosscutting rules. |
-| [`GLOSSARY.md`](GLOSSARY.md) | The shared vocabulary: Track, Stem, Instrumental, Separation, Mixer, Pitch shift, Speed, Render, Render set, Artifact, Export. |
+| [`GLOSSARY.md`](GLOSSARY.md) | The shared vocabulary: Track, Stem, Instrumental, Separation, Separation model, Mixer, Pitch shift, Speed, Waveform, Section, Mixdown, Render, Render set, Artifact, Export. |
 | [`DESIGN.md`](DESIGN.md) | The app shell's visual language: palette, typography, component patterns, layout, and the agent checklist. |
 | [`docs/adr/`](docs/adr/) | Accepted architecture decisions and their consequences. |
 | [`scripts/check.sh`](scripts/check.sh) | The local CI gate. |

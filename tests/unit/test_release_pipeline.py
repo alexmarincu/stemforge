@@ -934,13 +934,36 @@ def test_release_notes_name_the_shipped_yt_dlp_and_unsigned_caveat() -> None:
 def test_release_notes_name_the_headline_capabilities() -> None:
     text = release_notes.render(REPO_ROOT)
 
-    assert "**No console windows on Windows:**" in text
-    assert "**A sharp Windows icon:**" in text
-    assert "**Everything from 0.3.0 carries forward:**" in text
-    assert "`CREATE_NO_WINDOW`" in text
+    for headline in (
+        "**Speed and one Render pair:**",
+        "**Mixer:**",
+        "**Waveform:**",
+        "**Sections:**",
+        "**Mixdown:**",
+        "**Export filename template:**",
+        "**Peak normalize:**",
+        "**Restore:**",
+        "**Keyboard shortcuts:**",
+        "**Separation model management:**",
+        "**Accessibility:**",
+        "**Windows packaging and export fixes:**",
+        "**Everything from 0.3.1 carries forward:**",
+    ):
+        assert headline in text
     assert "Standard" in text
     assert "Fine-tuned" in text
     assert "Six stems" in text
+    assert "Loop is deferred" in text
+
+
+def test_release_notes_drop_the_pre_mixer_limitations() -> None:
+    text = release_notes.render(REPO_ROOT)
+
+    assert "No loudness normalization, waveform display, or stem mixer." not in text
+    assert "Preview is MP3 192;" not in text
+    assert "48 kHz sources are resampled to 44.1 kHz, including untouched exports" not in text
+    assert "2.54.4 and Orca 51.2 (#226)" in text
+    assert "whose branch-tip fix is automated-tested only" in text
 
 
 def test_release_notes_name_every_pinned_model_download() -> None:
