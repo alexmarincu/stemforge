@@ -18,7 +18,7 @@ the vendor set. The bundle assembly and the licence/source generator consume it;
 
 | Field | Meaning |
 |---|---|
-| `version` | The substring `preflight` matches against the tool's version output. FFmpeg uses `n9.0.2-57-gd838f9f9ae`; Rubber Band uses `4.0.0`; Deno `2.9.8`; libsndfile records `1.2.2` without a runtime probe. |
+| `version` | The substring `preflight` matches against the tool's version output. FFmpeg uses `n9.1-55-g7b14643730`; Rubber Band uses `4.0.0`; Deno `2.9.8`; libsndfile records `1.2.2` without a runtime probe. |
 | `version_flag` | `-version` for FFmpeg/ffprobe, `--version` for Rubber Band/Deno, `null` for a shared library. |
 | `license` | SPDX expression of the shipped build. |
 | `license_texts` | Files the licence generator places under `LICENSES/<component>/`. |
