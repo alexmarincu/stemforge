@@ -27,7 +27,7 @@ suite. No screenshot asset is committed.
 
 | Item | Value |
 | --- | --- |
-| Operator | Alex (human listening pass pending; mechanical rows captured by the agent) |
+| Operator | Alex (listening confirmation on 2026-12-18; mechanical rows captured by the agent on 2026-12-17) |
 | Date | 2026-12-17 |
 | System | Archcraft rolling, Linux kernel `7.3.6-arch1-2`, x86_64 |
 | CPU / RAM | Intel Core i7-4800MQ (8 threads) / 23 GiB |
@@ -109,6 +109,14 @@ Status codes: **Pass**; **Pass + fixed** (defect found and fixed in `afdadda`); 
 (configured and exposed correctly, but the Linux screen reader does not present it —
 see #226). Orca's debug log recorded every SPEECH OUTPUT; the AT-SPI watcher recorded
 focus and state events.
+
+Operator listening confirmation (2026-12-18, real `:0` session, final Bundle and probe
+home): the Restore dialog and page text were audible and intelligible; the rail, Tracks,
+Recent rows, transport playback, Mixer, Pitch & Speed, Section, Separation gate, Export
+sheet, Settings controls, and dialog focus return all sounded right ("all fine" / "rest
+is ok"). The operator independently confirmed that the inline error message was **not**
+spoken, matching the **Platform** row for alerts (#226). The error was the only defect
+the operator reported during the listening session.
 
 | ID | Observed | Status |
 | --- | --- | --- |
@@ -308,7 +316,7 @@ Not run yet; see **Host → Windows**. When the boot session happens:
 
 | Criterion | Status |
 | --- | --- |
-| Orca pass on the packaged Linux Bundle covers every listed surface | Met on Linux for all surfaces; announcements are platform-blocked (#226); live UI YouTube import and model download/install not exercised (limits) |
+| Orca pass on the packaged Linux Bundle covers every listed surface | Met on Linux for all surfaces (operator confirmed 2026-12-18); announcements are platform-blocked (#226); live UI YouTube import and model download/install not exercised (limits) |
 | Keyboard-only traversal confirms focus visibility, order, dialog trap/return, no keyboard trap | Met on Linux after fixes; dialogs now trap and return focus; remaining focus-loss cases are #225 |
 | Every shipped text pair measured and clears AA or is a documented exception | Met for text pairs after fixes; no exceptions remain; non-text contrast is out of scope |
 | NVDA on Windows when a host is available | Pending the dual-boot session; section and procedure ready |
@@ -342,9 +350,9 @@ architecture or data decision changed.
   listening pass; the Job announcements row is platform-blocked anyway (#226).
 - The local Bundle used `--skip-host-abi` (vendor Rubber Band targets this host);
   the CI 22.04 Bundle was not downloaded for the Linux pass.
-- The human listening confirmation and the Windows boot session are still pending
-  at the time of this commit; the mechanical evidence above is captured and the
-  speech rows will be confirmed/signed in the operator's session.
+- The Linux human listening confirmation was made on 2026-12-18 (operator: text
+  audible and intelligible; inline error not spoken, matching #226). The Windows
+  boot session is still pending.
 
 ## Domain docs
 
