@@ -634,8 +634,8 @@ def test_bundle_check_verifies_tools_and_locks(tmp_path: Path) -> None:
         json.dumps(
             {
                 "components": {
-                    "ffmpeg": {"version": "9.0.2"},
-                    "ffprobe": {"version": "9.0.2"},
+                    "ffmpeg": {"version": "9.1"},
+                    "ffprobe": {"version": "9.1"},
                     "rubberband": {"version": "4.0.0"},
                     "deno": {"version": "2.9.8"},
                 }
@@ -645,8 +645,8 @@ def test_bundle_check_verifies_tools_and_locks(tmp_path: Path) -> None:
     )
 
     versions = {
-        "ffmpeg": "ffmpeg version n9.0.2-982-g836df4e858",
-        "ffprobe": "ffprobe version n9.0.2-982-g836df4e858",
+        "ffmpeg": "ffmpeg version n9.1-55-g7b14643730",
+        "ffprobe": "ffprobe version n9.1-55-g7b14643730",
         "rubberband": "Rubber Band 4.0.0",
         "deno": "deno 2.9.8 (stable)",
     }
@@ -918,8 +918,8 @@ def test_read_vendor_lock_versions_reads_the_packaged_lock() -> None:
     )
 
     assert versions == {
-        "ffmpeg": "n9.0.2-982-g836df4e858",
-        "ffprobe": "n9.0.2-982-g836df4e858",
+        "ffmpeg": "n9.1-55-g7b14643730",
+        "ffprobe": "n9.1-55-g7b14643730",
         "rubberband": "4.0.0",
         "deno": "2.9.8",
     }

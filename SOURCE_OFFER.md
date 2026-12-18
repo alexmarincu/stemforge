@@ -35,8 +35,8 @@ physically performing source distribution.
 
 | Component | Version | Licence | Targets | Archive | SHA-256 |
 |---|---|---|---|---|---|
-| `ffmpeg` | `n9.0.2-982-g836df4e858` | `GPL-3.0-or-later` | linux-x86_64 | https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-27-12-42/ffmpeg-n9.0.2-982-g836df4e858-linux64-gpl-9.0.tar.xz | `a236601b679237dece06c8dbf1662cdb138f197c8109c9fa4ae5f0e884d61ffb` |
-| `ffmpeg` | `n9.0.2-982-g836df4e858` | `GPL-3.0-or-later` | windows-x64 | https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-27-12-42/ffmpeg-n9.0.2-982-g836df4e858-win64-gpl-9.0.zip | `a9c7e217d2fdbac732c90aa080bda550a75240f2c290ecb7d09cc78a5ef17679` |
+| `ffmpeg` | `n9.1-55-g7b14643730` | `GPL-3.0-or-later` | linux-x86_64 | https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-18-12-47/ffmpeg-n9.1-55-g7b14643730-linux64-gpl-9.1.tar.xz | `9932eca5825b9d43d00e653fe17f249c3aa6730ff8e0c3dfb17273de10f7e66b` |
+| `ffmpeg` | `n9.1-55-g7b14643730` | `GPL-3.0-or-later` | windows-x64 | https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-18-12-47/ffmpeg-n9.1-55-g7b14643730-win64-gpl-9.1.zip | `b626f16e52fa370bd65dea03f2dd1e92bd25dc576d284416a7cdad56f2a11522` |
 | `deno` | `2.9.8` | `MIT` | linux-x86_64 | https://github.com/denoland/deno/releases/download/v2.9.8/deno-x86_64-unknown-linux-gnu.zip | `e890975bc2549807bbcc0b584ffafda72cc7c93349dd99c80483dd784f6c4609` |
 | `deno` | `2.9.8` | `MIT` | windows-x64 | https://github.com/denoland/deno/releases/download/v2.9.8/deno-x86_64-pc-windows-msvc.zip | `cba84b26e0df5ae7f74fc66b86a95b866872a86292ebd84fa1e959927edd93bf` |
 | `rubberband` | `4.0.0` | `GPL-2.0-or-later` | linux-x86_64, windows-x64 | https://github.com/breakfastquay/rubberband/archive/refs/tags/v4.0.0.tar.gz | `24300f48a8014b7c863b573a9647e61b1b19b37875e2cdd92005e64c6424d266` |
@@ -44,10 +44,10 @@ physically performing source distribution.
 
 The source bundle also contains:
 
-- FFmpeg at version commit `836df4e858` and every external library named
+- FFmpeg at version commit `7b14643730` and every external library named
   by the shipped `ffmpeg -buildconf`, at the `SCRIPT_COMMIT` recorded in
   FFmpeg-Builds' pinned build scripts;
-- FFmpeg-Builds' build scripts at `autobuild-2026-11-27-12-42`;
+- FFmpeg-Builds' build scripts at `autobuild-2026-12-18-12-47`;
 - Rubber Band at tag `v4.0.0` and libsndfile `1.2.2`, built with their
   exact recorded configure lines (see each `LICENSES/*/BUILDINFO.txt`);
 - `lameenc` 1.9.0 at commit `77aba334` and LAME 4.0

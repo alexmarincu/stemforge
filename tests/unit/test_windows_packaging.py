@@ -525,8 +525,8 @@ def _synthetic_lock(tmp_path: Path, *, ffmpeg_sha: str | None = None) -> Path:
     components = {
         name: {
             "version": {
-                "ffmpeg": "n9.0.2",
-                "ffprobe": "n9.0.2",
+                "ffmpeg": "n9.1",
+                "ffprobe": "n9.1",
                 "deno": "2.9.8",
                 "rubberband": "4.0.0",
                 "libsndfile": "1.2.2",

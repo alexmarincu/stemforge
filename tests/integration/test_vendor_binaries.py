@@ -151,7 +151,7 @@ def test_the_vendor_set_contains_no_model_weights() -> None:
 
 def test_ffmpeg_and_ffprobe_report_the_locked_version() -> None:
     expected = str(_component("ffmpeg")["version"])
-    assert expected.startswith("n9.0.2")
+    assert expected.startswith("n9.1")
     for name in ("ffmpeg", "ffprobe"):
         output = _version_output(VENDOR / _tool(name), "-version")
         assert expected.removeprefix("n") in output

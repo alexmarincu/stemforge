@@ -29,8 +29,8 @@ COMPONENTS = (*TOOLS, "libsndfile")
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
 PINNED_VERSIONS = {
-    "ffmpeg": "n9.0.2-982-g836df4e858",
-    "ffprobe": "n9.0.2-982-g836df4e858",
+    "ffmpeg": "n9.1-55-g7b14643730",
+    "ffprobe": "n9.1-55-g7b14643730",
     "rubberband": "4.0.0",
     "deno": "2.9.8",
     "libsndfile": "1.2.2",
@@ -49,24 +49,24 @@ PINNED_LICENCES = {
 # a prebuilt one.
 PINNED_ARCHIVES = {
     ("ffmpeg", "linux-x86_64"): (
-        "ffmpeg-n9.0.2-982-g836df4e858-linux64-gpl-9.0.tar.xz",
-        62_627_364,
-        "a236601b679237dece06c8dbf1662cdb138f197c8109c9fa4ae5f0e884d61ffb",
+        "ffmpeg-n9.1-55-g7b14643730-linux64-gpl-9.1.tar.xz",
+        64_498_984,
+        "9932eca5825b9d43d00e653fe17f249c3aa6730ff8e0c3dfb17273de10f7e66b",
     ),
     ("ffmpeg", "windows-x64"): (
-        "ffmpeg-n9.0.2-982-g836df4e858-win64-gpl-9.0.zip",
-        198_451_723,
-        "a9c7e217d2fdbac732c90aa080bda550a75240f2c290ecb7d09cc78a5ef17679",
+        "ffmpeg-n9.1-55-g7b14643730-win64-gpl-9.1.zip",
+        204_452_624,
+        "b626f16e52fa370bd65dea03f2dd1e92bd25dc576d284416a7cdad56f2a11522",
     ),
     ("ffprobe", "linux-x86_64"): (
-        "ffmpeg-n9.0.2-982-g836df4e858-linux64-gpl-9.0.tar.xz",
-        62_627_364,
-        "a236601b679237dece06c8dbf1662cdb138f197c8109c9fa4ae5f0e884d61ffb",
+        "ffmpeg-n9.1-55-g7b14643730-linux64-gpl-9.1.tar.xz",
+        64_498_984,
+        "9932eca5825b9d43d00e653fe17f249c3aa6730ff8e0c3dfb17273de10f7e66b",
     ),
     ("ffprobe", "windows-x64"): (
-        "ffmpeg-n9.0.2-982-g836df4e858-win64-gpl-9.0.zip",
-        198_451_723,
-        "a9c7e217d2fdbac732c90aa080bda550a75240f2c290ecb7d09cc78a5ef17679",
+        "ffmpeg-n9.1-55-g7b14643730-win64-gpl-9.1.zip",
+        204_452_624,
+        "b626f16e52fa370bd65dea03f2dd1e92bd25dc576d284416a7cdad56f2a11522",
     ),
     ("deno", "linux-x86_64"): (
         "deno-x86_64-unknown-linux-gnu.zip",
