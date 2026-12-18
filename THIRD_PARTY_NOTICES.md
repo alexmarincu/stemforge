@@ -47,7 +47,10 @@ the components.
 FFmpeg and ffprobe are built by [FFmpeg-Builds](https://github.com/FFmpeg-Builds/FFmpeg-Builds)
 as the GPL static variant, release `autobuild-2026-12-18-12-47`, version
 `n9.1-55-g7b14643730`. The shipped `ffmpeg -buildconf` output is captured by
-the release build into `LICENSES/ffmpeg/BUILDINFO.txt`.
+the release build into `LICENSES/ffmpeg/BUILDINFO.txt`. The pinned release
+archives are mirrored in a project-controlled release asset, with the upstream
+URLs recorded in `packaging/vendor.lock.json`, so upstream pruning does not
+break a build.
 
 The GPL build statically includes, among others, `libmp3lame` (LGPL-2.1),
 `librubberband` (GPL-2.0-or-later), `libx264` and `libx265` (GPL-2.0-or-later),

@@ -35,12 +35,16 @@ physically performing source distribution.
 
 | Component | Version | Licence | Targets | Archive | SHA-256 |
 |---|---|---|---|---|---|
-| `ffmpeg` | `n9.1-55-g7b14643730` | `GPL-3.0-or-later` | linux-x86_64 | https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-18-12-47/ffmpeg-n9.1-55-g7b14643730-linux64-gpl-9.1.tar.xz | `9932eca5825b9d43d00e653fe17f249c3aa6730ff8e0c3dfb17273de10f7e66b` |
-| `ffmpeg` | `n9.1-55-g7b14643730` | `GPL-3.0-or-later` | windows-x64 | https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-18-12-47/ffmpeg-n9.1-55-g7b14643730-win64-gpl-9.1.zip | `b626f16e52fa370bd65dea03f2dd1e92bd25dc576d284416a7cdad56f2a11522` |
+| `ffmpeg` | `n9.1-55-g7b14643730` | `GPL-3.0-or-later` | linux-x86_64 | https://github.com/alexmarincu/stemforge/releases/download/archive-pins-2026-12-18/ffmpeg-n9.1-55-g7b14643730-linux64-gpl-9.1.tar.xz | `9932eca5825b9d43d00e653fe17f249c3aa6730ff8e0c3dfb17273de10f7e66b` |
+| `ffmpeg` | `n9.1-55-g7b14643730` | `GPL-3.0-or-later` | windows-x64 | https://github.com/alexmarincu/stemforge/releases/download/archive-pins-2026-12-18/ffmpeg-n9.1-55-g7b14643730-win64-gpl-9.1.zip | `b626f16e52fa370bd65dea03f2dd1e92bd25dc576d284416a7cdad56f2a11522` |
 | `deno` | `2.9.8` | `MIT` | linux-x86_64 | https://github.com/denoland/deno/releases/download/v2.9.8/deno-x86_64-unknown-linux-gnu.zip | `e890975bc2549807bbcc0b584ffafda72cc7c93349dd99c80483dd784f6c4609` |
 | `deno` | `2.9.8` | `MIT` | windows-x64 | https://github.com/denoland/deno/releases/download/v2.9.8/deno-x86_64-pc-windows-msvc.zip | `cba84b26e0df5ae7f74fc66b86a95b866872a86292ebd84fa1e959927edd93bf` |
 | `rubberband` | `4.0.0` | `GPL-2.0-or-later` | linux-x86_64, windows-x64 | https://github.com/breakfastquay/rubberband/archive/refs/tags/v4.0.0.tar.gz | `24300f48a8014b7c863b573a9647e61b1b19b37875e2cdd92005e64c6424d266` |
 | `libsndfile` | `1.2.2` | `LGPL-2.1-or-later` | linux-x86_64, windows-x64 | https://github.com/libsndfile/libsndfile/releases/download/1.2.2/libsndfile-1.2.2.tar.xz | `3799ca9924d3125038880367bf1468e53a1b7e3686a934f098b7e1d286cdb80e` |
+
+An archive URL served from the StemForge release page is a
+project-controlled mirror of the upstream archive; the original URL is
+recorded as `upstream_url` in `packaging/vendor.lock.json`.
 
 The source bundle also contains:
 

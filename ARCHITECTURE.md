@@ -950,11 +950,18 @@ The vendor tree is pinned by [`packaging/vendor.lock.json`](packaging/vendor.loc
 per target, it records the archive URL, size, SHA-256, the files to extract, and each
 extracted file's hash. `scripts/vendor-fetch.sh` (and the PowerShell equivalent) verifies
 before use. Preflight additionally runs each tool and compares its reported version with
-the lock.
+the lock. Archives whose upstream may prune or rotate (the FFmpeg-Builds build and the
+WebView2 bootstrapper) are served from project-controlled release mirrors, with the
+original download preserved as `upstream_url` in the lock. `scripts/check_pins.py`
+cold-downloads every pinned vendor, AppImage, WebView2, and model artifact and verifies
+its size and SHA-256; the weekly `pins.yml` workflow runs it and opens an issue on
+failure. The weekly `release-rehearsal.yml` workflow runs the release-only licence,
+release-notes, and third-party source-bundle path on the project interpreter without
+touching a GitHub Release.
 
 | Tool | Version | Licence | Notes |
 |---|---|---|---|
-| FFmpeg and ffprobe | `n9.1-55-g7b14643730` | GPL-3.0-or-later | Static GPL build from FFmpeg-Builds; the build configuration is recorded in `LICENSES/ffmpeg/BUILDINFO.txt`. |
+| FFmpeg and ffprobe | `n9.1-55-g7b14643730` | GPL-3.0-or-later | Mirrored static GPL build from FFmpeg-Builds; the build configuration is recorded in `LICENSES/ffmpeg/BUILDINFO.txt`. |
 | Rubber Band | 4.0.0 | GPL-2.0-or-later | CLI built from the pinned tag. |
 | libsndfile | 1.2.2 | LGPL-2.1-or-later | Co-located with Rubber Band; the Linux loader needs `LD_LIBRARY_PATH` or the `$ORIGIN` rpath. |
 | Deno | 2.9.8 | MIT | JavaScript runtime for yt-dlp's EJS support. |

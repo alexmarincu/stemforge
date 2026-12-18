@@ -1,0 +1,102 @@
+name: Release rehearsal
+
+# The tag workflow is the first place release-only code runs. This rehearsal
+# exercises the release tooling on main on a schedule and on pull requests that
+# change release inputs, using the project interpreter and the same source-bundle
+# commands as release.yml. It only reads the repository and never creates,
+# edits, uploads, or publishes a GitHub Release.
+
+on:
+  schedule:
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - packaging/release.toml
+      - packaging/vendor.lock.json
+      - packaging/vendor/SOURCES.md
+      - packaging/licenses/native.toml
+      - packaging/linux/appimage.lock.json
+      - packaging/windows/webview2.lock.json
+      - scripts/fetch_sources.py
+      - scripts/generate_notices.py
+      - scripts/release_assets.py
+      - scripts/release_notes.py
+      - scripts/verify-release.sh
+      - src/stemforge/__init__.py
+      - tests/unit/test_release_pipeline.py
+      - tests/unit/test_notices.py
+      - .github/workflows/release.yml
+      - .github/workflows/release-rehearsal.yml
+
+concurrency:
+  group: release-rehearsal-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  rehearsal:
+    name: release rehearsal (ubuntu-24.04)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          python-version: "3.14"
+          enable-cache: true
+      - name: Install the locked release environment
+        run: uv sync --frozen
+      - name: Run the release URL and licence-tree gates
+        run: |
+          uv run --frozen python scripts/generate_notices.py --check-release
+          uv run --frozen python scripts/generate_notices.py --check
+      - name: Render the release notes
+        run: |
+          mkdir -p build/reports
+          uv run --frozen python scripts/release_notes.py \
+            --output build/reports/release-notes.md
+      - name: Install zstd
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends zstd
+      - name: Cache the pinned source archives for the rehearsal
+        uses: actions/cache@v4
+        with:
+          path: build/sources-cache
+          key: rehearsal-sources-${{ hashFiles('packaging/vendor.lock.json', 'packaging/vendor/SOURCES.md') }}
+      - name: Build and verify the third-party corresponding-source bundle
+        run: |
+          set -euo pipefail
+          version="$(uv run --frozen python -c 'import stemforge; print(stemforge.__version__)')"
+          mkdir -p build/sources-cache dist
+          output="dist/StemForge-${version}-third-party-sources.tar.zst"
+          uv run --no-project --python 3.14 python scripts/fetch_sources.py \
+            --lock packaging/vendor.lock.json \
+            --sources-md packaging/vendor/SOURCES.md \
+            --root . \
+            --version "$version" \
+            --cache build/sources-cache \
+            --output "$output"
+          uv run --no-project --python 3.14 python scripts/fetch_sources.py \
+            --lock packaging/vendor.lock.json \
+            --sources-md packaging/vendor/SOURCES.md \
+            --root . \
+            --version "$version" \
+            --cache build/sources-cache \
+            --output "$output" \
+            --verify
+      - name: Run the release pipeline contracts
+        run: |
+          uv run --frozen pytest -q tests/unit/test_release_pipeline.py tests/unit/test_vendor_lock.py
+          uv run --frozen pytest -q -m licensing tests/unit/test_notices.py
+      - name: Keep the rehearsal reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-rehearsal-reports
+          path: build/reports/
+          if-no-files-found: warn
+          retention-days: 7
