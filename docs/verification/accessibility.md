@@ -44,11 +44,18 @@ suite. No screenshot asset is committed.
 
 ### Windows
 
-Pending. The Windows host is a dual-boot PC that is booted rarely; the NVDA pass is
-scheduled for a dedicated boot session on the branch-tip **Portable build** produced
-by `windows-bundle.yml` (artifact `windows-bundle-binaries`, 7-day retention). The
-repeatable procedure and scenario list are in the session sheet staged on the shared
-drive; this section is filled after that session.
+| Item | Value |
+| --- | --- |
+| Operator | Alex |
+| Date | 2026-12-18 |
+| System | Windows 10 Pro 23H2, OS Build 22631.2715, x64 |
+| WebView2 | Evergreen Runtime 159.0.4402.55 |
+| Display | 100% scaling |
+| Audio devices | IDT High Definition Audio CODEC; USB Audio Device; NVIDIA High Definition Audio |
+| NVDA | 2026.3.2 portable (installer `nvda_2026.3.2.exe`, SHA-256 `daf2abfe6f94ba4cb842d39f1a65224a6c6954ad1cb965332d554b70169bd13e`; log `nvda-a11y.log`) |
+| Bundle | `StemForge-0.3.1-win64-portable.zip` (370,423,695 B, SHA-256 `0b776a5cf6c12e33730dc78b0c583ea910de0999eb1141b19384bc22817ed4ce`) from CI run [50264786985](https://github.com/alexmarincu/stemforge/actions/runs/50264786985) on `ci/windows-webview2-pin-222` commit `4f7a24f` |
+| Build note | The accessibility branch is `7a81c36`; the only difference on the verification branch is the WebView2 bootstrapper pin refresh (`packaging/windows/webview2.lock.json` and its unit pin) after Microsoft rotated the fwlink download, which failed the first Windows run. The portable ZIP app payload is the accessibility branch build. |
+| Probe home | Staged copy of the Linux probe home on the shared drive (`stemforge` home via `STEMFORGE_HOME`); the operator imported `Clip30.wav` and ran a real Standard Separation offline from the staged `htdemucs` weights |
 
 ## Probe home
 
@@ -293,24 +300,33 @@ Filed follow-ups (structural, with reasons):
   on `--panel`, passes AA) rather than `--text`; noted here as an off-palette pair
   for a cosmetic follow-up if a token pass touches Quasar fields.
 
-## Gate — Windows NVDA
+## Results — Windows (Portable build `StemForge-0.3.1-win64-portable`, NVDA 2026.3.2)
 
-Not run yet; see **Host → Windows**. When the boot session happens:
+The operator ran the boot session with `Prepare-NVDA.cmd` + `Start-Pass.cmd` on the
+shared drive and filled `Windows-Results.txt`; `nvda-a11y.log` (497 KB, 1,288 spoken
+utterances) is the corroboration log. Operator sign-off: **alex / 18.12.2026**.
 
-1. Dispatch `windows-bundle.yml` on `spec/136-accessibility-pass` with
-   `upload_binaries=true` (artifact retention 7 days), download the **Portable
-   build** ZIP, and place it with the staging folder on the shared NTFS drive
-   (`/mnt/shared-drive/sf-a11y-222`). Record the CI run, commit, and ZIP SHA-256.
-2. Run `Prepare-NVDA.cmd` (portable NVDA 2026.3.2, SHA-256
-   `daf2abfe6f94ba4cb842d39f1a65224a6c6954ad1cb965332d554b70169bd13e`), then
-   `Start-Pass.cmd` with `STEMFORGE_HOME=probe-home`.
-3. Follow the Windows scenario sheet (same IDs as the Linux table; the Windows
-   session additionally imports `Clip30.wav` and runs a real offline Standard
-   Separation with the staged 84 MB weights). Record Windows build, WebView2
-   Runtime version, display scaling, audio device, NVDA version, and per-check
-   observed speech/behaviour. Keep `nvda-a11y.log` as evidence.
-4. Update **Host → Windows** and this Gate with the results; close #222 only after
-   the Windows section is filled.
+| ID | Observed | Status |
+| --- | --- | --- |
+| G1–G7 | Operator: **ok** for landmarks/headings, focus order, visible focus, state readout, shortcuts off switch, reduced motion, and Job announcements. The NVDA log records the polite status region speaking `Job started: Importing` (line 3702), confirming WebView2 announces live regions on this stack. | Pass |
+| R1 | Operator: **ok** (Restore modal, focus cycle, checkbox toggles, Escape, Restore selected). The log shows the Restore dialog in Romanian during the language phase and the full dialog announcement. | Pass |
+| I1 | Operator: **ok** — imported `Clip30.wav` through the native dialog. | Pass |
+| I2 | Operator: **ok** — YouTube modal and invalid-link feedback spoken. | Pass |
+| I3 | Operator: **ok** — live YouTube import. | Pass |
+| S1–S3 | Operator: **ok** — Stems, Fine-tuned gate, and real Standard Separation on `Clip30` from the staged weights. | Pass |
+| V1–V3 | Operator: **ok** — play/pause, seek slider, A/B and disabled reason. | Pass |
+| C1 | Operator: **ok** — Section boundaries and export sheet. | Pass |
+| M1 | Operator: **ok** — Mixer toggles and gain sliders. | Pass |
+| T1 | Operator: **ok** — stepper, Speed, Render. | Pass |
+| E1–E5 | Operator: **ok** — version tabs, sheet controls, single Export completion toast, refused `.wav` warning, and batch Export all outputs. | Pass |
+| G8–G10 | Operator: **ok** — Settings trap/return, switches/language/template error, Diagnostics Copy "Copied." spoken. | Pass |
+| A1, K1, X1 | Operator: **ok** — About, Shortcuts, Remove. | Pass |
+| L1 | Operator: **partial**. NVDA switched to a Romanian voice for Romanian catalogue strings (`LangChangeCommand ('ro')` on Restore, Settings, rail strings; 35 occurrences in the log) and rendered diacritics, but some strings/role words stayed in the English voice (`en_US`), e.g. `StemForge`, role labels, and mixed-language lines. | Pass with note |
+
+Operator notes: no missing or wrong surfaces beyond the partial Romanian voice
+switching. The Windows stack did announce the status region and alerts that were
+silent under Linux Orca (#226), so those gaps are platform-specific to
+WebKitGTK/Orca 51.2.
 
 ## Acceptance
 
@@ -319,24 +335,29 @@ Not run yet; see **Host → Windows**. When the boot session happens:
 | Orca pass on the packaged Linux Bundle covers every listed surface | Met on Linux for all surfaces (operator confirmed 2026-12-18); announcements are platform-blocked (#226); live UI YouTube import and model download/install not exercised (limits) |
 | Keyboard-only traversal confirms focus visibility, order, dialog trap/return, no keyboard trap | Met on Linux after fixes; dialogs now trap and return focus; remaining focus-loss cases are #225 |
 | Every shipped text pair measured and clears AA or is a documented exception | Met for text pairs after fixes; no exceptions remain; non-text contrast is out of scope |
-| NVDA on Windows when a host is available | Pending the dual-boot session; section and procedure ready |
+| NVDA on Windows when a host is available | Met: Windows 10 23H2, WebView2 159.0.4402.55, NVDA 2026.3.2 portable, Portable build run 50264786985; all scenarios ok, Romanian voice partial |
 | Small findings fixed in place; structural findings filed with reason | Met: eight fixes in `afdadda`; #225 and #226 filed |
-| Record names build, OS, tool/version, scenarios, expected/observed | Met for Linux; Windows pending |
+| Record names build, OS, tool/version, scenarios, expected/observed | Met for Linux and Windows |
 | No screenshot asset committed | Met |
-| Domain docs consulted comment before close | Drafted below and in the closing comment after the Windows session |
+| Domain docs consulted comment before close | Post on close (see Domain docs section); #222 can close now |
 
 ## Decision
 
-The Linux Bundle is verified with the fixes in `afdadda`; the page's ARIA/DOM
-contracts hold in the AT-SPI tree, the contrast matrix is pinned by unit test, and
-the only unmet acceptance rows on Linux are the platform speech gaps (#226). The
-ticket stays open until the Windows NVDA section is filled. No ADR is needed: no
-architecture or data decision changed.
+Both platforms are verified: the Linux Bundle with the fixes in `afdadda` and the
+Windows Portable build from run 50264786985 (`4f7a24f`, app code `7a81c36` plus the
+WebView2 bootstrapper pin refresh). The page's ARIA/DOM contracts hold on both; the
+contrast matrix is pinned by unit test; the Linux-only speech gaps (#226) and focus
+preservation gaps (#225) are filed as follow-ups with reasons. The WebView2 pin
+refresh lives on `ci/windows-webview2-pin-222` rather than the accessibility branch
+so the a11y PR stays scoped; it should be carried as its own change (the Windows
+workflow fails closed on the rotated Microsoft download until merged). No ADR is
+needed: no architecture or data decision changed.
 
 ## Limits
 
-- One Linux host (Archcraft, WebKitGTK 2.54.4, Orca 51.2, eSpeak NG); no other Orca
-  versions or desktop environments.
+- One Linux host (Archcraft, WebKitGTK 2.54.4, Orca 51.2, eSpeak NG) and one
+  Windows host (Windows 10 23H2, WebView2 159.0.4402.55, NVDA 2026.3.2); no other
+  screen-reader versions or desktop environments.
 - Text-only contrast; non-text contrast (focus rings, dots, borders) and transient
   hover/focus overlays are not measured. Warning and positive toasts were sampled
   live; negative/info toast colours were verified by token matrix rather than a
@@ -350,9 +371,11 @@ architecture or data decision changed.
   listening pass; the Job announcements row is platform-blocked anyway (#226).
 - The local Bundle used `--skip-host-abi` (vendor Rubber Band targets this host);
   the CI 22.04 Bundle was not downloaded for the Linux pass.
-- The Linux human listening confirmation was made on 2026-12-18 (operator: text
-  audible and intelligible; inline error not spoken, matching #226). The Windows
-  boot session is still pending.
+- The Linux human listening confirmation and the Windows NVDA boot session were
+  both made on 2026-12-18. The Linux operator heard text but not the inline error
+  (matching #226); the Windows operator marked every scenario ok except partial
+  Romanian voice switching. Windows evidence is the operator's signed results file
+  and NVDA log, not a second recorded audio session.
 
 ## Domain docs
 
