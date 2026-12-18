@@ -18,7 +18,7 @@ import json
 import math
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import StrEnum
 from functools import partial
@@ -981,8 +981,6 @@ class UiContext:
     separation_clock: Callable[[], float] = time.monotonic
     separation_stall_seconds: float = 30.0
     window_title: Callable[[str], None] | None = None
-    selected_track_id: str | None = None
-    active_versions: dict[str, str] = field(default_factory=dict)
 
     @property
     def playback_available(self) -> bool:
@@ -1112,13 +1110,7 @@ class WorkspacePage:
         self.context = context
         self.service = context.service
         self.dialogs = context.dialogs
-        tracks = self.service.snapshot().tracks
-        self._selected_id = next(
-            (track.track_id for track in tracks if track.track_id == context.selected_track_id),
-            None,
-        )
-        if self._selected_id is None:
-            context.selected_track_id = None
+        self._selected_id: str | None = None
         self._recent_expanded = False
         self._dialog_busy = False
         self._watched_jobs: set[str] = set()
@@ -1151,7 +1143,7 @@ class WorkspacePage:
         self._elapsed_label: ui.label | None = None
         self._seek_input: ui.element | None = None
         self._seek_max = 0.1
-        self._active_key: dict[str, str] = dict(context.active_versions)
+        self._active_key: dict[str, str] = {}
         self._show_all_stems: set[str] = set()
         self._export_jobs: dict[str, ExportSpec] = {}
         self._export_batches: dict[str, ExportBatchSpec] = {}
@@ -1815,7 +1807,6 @@ class WorkspacePage:
     def _remember_version(self, track_id: str, key: str) -> None:
         """Make one Track's effective version its page selection and record value."""
         self._active_key[track_id] = key
-        self.context.active_versions[track_id] = key
         self.service.remember_output_version(track_id, key)
 
     def _effective_view(
@@ -4035,11 +4026,8 @@ class WorkspacePage:
             label = self._job_label(snapshot.kind.value)
             text = formatting.job_line(snapshot, label=label)
             ui.label(text).classes("sf-job-text").mark("job-stage")
-            # Local imports keep their filename out of the bar until the Track
-            # exists; YouTube's wait countdown and a batch's current output are
-            # user-facing.
-            detail = formatting.job_detail(snapshot)
-            if snapshot.kind.value in {"import_youtube", "export_batch"} and detail:
+            detail = formatting.job_bar_detail(snapshot)
+            if detail:
                 ui.label(detail).classes("sf-job-detail").mark("job-detail")
             ui.linear_progress(value=float(snapshot.progress), show_value=False).classes(
                 "sf-job-progress"
@@ -4305,7 +4293,6 @@ class WorkspacePage:
         outcome = self.service.restore_tracks(selected)
         for restored in outcome.restored:
             self._active_key[restored.track.track_id] = restored.version_key
-            self.context.active_versions[restored.track.track_id] = restored.version_key
         if outcome.restored:
             self._select_track(outcome.restored[-1].track.track_id)
         if outcome.skipped:
@@ -4994,39 +4981,6 @@ class WorkspacePage:
             # A new Separation is a new Stem set: its Mixer starts neutral and
             # off, while a failed or cancelled run leaves the old state alone.
             self._reset_mixer_for(track_id)
-            track = next(
-                (item for item in self.service.snapshot().tracks if item.track_id == track_id),
-                None,
-            )
-            if track is not None:
-                models = self.service.separation_models()
-                committed = self.service.separation_model(track)
-                model = next((item for item in models if item.name == committed), None)
-                if model is not None:
-                    label = formatting.separation_model_label(model)
-                elif committed is not None:
-                    label = committed
-                else:
-                    preferred = next(
-                        (
-                            item
-                            for item in models
-                            if item.name == self.service.preferred_separation_model()
-                        ),
-                        None,
-                    )
-                    label = (
-                        formatting.separation_model_label(preferred)
-                        if preferred is not None
-                        else ""
-                    )
-                sets = self.service.separation_sets(track)
-                count = len(sets[-1].stem_roles) if sets else 0
-                if label:
-                    toast(
-                        i18n.t("separation.done", count=count, model=label),
-                        type="positive",
-                    )
         self._refresh_all()
 
     def _finish_model_job(self, snapshot: JobView) -> None:
@@ -5088,20 +5042,12 @@ class WorkspacePage:
             self._refresh_all()
             return
         if snapshot.state.value == "cancelled":
-            toast(i18n.t("page.render_cancelled"), type="info")
             self._refresh_all()
             return
         self._pitch.clear_failure(spec.track_id)
         render_key = snapshot.result_keys.get("render_key")
         if render_key:
             self._select_version(spec.track_id, render_key)
-        label = formatting.render_pair_label(
-            scope=spec.scope.value,
-            collision=False,
-            semitones=spec.semitones,
-            speed_percent=spec.speed_percent,
-        )
-        toast(i18n.t("pitch.viewing_status", label=label), type="positive")
         self._refresh_all()
 
     def _on_import_success(self, snapshot: JobView) -> None:
@@ -5111,7 +5057,6 @@ class WorkspacePage:
                 self._suspend_mixer_for(self._selected_id)
                 self.service.clear_section(self._selected_id)
             self._selected_id = track_id
-            self.context.selected_track_id = track_id
             self._remember_version(track_id, "original")
             self._reset_mixer_for(track_id)
             self._unavailable_previews = {
@@ -5240,9 +5185,7 @@ class WorkspacePage:
         if self._selected_id == track.track_id:
             remaining = self.service.snapshot().tracks
             self._selected_id = remaining[0].track_id if remaining else None
-            self.context.selected_track_id = self._selected_id
         self._active_key.pop(track.track_id, None)
-        self.context.active_versions.pop(track.track_id, None)
         self._show_all_stems.discard(track.track_id)
         self._export_jobs = {
             job_id: spec
@@ -5428,7 +5371,6 @@ class WorkspacePage:
             if self._player is not None:
                 self._player.seek(0.0)
         self._selected_id = track_id
-        self.context.selected_track_id = track_id
         if switching:
             self._resume_mixer_for(track_id)
         self._sync_title()

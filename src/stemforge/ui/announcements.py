@@ -9,16 +9,8 @@ stage participates.
 
 from __future__ import annotations
 
-from typing import Final
-
-from stemforge import i18n
 from stemforge.application import JobView
-from stemforge.domain.progress import STAGE_EXPORT_BATCH_ITEM
 from stemforge.ui import formatting
-
-# The batch item stage changes its context on every file; those counter values
-# are progress inside the job, not stage boundaries a listener should hear.
-_SILENT_STAGE_CODES: Final = frozenset({STAGE_EXPORT_BATCH_ITEM})
 
 
 class JobAnnouncer:
@@ -44,23 +36,13 @@ class JobAnnouncer:
             return self._clear()
         # The stage code is the boundary; its context can count progress inside
         # the stage, as a batch Export's item counter does, and that stays silent.
-        stage_text = formatting.job_stage(job)
-        stage_key = job.stage.code or stage_text or i18n.t("page.job.starting")
-        silent = job.stage.code in _SILENT_STAGE_CODES
+        stage_key = job.stage.code or formatting.job_stage_text(job)
         if job.job_id != self._job_id:
             self._job_id = job.job_id
             self._stage_key = stage_key
-            if stage_text and not silent:
-                return i18n.t(
-                    "page.job.announce_start_stage",
-                    label=label,
-                    stage=stage_text,
-                )
-            return i18n.t("page.job.announce_start", label=label)
+            return formatting.job_start_announcement(job, label=label)
         if stage_key != self._stage_key:
             self._stage_key = stage_key
-            if silent:
-                return None
             return formatting.job_line(job, label=label)
         return None
 

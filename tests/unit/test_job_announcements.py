@@ -97,8 +97,8 @@ def test_a_job_without_a_stage_announces_starting() -> None:
     assert announcer.observe(_job(stage=DECODING), label=label) == _stage("Decoding")
 
 
-def test_a_batch_item_counter_inside_one_stage_stays_silent() -> None:
-    """Each item is progress inside the stage, not a new stage boundary."""
+def test_a_batch_item_counter_speaks_once_on_entry_then_stays_silent() -> None:
+    """Entering the item stage is a boundary; each later item is progress inside it."""
     announcer = JobAnnouncer()
     label = i18n.t("page.job.exporting")
     measuring = _job(
@@ -115,7 +115,9 @@ def test_a_batch_item_counter_inside_one_stage_stays_silent() -> None:
             "1 of 3", code="job.stage.export_batch.item", context={"index": 1, "total": 3}
         ),
     )
-    assert announcer.observe(first_item, label=label) is None
+    assert announcer.observe(first_item, label=label) == i18n.t(
+        "page.job.stage_inline", label=label, stage="1 of 3"
+    )
     second_item = replace(
         measuring,
         stage=CodedText(

@@ -126,6 +126,10 @@ is ok"). The operator independently confirmed that the inline error message was 
 spoken, matching the **Platform** row for alerts (#226). The error was the only defect
 the operator reported during the listening session.
 
+These rows record the packaged Linux Bundle built at `afdadda`; post-pass changes
+landed on the branch tip afterward and are listed under **Post-pass review follow-up**
+below, not as part of this pass.
+
 | ID | Observed | Status |
 | --- | --- | --- |
 | G1 | Role tree shows landmarks `Tracks and Recent files`, `Tracks`, `Recent`, `Workspace`, `Transport`, `Section`, `A/B`; one `h1` for the selected Track; card headings nest h2→h3→h4. Orca announces landmarks on entry (for example "navigation Tracks"). | Pass |
@@ -136,29 +140,29 @@ the operator reported during the listening session.
 | G6 | `enable-animations=false` was exposed to the Bundle in a separate launch and `prefers-reduced-motion: reduce` matched; transitions were suppressed and controls updated. | Pass |
 | G7 | The polite status region is present from first build and updated by the Job announcer, and toasts carry `role=alert`; **Orca spoke none of the Job starts, stage changes, completions, cancellations or failures**. A plain visible `role=status` and a plain `<div role=alert>` injected into the same WebKit page were also silent: WebKitGTK emits no `object:text-changed:insert` events for DOM text updates, and Orca's LiveRegionPresenter ignores `children-changed`. | Platform (#226) |
 | R1 | Dialog opens named "Restore open tracks", items YouTube, Orphan, Song all checked. Orca reads the modal title and content (title twice; icon ligatures included). Space on Orphan toggles and speaks "not checked"/"checked". Tab order Dismiss → three checkboxes → Clear list → Not now → Restore selected → wraps to Dismiss (focus never leaves the dialog). Escape closes and keeps the record; relaunch re-offers it; Restore selected opens the three Tracks, selects YouTube, speaks the window title, no toast. | Pass + fixed (focus trap) |
-| I1 | Import audio opens the host GTK "Open files" dialog named and keyboard-operable (file list errors are spoken by Orca as chooser text). Choosing Turnip.wav imports and selects it ("StemForge — Turnip", focus returns to Import audio after cancel). | Pass + fixed (focus return) |
-| I2 | "Import from YouTube" opens a named modal with heading, notice, Dismiss, `YouTube link` entry, Import. Invalid link "not a url" shows "That doesn't look like a YouTube link." plus Details; the error label now carries `role=alert`. Orca gave no spoken feedback for the alert (platform), focus stayed on Import, and Escape closed the modal with focus returned to Import from YouTube. | Pass + fixed (alert role; focus return; speech in #226) |
-| I3 | A valid YouTube link started the Import Job from the modal; the status region updated through the Job stages, and the Track appeared and was selected. | Pass (speech platform gap #226) |
+| I1 | Import audio opens the host GTK "Open files" dialog named and keyboard-operable (file list errors are spoken by Orca as chooser text). Choosing Turnip.wav imports and selects it ("StemForge — Turnip", Focus returns to body instead of the opener after cancel). | Pass (focus return in #225) |
+| I2 | "Import from YouTube" opens a named modal with heading, notice, Dismiss, `YouTube link` entry, Import. Invalid link "not a url" shows "That doesn't look like a YouTube link." plus Details; the error label now carries `role=alert`. Orca gave no spoken feedback for the alert (platform), focus stayed on Import, and Escape closed the modal with focus on the document body instead of Import from YouTube. | Pass + fixed (alert role; focus return in #225; speech in #226) |
+| I3 | The cached YouTube Track was restored from the probe home and its modal/row were exercised; a live UI YouTube import was not re-run during the listening pass (the network import was exercised during probe preparation through the same Job). | Not exercised on UI |
 | S1 | Original version lists Original, Vocals, Instrumental and "Show 3 more stems"; Mixer card appears with rows for Vocals, Drums, Bass, Other; each row has named Play/Export actions. | Pass |
 | S2 | Selecting Fine-tuned replaces the Separate action with the inline gate: heading "Separation model not installed", summary, metadata, Licence details disclosure, Copy diagnostics, Download model, Licence details; no Job starts. Switching back to Standard hides the gate. | Pass |
-| V1 | Space over the workspace starts playback (`<audio>` playing, `currentTime` advancing) and pauses it; Play/Pause has description "Play/Pause (Space)". Pressing Enter on Play/Pause starts playback while keeping focus on it. | Pass + fixed (Bundle preview; focus preserved) |
+| V1 | Space over the workspace starts playback (`<audio>` playing, `currentTime` advancing) and pauses it; Play/Pause has description "Play/Pause (Space)". Pressing Enter on Play/Pause starts playback and drops focus to body (see #225). | Pass + fixed (Bundle preview) |
 | V2 | Playback position is a named native range with description "Seek (←/→) · Fine seek (Shift+←/Shift+→)". Arrows seek; the spoken value and visible elapsed label update ("0:04"); focus stays on the slider. | Pass + fixed (stale `aria-valuetext`/label) |
 | V3 | A/B toggles expose pressed; disabled 100% Render describes "A/B needs a Render set at 100% Speed."; output rows have named Play/Export actions. | Pass |
 | C1 | Section entries commit and normalise (`0:10.000`, `0:20.000`); handles expose `aria-valuenow`/`aria-valuetext`; arrows moved the in handle 10 ms each and Orca spoke "0:00.010"/"0:00.020"; Clear/Export Section enabled; Export Section sheet is named, names its scope toggles, format radios, Normalize checkbox and file summary; Escape returned focus to Export Section. | Pass |
-| M1 | Mixer toggle Enter set pressed and source "Mixer · Original" while keeping focus on the toggle; Mute Vocals Enter set pressed and the button reports "pressed" plus the shortcut hint; Solo/Mute/gain sliders are named with min/max/valuenow/valuetext; gain Up announced "+0.5 dB" and moved the slider value while keeping focus. | Pass + fixed (labels/roles; focus preserved) |
-| T1 | Lower/Raise by one semitone are named; Speed slider announced "99%" and retained focus; preset Enter set 90% pressed and kept focus; Render +1 · 90% is named with its pair and started the Render Job (completed in 60 s, new +1 · 90% version tab appeared). | Pass + fixed (focus preserved) |
-| E1 | Version tabs expose pressed state; switching Original ↔ +3 · 90% updates the workspace while keeping focus on the tab. | Pass + fixed (focus preserved) |
-| E2 | Export sheet is named; format radios are named and checked ("Export format: WAV 24-bit"); Normalize checkbox named; Imported file block present; Escape closes and returns focus to Export. Space on radio/checkbox after arrow movement keeps focus on the control. | Pass + fixed (dialog trap; focus preserved) |
+| M1 | Mixer toggle Enter set pressed and source "Mixer · Original" (focus dropped to body and Orca gave no state announcement — #225); Mute Vocals Enter set pressed and the button reports "pressed" plus the shortcut hint on refocus; Solo/Mute/gain sliders are named with min/max/valuenow/valuetext; gain Up announced "+0.5 dB" and moved the slider value, then the control was replaced and focus dropped to body (#225). | Pass + fixed (labels/roles; focus in #225) |
+| T1 | Lower/Raise by one semitone are named; Speed slider announced "99%" and retained focus; preset Enter set 90% pressed and dropped focus (#225); Render +1 · 90% is named with its pair and started the Render Job (completed in 60 s, new +1 · 90% version tab appeared). | Pass (focus in #225) |
+| E1 | Version tabs expose pressed state; switching Original ↔ +3 · 90% updates the workspace; focus dropped to body after activation (#225). | Pass (focus in #225) |
+| E2 | Export sheet is named; format radios are named and checked ("Export format: WAV 24-bit"); Normalize checkbox named; Imported file block present; Escape closes and returns focus to Export. Space on radio/checkbox after arrow movement dropped focus to body (#225). | Pass + fixed (dialog trap; focus in #225) |
 | E3 | Native Save dialog named "Save file"; typed FinalPos.wav in `/tmp/opencode/sf-a11y-222/out`; Export 1.34 s; completion toast role=alert "Exported to …" with ink message and close button on GOOD (9.03:1). Orca did not speak the alert (#226). | Pass + fixed (contrast) |
-| E4 | Typing `.wav` in the native save dialog went through the empty-base refusal: no file written, sheet stayed open, warning toast role=alert "Enter a file name."; message 12.87:1 and close button ink 12.44:1 after the fix. Focus stayed on the sheet's control after the rebuild. | Pass + fixed (contrast; focus preserved) |
+| E4 | Typing `.wav` in the native save dialog went through the empty-base refusal: no file written, sheet stayed open, warning toast role=alert "Enter a file name."; message 12.87:1 and close button ink 12.44:1 after the fix. Focus dropped to body when the toast rebuilt the sheet (#225). | Pass + fixed (contrast) |
 | E5 | Export all outputs sheet lists the five Stems and total size; Export 5 files wrote all five WAVs; Export status bar shows the summary, per-item names, and Dismiss. Orca did not speak the completion (#226). | Pass + fixed (toast contrast) |
 | G8 | Settings dialog named "Settings" with headings Settings, STORAGE, SEPARATION MODELS, BEHAVIOUR, EXPORT, PREVIEW, SUPPORT; Tab cycles Close → Dismiss (focus stayed in the dialog); Escape returned focus to the Settings button. Orca reads the whole ~1800-character dialog content on open (#226). Dialog text now uses the `--text` token. | Pass + fixed (trap, text token) |
 | G9 | Storage/model buttons named; Language combo announces "List with 3 items" and options, Escape returns to the combo; Keyboard shortcuts and YouTube import switches announce on/off; invalid template `{track` showed "Every { needs a matching }." with `role=alert` and kept the last valid template; Reset to default reachable. Orca does not speak the inline alert (#226). | Pass + fixed (alert role) |
 | G10 | Diagnostics modal named "Diagnostics"; notice "Contains local file paths. Review before sharing."; read-only textarea named Diagnostics; Copy wrote the clip and status became "Copied." with `role=status aria-live=polite`; Escape returned focus to Copy diagnostics in Settings, then Escape returned to the Settings button. Orca did not speak the status update (#226). | Pass + fixed (status role) |
 | A1 | About dialog named "About" with APP / SEPARATION MODELS headings, View Licence, View Third-party notices, View Corresponding source, Open licences folder, Close; Escape returned focus to About. Dialog text read as a whole (#226). | Pass |
 | K1 | `?` opened "Keyboard shortcuts" with TRANSPORT, OUTPUTS, MIXER, HELP headings; Escape closed it and returned focus to About; Tab cycles inside. | Pass + fixed (trap) |
-| X1 | Remove Song opens "Remove Song?" with Cancel/Remove; Escape returned focus to the rail Remove Song. Confirming removal of the imported Turnip Track removed the Track and its cached source and selected Song, speaking the window title; focus landed on the selected Track row. | Pass + fixed (focus preserved) |
-| L1 | Switching Interface language to Română reloaded in Romanian with `document.documentElement.lang == "ro"` and translated names (Importă audio, Piese, Randează, Setări, Despre, Detalii licență…); Orca still spoke with speech-dispatcher language `en-us` (no locale attribute exposed by WebKitGTK). The reload kept the selected Track and Output version and restored focus to the opener. Switching back to System restored `lang="en-GB"`. | Platform (#226) |
+| X1 | Remove Song opens "Remove Song?" with Cancel/Remove; Escape returned focus to the rail Remove Song. Confirming removal of the imported Turnip Track removed the Track and its cached source and selected Song, speaking the window title; focus landed on the document body (#225). | Pass (focus in #225) |
+| L1 | Switching Interface language to Română reloaded in Romanian with `document.documentElement.lang == "ro"` and translated names (Importă audio, Piese, Randează, Setări, Despre, Detalii licență…); Orca still spoke with speech-dispatcher language `en-us` (no locale attribute exposed by WebKitGTK). The reload dropped the selected Track/workspace view while the rail kept the Tracks and returned focus to body (#225). Switching back to System restored `lang="en-GB"`. | Platform (#226) + #225 |
 | P6 | Tested in a separate Bundle launch with a temporary `XDG_CONFIG_HOME` setting `gtk-enable-animations=0`; WebKit reported `prefers-reduced-motion: reduce`, the playhead/played-edge and dialog transitions were suppressed, and the controls still updated. | Pass |
 
 ## Contrast
@@ -253,12 +257,10 @@ tabs, Export all outputs, [per row: Play, Export], Show 3 more stems → body.
 
 ## Findings
 
-Fixed in place (commit `afdadda` and the review follow-up on the accessibility
-branch; tests added or extended in `tests/unit/test_theme.py`,
-`tests/unit/test_semantics.py`, `tests/unit/test_frozen_contract.py`,
-`tests/unit/test_job_announcements.py`, `tests/ui/test_accessibility.py`,
-`tests/ui/test_youtube_row.py`, `tests/ui/test_settings_dialog.py`,
-`tests/ui/test_diagnostics.py`):
+Fixed in place during the verification pass (commit `afdadda`; tests added in
+`tests/unit/test_theme.py`, `tests/unit/test_frozen_contract.py`,
+`tests/ui/test_accessibility.py`, `tests/ui/test_youtube_row.py`,
+`tests/ui/test_settings_dialog.py`, `tests/ui/test_diagnostics.py`):
 
 1. **Bundle Preview crashed the web process.** PyInstaller's `pyi_rth_gstreamer`
    runtime hook ran in the native-window multiprocessing child, which never calls
@@ -274,23 +276,37 @@ branch; tests added or extended in `tests/unit/test_theme.py`,
    body before wrapping; `DIALOG_FOCUS_TRAP_JS` keeps Tab cycling in the topmost
    open `role=dialog aria-modal=true` surface. Verified on Restore and Settings.
 6. **Inline field errors had no live role** — YouTube field error, Settings export
-   template error, `CodedFailureNotice`, the Export submit failure, and the Mixer
-   failure now carry `role=alert`; the YouTube status label carries
-   `role=status aria-live=polite`.
+   template error, and `CodedFailureNotice` now carry `role=alert`; the YouTube
+   status label carries `role=status aria-live=polite`.
 7. **Diagnostics Copy feedback** — the "Copied." status now carries
    `role=status aria-live=polite`.
 8. **Seek slider stale spoken time** — `SEEK_PROGRESS_JS` updates `aria-valuetext`
    and `_seek` updates the elapsed label, so a stopped slider announces the time
    under the thumb instead of repeating "0:00".
-9. **Focus dropped across re-renders and dialog closes** — `FOCUS_PRESERVATION_JS`
-   remembers each control's stable `data-focus-key` or accessible identity and the
-   dialog opener, restores focus after a subtree rebuild or dialog close, and keeps
-   the selected Track and Output version across the Interface-language reload. The
-   focus gap previously filed as
-   [#225](https://github.com/alexmarincu/stemforge/issues/225) is resolved here.
 
-Filed follow-ups (structural, with reasons):
+### Post-pass review follow-up (not in the recorded builds)
 
+After the Linux Bundle (`afdadda`) and Windows Portable app code (`7a81c36`) were
+recorded, the branch tip received follow-up changes: `FOCUS_PRESERVATION_JS` and
+focus keys to restore focus across re-renders and dialog closes; shared dismiss
+controls; `role=alert` on the Export submit and Mixer errors; stage-aware Job start
+announcements and batch-item stage entry; Enter-only activation for custom
+`role=button` controls (Space stays Play/Pause); removal of unrequested
+Separation/Render toasts and Interface-language reload selection persistence; and
+shared copy-formatting and Job-presentation helpers. These changes are covered by
+unit and UI tests, not by a new packaged Linux Bundle, Orca, Windows Portable, or
+NVDA pass.
+
+Follow-ups filed from the verification pass:
+
+- [#225](https://github.com/alexmarincu/stemforge/issues/225) — focus is dropped to
+  the document body after state-changing controls rebuild their subtree (Mixer
+  toggle, Mute/Solo, gain sliders after one arrow, Speed presets, semitone stepper,
+  Output version tabs, transport Play, Export sheet format/Normalize, refusal
+  rebuild), after closing the YouTube modal, cancelling a native file dialog,
+  confirming Remove, and after the Interface language reload (which also loses the
+  selected Track and workspace view). The branch-tip focus-preservation mechanism is
+  listed above, but it has not been re-verified in the packaged Bundles.
 - [#226](https://github.com/alexmarincu/stemforge/issues/226) — Linux speech gaps
   on WebKitGTK 2.54.4 + Orca 51.2: polite live regions and `role=alert` toasts are
   not spoken (WebKitGTK emits no text-changed events; Orca's presenter ignores
@@ -307,6 +323,9 @@ Filed follow-ups (structural, with reasons):
 The operator ran the boot session with `Prepare-NVDA.cmd` + `Start-Pass.cmd` on the
 shared drive and filled `Windows-Results.txt`; `nvda-a11y.log` (497 KB, 1,288 spoken
 utterances) is the corroboration log. Operator sign-off: **alex / 18.12.2026**.
+
+These rows record the Portable build with app code `7a81c36`; the branch-tip
+post-pass changes listed under **Findings** were not part of this pass.
 
 | ID | Observed | Status |
 | --- | --- | --- |
@@ -353,23 +372,25 @@ WebKitGTK/Orca 51.2.
 
 | Criterion | Status |
 | --- | --- |
-| Orca pass on the packaged Linux Bundle covers every listed surface | Met on Linux for all surfaces (operator confirmed 2026-12-18); announcements are platform-blocked (#226) |
-| Keyboard-only traversal confirms focus visibility, order, dialog trap/return, no keyboard trap | Met on Linux after fixes; dialogs trap and return focus, focus survives re-renders and dialog closes, and no keyboard trap remains |
+| Orca pass on the packaged Linux Bundle covers every listed surface | Met for the `afdadda` Linux Bundle (operator confirmed 2026-12-18); announcements are platform-blocked (#226). Branch-tip post-pass changes were not re-verified. |
+| Keyboard-only traversal confirms focus visibility, order, dialog trap/return, no keyboard trap | Partially met at verification: dialogs trap and return focus, while focus-loss cases were filed as #225. The branch-tip focus-preservation fix is covered by automated tests, not re-verified in the packaged Bundle or Windows NVDA pass. |
 | Every shipped text pair measured and clears AA or is a documented exception | Met for text pairs after fixes; no exceptions remain; non-text contrast is out of scope |
-| NVDA on Windows when a host is available | Met: Windows 10 23H2, WebView2 159.0.4402.55, NVDA 2026.3.2 portable, Portable build run 50264786985; all scenarios ok, Romanian voice partial |
-| Small findings fixed in place; structural findings filed with reason | Met: nine fixes (`afdadda` plus the review follow-up); #226 filed |
-| Record names build, OS, tool/version, scenarios, expected/observed | Met for Linux and Windows |
+| NVDA on Windows when a host is available | Met for Portable build run 50264786985 (`7a81c36` app code): Windows 10 23H2, WebView2 159.0.4402.55, NVDA 2026.3.2 portable; all scenarios ok, Romanian voice partial. Branch-tip post-pass changes were not re-verified. |
+| Small findings fixed in place; structural findings filed with reason | Met for verification pass: eight fixes in `afdadda`; #225 and #226 filed. Post-pass review fixes are automated-tested only. |
+| Record names build, OS, tool/version, scenarios, expected/observed | Met for the recorded builds; the post-pass delta is not a new verification record. |
 | No screenshot asset committed | Met |
-| Domain docs consulted comment before close | Post on close (see Domain docs section); #222 can close now |
+| Domain docs consulted comment before close | Post on close (see Domain docs section) |
 
 ## Decision
 
-Both platforms are verified: the Linux Bundle with the fixes in `afdadda` and the
-Windows Portable build from run 50264786985 (`4f7a24f`, app code `7a81c36` plus the
-WebView2 bootstrapper pin refresh). The page's ARIA/DOM contracts hold on both; the
-contrast matrix is pinned by unit test; focus preservation across re-renders and
-dialog closes is in place; the Linux-only speech gaps (#226) are filed as a
-follow-up with reasons. The WebView2 pin refresh is carried as PR
+The recorded human passes verify the Linux Bundle at `afdadda` and the Windows
+Portable build from run 50264786985 (`4f7a24f`, app code `7a81c36` plus the WebView2
+bootstrapper pin refresh). The page's ARIA/DOM contracts hold on those builds; the
+contrast matrix is pinned by unit test; the Linux-only speech gaps (#226) and the
+focus-preservation gaps (#225) were filed as follow-ups with reasons. The branch tip
+differs from those builds by the post-pass review follow-up listed under **Findings**,
+which is covered by automated tests only and has not had a new packaged-Bundle,
+Orca, Windows Portable, or NVDA pass. The WebView2 pin refresh is carried as PR
 [#227](https://github.com/alexmarincu/stemforge/pull/227) on
 `ci/windows-webview2-pin-222` rather than the accessibility branch so the
 accessibility PR stays scoped (the Windows workflow fails closed on the rotated
@@ -381,6 +402,9 @@ decision changed.
 - One Linux host (Archcraft, WebKitGTK 2.54.4, Orca 51.2, eSpeak NG) and one
   Windows host (Windows 10 23H2, WebView2 159.0.4402.55, NVDA 2026.3.2); no other
   screen-reader versions or desktop environments.
+- The Orca and NVDA passes cover the `afdadda` Linux Bundle and `7a81c36` Windows app
+  code (Portable build from run 50264786985). Post-pass branch-tip changes were not
+  rebuilt or re-run on either platform; see **Post-pass review follow-up**.
 - Text-only contrast; non-text contrast (focus rings, dots, borders) and transient
   hover/focus overlays are not measured. Warning and positive toasts were sampled
   live; negative/info toast colours were verified by token matrix rather than a
@@ -389,9 +413,9 @@ decision changed.
   judged. Stem/Mixer playback was not individually played in the automated pass;
   Master Preview playback and `<audio>` state were verified.
 - Native host dialogs (GTK Open/Save) are operated by the host, not the page's ARIA;
-  the page returns focus to the launching control after cancel.
-- Job cancellation and model download/install progress were exercised; the Linux
-  live-region speech gap is the platform finding recorded in #226.
+  their focus return is recorded under #225.
+- Job cancellation and model download/install progress were not exercised in the
+  listening pass; the Job announcements row is platform-blocked anyway (#226).
 - The local Bundle used `--skip-host-abi` (vendor Rubber Band targets this host);
   the CI 22.04 Bundle was not downloaded for the Linux pass.
 - The Linux human listening confirmation and the Windows NVDA boot session were

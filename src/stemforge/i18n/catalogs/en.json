@@ -428,7 +428,6 @@
   "page.remove_track_title": "Remove {title}?",
   "page.remove_track_tooltip": "Remove track and cached audio",
   "page.removing": "Removing…",
-  "page.render_cancelled": "Render cancelled.",
   "page.rendered_label": "{label} rendered",
   "page.resource_warning_dismiss": "Dismiss",
   "page.save_original_cancelled": "Save original cancelled.",

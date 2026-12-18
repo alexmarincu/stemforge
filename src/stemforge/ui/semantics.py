@@ -22,11 +22,11 @@ from nicegui import events, ui
 
 from stemforge import i18n
 
-# A clickable div must answer Enter and Space the way a native button does; Space
-# would otherwise scroll the workspace instead of activating the row.
+# Enter activates a clickable div; Space belongs to the shortcut listener, which
+# claims it before this handler runs.
 BUTTON_KEYS_JS: Final = """
 (e) => {
-  if (e.key === 'Enter' || e.key === ' ') {
+  if (e.key === 'Enter') {
     e.preventDefault();
     emit(e.key);
   }
@@ -283,14 +283,19 @@ def titled_dialog(title: str) -> ui.dialog:
     return ui.dialog().props("role=dialog aria-modal=true").props(aria_label(title))
 
 
+def _quoted_prop(name: str, value: str) -> str:
+    """One quote-safe prop assignment for a value NiceGUI parses as a literal."""
+    return f"{name}={json.dumps(value)}"
+
+
 def aria_label(text: str) -> str:
     """A quote-safe ``aria-label`` prop value for one translated name."""
-    return f"aria-label={json.dumps(text)}"
+    return _quoted_prop("aria-label", text)
 
 
 def focus_key(key: str) -> str:
     """A quote-safe ``data-focus-key`` identity that survives a subtree rebuild."""
-    return f"data-focus-key={json.dumps(key)}"
+    return _quoted_prop("data-focus-key", key)
 
 
 def pressed(active: bool) -> str:
@@ -313,16 +318,16 @@ def dismiss_button(
 
 def value_text(text: str) -> str:
     """A quote-safe ``aria-valuetext`` prop value for a slider's current value."""
-    return f"aria-valuetext={json.dumps(text)}"
+    return _quoted_prop("aria-valuetext", text)
 
 
 def button_key_handler(
     action: Callable[[], object],
 ) -> Callable[[events.GenericEventArguments], Awaitable[None]]:
-    """Run ``action`` for the keys a native button answers."""
+    """Run ``action`` on Enter, the activation key for a custom button."""
 
     async def handle(event: events.GenericEventArguments) -> None:
-        if event.args not in {"Enter", " "}:
+        if event.args != "Enter":
             return
         result = action()
         if inspect.isawaitable(result):

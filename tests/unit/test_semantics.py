@@ -28,6 +28,12 @@ def test_the_page_preserves_focus_across_rerenders_and_dialogs() -> None:
     assert "sessionStorage" in script
 
 
+def test_a_custom_button_activates_on_enter_and_leaves_space_to_the_shortcuts() -> None:
+    """Space stays Play/Pause; the custom control only claims Enter."""
+    assert "e.key === 'Enter'" in semantics.BUTTON_KEYS_JS
+    assert "e.key === ' '" not in semantics.BUTTON_KEYS_JS
+
+
 def test_accessible_name_and_state_props_are_quote_safe() -> None:
     assert semantics.aria_label('Don\'t "Stop"') == 'aria-label="Don\'t \\"Stop\\""'
     assert semantics.focus_key("row-1") == 'data-focus-key="row-1"'

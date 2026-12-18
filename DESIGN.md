@@ -548,9 +548,10 @@ value. A stalled Separation adds `sf-stall` inside its card rather than replacin
 
 The page also keeps one clipped `sf-sr-only` status region, `role=status` with
 `aria-live=polite` and `aria-atomic=true`, built before any Job starts. It announces the Job start
-and each stage change once; percentage ticks, details, and a batch's item counter stay silent.
-Completion, failure, and cancellation stay on the alert toast, or on the card's alert notice when
-that is the only surface, so nothing speaks twice.
+and each stage change once; percentage ticks and details stay silent. A batch's item-counter
+changes are progress inside one stage and stay silent; entering that stage announces its first
+item once. Completion, failure, and cancellation stay on the alert toast, or on the card's alert
+notice when that is the only surface, so nothing speaks twice.
 
 **Classes.** `sf-jobbar`, `sf-job-text`, `sf-job-detail`, `sf-job-progress`, `sf-job-pct`,
 `sf-dot is-run`, `sf-bar`, `sf-sr-only`; `sf-waveform` belongs to the transport, not the Job bar.
@@ -570,8 +571,9 @@ radius, 30 px by 20 px padding, centred content, and a 6 px gap. Inside are a `m
 
 **States.** The drop zone is default, hover (`panel2` with an `accent-line` border), focused (the
 shared 2 px `accent` outline), and disabled (`is-disabled`: 0.55 opacity, default cursor, no click,
-removed from the tab order). It is a `role=button` with Enter and Space activation. The empty state
-is the only place in the shell that uses 24 px type, and its title is the page's `h1`.
+removed from the tab order). It is a `role=button` activated with Enter; Space stays the Play/Pause
+shortcut. The empty state is the only place in the shell that uses 24 px type, and its title is the
+page's `h1`.
 
 **Classes.** `sf-empty`, `sf-empty-card`, `sf-empty-title`, `sf-lede`, `sf-dropzone`,
 `sf-drop-icon`, `sf-drop-title`, `sf-drop-sub`, `is-disabled`, `sf-model-card`, `sf-or`.
@@ -902,7 +904,7 @@ roles, states, focus behaviour, and announcements; this list is a review gate, n
   with catalogue copy. Icon-only controls name their action. Every dialog is built through
   `titled_dialog()` so its visible title is also its accessible name.
 - [ ] **Roles and states.** Use the native element where one exists. A clickable `div` carries
-  `role=button`, `tabindex=0`, and Enter/Space activation through `button_key_handler()`. Toggles
+  `role=button`, `tabindex=0`, and Enter activation through `button_key_handler()`. Toggles
   expose `aria-pressed` from the same value that paints `is-active`; sliders expose
   `aria-valuemin`, `aria-valuemax`, `aria-valuenow`, and `aria-valuetext`. The Job status region is
   `role=status` with `aria-live=polite` and `aria-atomic=true`; an outcome that reports only inline
@@ -921,9 +923,9 @@ roles, states, focus behaviour, and announcements; this list is a review gate, n
   colours.
 - [ ] **Announcements.** A Job start and each stage change speak once through the polite status
   region; a stage already present at the first poll is part of the start announcement. Percentage
-  ticks, details, and a batch's item counter stay silent. Completion, failure, and cancellation
-  speak once through the alert toast, or through the card's alert notice when the flow reports only
-  in place, never twice.
+  ticks, details, and per-item counter changes inside one stage stay silent. Completion, failure,
+  and cancellation speak once through the alert toast, or through the card's alert notice when the
+  flow reports only in place, never twice.
 - [ ] **Reduced motion.** With `prefers-reduced-motion: reduce`, the waveform playhead and
   played-edge transitions and dialog and overlay transitions are suppressed. Focus and ripple
   feedback remain, and the playhead, played edge, progress, and dialogs still update.

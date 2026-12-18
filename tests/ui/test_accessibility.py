@@ -183,6 +183,10 @@ async def test_the_track_row_is_reachable_and_selectable_from_the_keyboard(
         assert row.props["role"] == "button"
         assert row.props["tabindex"] == "0"
 
+        user.find(marker=f"track-row-{mixer_flow.TRACK_ID}").trigger("keydown", " ")
+        await asyncio.sleep(0)
+        await user.should_not_see(marker="track-detail")
+
         user.find(marker=f"track-row-{mixer_flow.TRACK_ID}").trigger("keydown", "Enter")
         await asyncio.sleep(0)
         await user.should_see(marker="track-detail")

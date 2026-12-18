@@ -436,7 +436,6 @@
   "page.remove_track_title": "Elimini {title}?",
   "page.remove_track_tooltip": "Elimină piesa și cache-ul audio",
   "page.removing": "Se elimină…",
-  "page.render_cancelled": "Randarea a fost anulată.",
   "page.rendered_label": "{label} randat",
   "page.resource_warning_dismiss": "Închide",
   "page.save_original_cancelled": "Salvarea fișierului importat a fost anulată.",
