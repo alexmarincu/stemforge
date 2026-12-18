@@ -1,0 +1,91 @@
+name: Pin health
+
+# Upstream release archives and rotatable downloads can disappear without a
+# repository change. This check cold-downloads every pinned external artifact,
+# never restores a cache, and opens a tracking issue when a scheduled run fails;
+# PR runs only validate the pin change that triggered them. Nothing here touches
+# a GitHub Release.
+
+on:
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - packaging/vendor.lock.json
+      - packaging/vendor/SOURCES.md
+      - packaging/linux/appimage.lock.json
+      - packaging/windows/webview2.lock.json
+      - src/stemforge/models/models.lock.json
+      - scripts/check_pins.py
+      - .github/workflows/pins.yml
+
+concurrency:
+  group: pins-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    name: pin health
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          python-version: "3.14"
+          enable-cache: true
+      - name: Verify every pinned external artifact cold
+        id: check
+        run: |
+          mkdir -p build/reports
+          uv run --no-project --python 3.14 python scripts/check_pins.py \
+            --report build/reports/pin-health.md
+      - name: Upload the pin-health report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pin-health-report
+          path: build/reports/pin-health.md
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Open or update the tracking issue
+        if: steps.check.outcome == 'failure' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          title="Pin health check failed"
+          report="build/reports/pin-health.md"
+          run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          existing="$(gh issue list --state open --limit 100 --json number,title \
+            --jq ".[] | select(.title == \"$title\") | .number" | head -n 1)"
+          body="$(mktemp)"
+          {
+            printf 'The pin health check failed in [run %s](%s).\n\n' "$GITHUB_RUN_ID" "$run_url"
+            if [ -f "$report" ]; then cat "$report"; else printf '_No report was written._\n'; fi
+          } > "$body"
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body-file "$body"
+          else
+            gh issue create --title "$title" --body-file "$body"
+          fi
+      - name: Close the tracking issue after a passing run
+        if: steps.check.outcome == 'success' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          title="Pin health check failed"
+          existing="$(gh issue list --state open --limit 100 --json number,title \
+            --jq ".[] | select(.title == \"$title\") | .number" | head -n 1)"
+          if [ -z "$existing" ]; then
+            exit 0
+          fi
+          run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          gh issue close "$existing" \
+            --comment "Pin health passed in [run ${GITHUB_RUN_ID}](${run_url})."

@@ -31,6 +31,9 @@ LINUX_BUNDLE = WORKFLOW_DIR / "linux-bundle.yml"
 WINDOWS_BUNDLE = WORKFLOW_DIR / "windows-bundle.yml"
 PR_TITLE = WORKFLOW_DIR / "pr-title.yml"
 
+PINS = WORKFLOW_DIR / "pins.yml"
+REHEARSAL = WORKFLOW_DIR / "release-rehearsal.yml"
+
 # The lightweight sync: "uv sync --frozen --no-install-package torch
 # --no-install-package torchaudio --no-install-package demucs".
 LIGHTWEIGHT_SYNC = (
@@ -179,8 +182,8 @@ def test_every_setup_uv_pin_matches_the_supported_python_minor() -> None:
 
 @pytest.mark.parametrize(
     "path",
-    [CI, NIGHTLY, LINUX_BUNDLE, WINDOWS_BUNDLE],
-    ids=["ci", "nightly", "linux-bundle", "windows-bundle"],
+    [CI, NIGHTLY, LINUX_BUNDLE, WINDOWS_BUNDLE, PINS, REHEARSAL],
+    ids=["ci", "nightly", "linux-bundle", "windows-bundle", "pins", "rehearsal"],
 )
 def test_only_the_release_workflow_publishes(path: Path) -> None:
     text = path.read_text(encoding="utf-8")

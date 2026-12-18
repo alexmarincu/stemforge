@@ -1432,13 +1432,24 @@ def _write_source_offer(
         "| Component | Version | Licence | Targets | Archive | SHA-256 |",
         "|---|---|---|---|---|---|",
     ]
+    mirrored = False
     for entry in sources:
         mapping = _mapping(entry, "source_offer.sources[]")
+        mirrored = mirrored or bool(mapping.get("upstream_url"))
         targets = ", ".join(str(item) for item in mapping.get("targets", ()))
         lines.append(
             f"| `{mapping['component']}` | `{mapping['version']}` | "
             f"`{mapping['license']}` | {targets} | {mapping['url']} | "
             f"`{mapping['sha256']}` |"
+        )
+    if mirrored:
+        lines.extend(
+            [
+                "",
+                "An archive URL served from the StemForge release page is a",
+                "project-controlled mirror of the upstream archive; the original URL is",
+                "recorded as `upstream_url` in `packaging/vendor.lock.json`.",
+            ]
         )
     lines.extend(
         [

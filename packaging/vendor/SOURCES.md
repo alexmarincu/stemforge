@@ -40,7 +40,11 @@ Release page: <https://github.com/alexmarincu/stemforge/releases>.
 | `rubberband` | `linux-x86_64`, `windows-x64` | `rubberband-4.0.0.tar.gz` | 290305 | `24300f48a8014b7c863b573a9647e61b1b19b37875e2cdd92005e64c6424d266` |
 | `libsndfile` | `linux-x86_64`, `windows-x64` | `libsndfile-1.2.2.tar.xz` | 730760 | `3799ca9924d3125038880367bf1468e53a1b7e3686a934f098b7e1d286cdb80e` |
 
-Archive URLs are recorded once in the lock. The source-built components:
+Archive URLs are recorded once in the lock. A pinned URL may point at a
+project-controlled release mirror when the upstream download is transient or
+rotates; `upstream_url` in the lock keeps the original upstream URL for the same
+verified bytes. Mirror assets are unmodified upstream archives. The source-built
+components:
 
 - `rubberband` — tag `v4.0.0`, commit
   `1d95888bec3ae0a17c0c4af791810d5a63f6bc35`; built with builtin FFT and

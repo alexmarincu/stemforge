@@ -310,14 +310,19 @@ def test_windows_workflow_is_manual_35_minutes_and_off_pull_requests() -> None:
     assert "actions/upload-artifact@v7" in text
 
 
-def test_webview2_bootstrapper_pin_is_the_verified_microsoft_download() -> None:
+def test_webview2_bootstrapper_pin_is_the_verified_microsoft_mirror() -> None:
     lock = json.loads(_text(WEBVIEW2_LOCK))
 
     assert lock["schema"] == 1
-    assert lock["url"] == "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
+    assert lock["url"] == (
+        "https://github.com/alexmarincu/stemforge/releases/download/"
+        "archive-pins-2026-12-18/MicrosoftEdgeWebview2Setup.exe"
+    )
+    assert lock["upstream_url"] == "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
     assert lock["filename"] == "MicrosoftEdgeWebview2Setup.exe"
     assert lock["size"] == 1_993_952
     assert lock["sha256"] == ("aa0d34bc63ae42c4f6164c2ee6ecfdf573004a2d073234ef23394a8d8ada2577")
+    assert "mirrored" in lock["notes"]
 
 
 def test_windows_readme_names_the_data_path_smartscreen_and_webview2() -> None:

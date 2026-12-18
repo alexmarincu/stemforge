@@ -27,6 +27,10 @@ TOOLS = ("ffmpeg", "ffprobe", "rubberband", "deno")
 COMPONENTS = (*TOOLS, "libsndfile")
 
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
+MIRROR_BASE = "https://github.com/alexmarincu/stemforge/releases/download/archive-pins-2026-12-18/"
+FFMPEG_UPSTREAM_BASE = (
+    "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-18-12-47/"
+)
 
 PINNED_VERSIONS = {
     "ffmpeg": "n9.1-55-g7b14643730",
@@ -234,6 +238,45 @@ def test_every_target_declares_archive_or_recorded_build_steps(lock: dict[str, o
             assert isinstance(build.get("notes"), str), (name, target)
             assert build["notes"], (name, target)
             assert "archive_format" in build, (name, target)
+
+
+def test_ffmpeg_pins_are_project_mirrored_with_upstream_provenance(lock: dict[str, object]) -> None:
+    for name in ("ffmpeg", "ffprobe"):
+        for target in TARGETS:
+            archive = _archive_fields(_target(_components(lock)[name], target))
+            filename = str(archive["filename"])
+            assert archive["url"] == MIRROR_BASE + filename, (name, target)
+            assert archive["upstream_url"] == FFMPEG_UPSTREAM_BASE + filename, (name, target)
+
+
+def test_source_offer_uses_the_project_mirror_for_ffmpeg(lock: dict[str, object]) -> None:
+    offer = lock["source_offer"]
+    assert isinstance(offer, dict)
+    sources = offer["sources"]
+    assert isinstance(sources, list)
+    ffmpeg = [
+        item for item in sources if isinstance(item, dict) and item.get("component") == "ffmpeg"
+    ]
+    assert len(ffmpeg) == 2
+    for entry in ffmpeg:
+        filename = str(entry["url"]).rsplit("/", 1)[-1]
+        assert entry["url"] == MIRROR_BASE + filename
+        assert entry["upstream_url"] == FFMPEG_UPSTREAM_BASE + filename
+
+
+def test_every_mirrored_target_keeps_a_distinct_https_upstream_url(
+    lock: dict[str, object],
+) -> None:
+    for name, record in _components(lock).items():
+        for target in TARGETS:
+            archive = _archive_fields(_target(record, target))
+            upstream = archive.get("upstream_url")
+            if upstream is None:
+                continue
+            assert isinstance(upstream, str), (name, target)
+            assert upstream.startswith("https://"), (name, target)
+            assert upstream != archive["url"], (name, target)
+            assert str(upstream).rsplit("/", 1)[-1] == str(archive["filename"]), (name, target)
 
 
 def test_installs_are_relative_paths_under_vendor(lock: dict[str, object]) -> None:

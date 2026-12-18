@@ -2,11 +2,12 @@
   "schema": 1,
   "component": "Microsoft Edge WebView2 Evergreen Bootstrapper",
   "filename": "MicrosoftEdgeWebview2Setup.exe",
-  "url": "https://go.microsoft.com/fwlink/p/?LinkId=2124703",
+  "url": "https://github.com/alexmarincu/stemforge/releases/download/archive-pins-2026-12-18/MicrosoftEdgeWebview2Setup.exe",
   "resolved_url": "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/6bc1cc9e-830a-4e02-b84e-12837808139d/MicrosoftEdgeWebview2Setup.exe",
   "size": 1993952,
   "sha256": "aa0d34bc63ae42c4f6164c2ee6ecfdf573004a2d073234ef23394a8d8ada2577",
   "retrieved": "2026-12-18",
   "license": "Microsoft proprietary redistributable; covered by Microsoft's terms, not StemForge's licence",
-  "notes": "The fwlink is Microsoft's stable Evergreen Bootstrapper entry point; the resolved URL, size and SHA-256 above are the download observed on 2026-12-18. Microsoft rotates the bootstrapper whenever a new runtime ships, so packaging/windows/package.ps1 fails closed on a size or SHA-256 mismatch and the pin must be refreshed deliberately; the replacement build is Authenticode-signed by Microsoft Corporation. The bootstrapper is shipped unmodified, embedded in the installer as a dontcopy file and included in the portable ZIP."
+  "notes": "The upstream fwlink is Microsoft's stable Evergreen Bootstrapper entry point; the resolved URL, size and SHA-256 above are the download observed on 2026-12-18. Microsoft rotates the bootstrapper whenever a new runtime ships, so the verified bytes are mirrored at url so packaging does not depend on Microsoft's current download; refreshing the pin is a deliberate release decision that uploads a new verified file to the mirror and updates this lock. The replacement build is Authenticode-signed by Microsoft Corporation. The bootstrapper is shipped unmodified, embedded in the installer as a dontcopy file and included in the portable ZIP.",
+  "upstream_url": "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
 }
