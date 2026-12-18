@@ -20,7 +20,7 @@ from stemforge.application import LicenceFiles, WorkspaceService
 from stemforge.integration.shell import PathOpener
 from stemforge.ui import formatting, theme
 from stemforge.ui.components.dialog_support import CodedFailureNotice, FolderOpener
-from stemforge.ui.semantics import aria_label, heading, titled_dialog
+from stemforge.ui.semantics import aria_label, dismiss_button, heading, titled_dialog
 
 
 class AboutDialog:
@@ -49,11 +49,7 @@ class AboutDialog:
                     if mark is not None:
                         ui.html(mark, sanitize=False).mark("about-app-mark")
                     heading(i18n.t("about.title"), level=2, css_class="sf-title")
-                (
-                    ui.button(icon="close", on_click=dialog.close, color=None)
-                    .props("flat dense round size=sm " + aria_label(i18n.t("common.dismiss")))
-                    .mark("about-dismiss")
-                )
+                dismiss_button(dialog).mark("about-dismiss")
             self._app_section(files)
             with ui.row().classes("w-full justify-end"):
                 (
@@ -198,9 +194,7 @@ class AboutDialog:
         ):
             with ui.row().classes("w-full items-center justify-between"):
                 heading(title, level=2, css_class="sf-title")
-                ui.button(icon="close", on_click=dialog.close, color=None).props(
-                    "flat dense round size=sm " + aria_label(i18n.t("common.dismiss"))
-                ).mark("about-document-dismiss")
+                dismiss_button(dialog).mark("about-document-dismiss")
             with ui.element("pre").classes("sf-licence-text").mark("about-document-text"):
                 ui.label(text).classes("whitespace-pre-wrap")
             with ui.row().classes("w-full justify-end"):

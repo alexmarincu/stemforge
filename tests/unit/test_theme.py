@@ -306,6 +306,46 @@ def test_the_selected_mixer_row_keeps_the_accent_bar_off_the_stem_name() -> None
     assert "inset 2px 0 0 var(--accent)" in selected
 
 
+def test_the_shell_styles_reveal_focus_and_the_track_remove_control() -> None:
+    css = page.SHELL_CSS
+    assert ".sf-track:focus-within .sf-track-remove" in css
+    assert ".sf-track-remove:focus-visible" in css
+    assert ".q-btn:not(.disabled):focus-visible" in css
+    assert ".sf-track-hit:focus-visible" in css
+    assert ".sf-recent-hit:focus-visible" in css
+    assert ".sf-dropzone:focus-visible" in css
+
+
+def test_reduced_motion_suppresses_the_playhead_and_overlay_transitions() -> None:
+    css = page.SHELL_CSS
+    marker = "@media (prefers-reduced-motion: reduce)"
+    assert marker in css
+    block = css.split(marker, 1)[1]
+    for selector in (
+        ".sf-waveform-played",
+        ".sf-waveform-playhead",
+        ".q-dialog__inner",
+        ".q-dialog__backdrop",
+    ):
+        assert selector in block, f"{selector} must stop moving under reduced motion"
+    assert "transition: none" in block
+    assert "animation: none" in block
+    assert ".q-ripple" not in block
+    assert "outline" not in block
+
+
+def test_the_missing_and_off_recent_rows_use_a_non_opacity_treatment() -> None:
+    css = page.SHELL_CSS
+    assert not re.search(
+        r"\.sf-recent-row\.is-(?:missing|off)\s*\{[^}]*opacity",
+        css,
+    ), "the unavailable recent row must not fade its text below AA"
+    assert ".sf-recent-row.is-missing .sf-recent-title" in css
+    assert ".sf-recent-row.is-off .sf-recent-title" in css
+    assert ".sf-recent-row.is-missing .sf-recent-meta { color: var(--bad-dim); }" in css
+    assert ".sf-recent-row.is-off .sf-recent-meta { color: var(--warn); }" in css
+
+
 def test_brand_assets_are_available_as_data_urls() -> None:
     logo = theme.asset_data_url(theme.LOGO_SVG)
     about = theme.asset_data_url(theme.ABOUT_PNG)

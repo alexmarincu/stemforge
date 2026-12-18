@@ -18,7 +18,7 @@ import json
 import math
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import StrEnum
 from functools import partial
@@ -121,8 +121,11 @@ from stemforge.ui.failure import JobFailure
 from stemforge.ui.semantics import (
     BUTTON_KEYS_JS,
     DIALOG_FOCUS_TRAP_JS,
+    FOCUS_PRESERVATION_JS,
     aria_label,
     button_key_handler,
+    dismiss_button,
+    focus_key,
     heading,
     pressed,
     titled_dialog,
@@ -978,6 +981,8 @@ class UiContext:
     separation_clock: Callable[[], float] = time.monotonic
     separation_stall_seconds: float = 30.0
     window_title: Callable[[str], None] | None = None
+    selected_track_id: str | None = None
+    active_versions: dict[str, str] = field(default_factory=dict)
 
     @property
     def playback_available(self) -> bool:
@@ -1107,7 +1112,13 @@ class WorkspacePage:
         self.context = context
         self.service = context.service
         self.dialogs = context.dialogs
-        self._selected_id: str | None = None
+        tracks = self.service.snapshot().tracks
+        self._selected_id = next(
+            (track.track_id for track in tracks if track.track_id == context.selected_track_id),
+            None,
+        )
+        if self._selected_id is None:
+            context.selected_track_id = None
         self._recent_expanded = False
         self._dialog_busy = False
         self._watched_jobs: set[str] = set()
@@ -1140,7 +1151,7 @@ class WorkspacePage:
         self._elapsed_label: ui.label | None = None
         self._seek_input: ui.element | None = None
         self._seek_max = 0.1
-        self._active_key: dict[str, str] = {}
+        self._active_key: dict[str, str] = dict(context.active_versions)
         self._show_all_stems: set[str] = set()
         self._export_jobs: dict[str, ExportSpec] = {}
         self._export_batches: dict[str, ExportBatchSpec] = {}
@@ -1221,6 +1232,7 @@ class WorkspacePage:
         ui.add_body_html(f"<script>{WAVEFORM_DRAW_JS}</script>")
         ui.add_body_html(f"<script>{SHORTCUTS_JS}</script>")
         ui.add_body_html(f"<script>{DIALOG_FOCUS_TRAP_JS}</script>")
+        ui.add_body_html(f"<script>{FOCUS_PRESERVATION_JS}</script>")
         theme.apply().mark("theme-colors")
         ui.dark_mode(True)
         with ui.element("div").classes("sf-shell"):
@@ -1332,7 +1344,7 @@ class WorkspacePage:
             with ui.element("div").classes("sf-add"):
                 self._add_button = (
                     ui.button(i18n.t("page.import_audio"), icon="add", on_click=self._open_files)
-                    .props("unelevated no-caps")
+                    .props("unelevated no-caps " + focus_key("import-audio"))
                     .classes("w-full sf-primary-button")
                     .mark("add-audio")
                 )
@@ -1345,7 +1357,7 @@ class WorkspacePage:
                         icon="smart_display",
                         on_click=self._open_youtube,
                     )
-                    .props("outline no-caps")
+                    .props("outline no-caps " + focus_key("youtube-action"))
                     .classes("w-full sf-add-secondary")
                     .mark("youtube-action")
                 )
@@ -1389,7 +1401,11 @@ class WorkspacePage:
                 hit = (
                     ui.element("div")
                     .classes("sf-track-hit")
-                    .props("role=button tabindex=0" + (' aria-current="true"' if current else ""))
+                    .props(
+                        "role=button tabindex=0 "
+                        + focus_key(f"track-row-{track.track_id}")
+                        + (' aria-current="true"' if current else "")
+                    )
                     .mark("track-row", f"track-row-{track.track_id}")
                     .on("click", lambda _=None, item=track: self._select_track(item.track_id))
                     .on(
@@ -1429,6 +1445,8 @@ class WorkspacePage:
                                 title=track.title,
                             )
                         )
+                        + " "
+                        + focus_key(f"track-play-{track.track_id}")
                     )
                     .mark("track-play", f"track-play-{track.track_id}")
                 )
@@ -1442,6 +1460,8 @@ class WorkspacePage:
                     .props(
                         "flat dense round size=sm "
                         + aria_label(i18n.t("page.track_remove_aria", title=track.title))
+                        + " "
+                        + focus_key(f"track-remove-{track.track_id}")
                     )
                     .classes("sf-track-remove")
                     .mark("remove-track")
@@ -1548,7 +1568,7 @@ class WorkspacePage:
                     ui.button(icon="keyboard", on_click=self._open_shortcuts, color=None)
                     .props("flat dense round")
                     .classes("sf-control sf-control--icon")
-                    .props(aria_label(i18n.t("shortcut.title")))
+                    .props(aria_label(i18n.t("shortcut.title")) + " " + focus_key("open-shortcuts"))
                     .mark("open-shortcuts")
                 )
                 if self.service.keyboard_shortcuts_enabled():
@@ -1557,13 +1577,13 @@ class WorkspacePage:
                     entry.tooltip(i18n.t("shortcut.title"))
                 (
                     ui.button(i18n.t("settings.title"), on_click=self._open_settings, color=None)
-                    .props("flat dense no-caps size=sm")
+                    .props("flat dense no-caps size=sm " + focus_key("open-settings"))
                     .classes("sf-fineprint")
                     .mark("open-settings")
                 )
                 (
                     ui.button(i18n.t("about.title"), on_click=self._open_about, color=None)
-                    .props("flat dense no-caps size=sm")
+                    .props("flat dense no-caps size=sm " + focus_key("open-about"))
                     .classes("sf-fineprint")
                     .mark("open-about")
                 )
@@ -1701,6 +1721,8 @@ class WorkspacePage:
                         .props(
                             "flat dense round size=sm "
                             + aria_label(i18n.t("page.open_settings_aria"))
+                            + " "
+                            + focus_key("detail-settings")
                         )
                         .mark("detail-settings")
                         .tooltip(i18n.t("settings.title"))
@@ -1714,6 +1736,8 @@ class WorkspacePage:
                         .props(
                             "flat dense round size=sm "
                             + aria_label(i18n.t("page.track_remove_aria", title=track.title))
+                            + " "
+                            + focus_key("detail-remove")
                         )
                         .mark("detail-remove")
                         .tooltip(i18n.t("page.remove_track_tooltip"))
@@ -1747,6 +1771,8 @@ class WorkspacePage:
                 .classes(f"sf-dropzone{disabled}")
                 .props(
                     aria_label(i18n.t("page.import_audio"))
+                    + " "
+                    + focus_key("dropzone")
                     + (" tabindex=-1 aria-disabled=true" if busy else " role=button tabindex=0")
                 )
                 .mark("dropzone")
@@ -1789,6 +1815,7 @@ class WorkspacePage:
     def _remember_version(self, track_id: str, key: str) -> None:
         """Make one Track's effective version its page selection and record value."""
         self._active_key[track_id] = key
+        self.context.active_versions[track_id] = key
         self.service.remember_output_version(track_id, key)
 
     def _effective_view(
@@ -2554,6 +2581,8 @@ class WorkspacePage:
                 .props(
                     "unelevated round "
                     + aria_label(i18n.t("page.pause_aria" if playing else "page.play_aria"))
+                    + " "
+                    + focus_key("transport-play")
                 )
                 .classes("sf-play-lg")
                 .mark("transport-play")
@@ -2715,7 +2744,12 @@ class WorkspacePage:
                             on_click=lambda _=None: self._select_ab(track, "original"),
                             color=None,
                         )
-                        .props("flat dense no-caps " + pressed(active_key == "original"))
+                        .props(
+                            "flat dense no-caps "
+                            + pressed(active_key == "original")
+                            + " "
+                            + focus_key("ab-original")
+                        )
                         .classes("sf-control" + (" is-active" if active_key == "original" else ""))
                         .mark("ab-original")
                     )
@@ -2737,6 +2771,8 @@ class WorkspacePage:
                         .props(
                             "flat dense no-caps "
                             + pressed(ab_version is not None and active_key == ab_version.key)
+                            + " "
+                            + focus_key("ab-render")
                         )
                         # B names one stable set, the newest Render at 100% Speed;
                         # any other active Render leaves neither side lit rather
@@ -2773,6 +2809,8 @@ class WorkspacePage:
                             + aria_label(toggle_label)
                             + " "
                             + pressed(mixer_on)
+                            + " "
+                            + focus_key("mixer-toggle")
                         )
                         .classes(
                             "sf-control sf-mixer-toggle"
@@ -2792,7 +2830,7 @@ class WorkspacePage:
                         on_click=lambda _=None: self._open_export(track, export_key=export_key),
                         color=None,
                     )
-                    .props("flat dense no-caps")
+                    .props("flat dense no-caps " + focus_key("export-action"))
                     .classes("sf-control")
                     .mark("export-action")
                 )
@@ -2905,7 +2943,7 @@ class WorkspacePage:
                             ),
                             color=None,
                         )
-                        .props("flat dense no-caps")
+                        .props("flat dense no-caps " + focus_key("outputs-export-all"))
                         .classes("sf-control")
                         .mark("outputs-export-all")
                     )
@@ -2967,7 +3005,12 @@ class WorkspacePage:
                     on_click=lambda _=None: self._select_version(track.track_id, original.key),
                     color=None,
                 )
-                .props("flat dense no-caps " + pressed(view.active.key == original.key))
+                .props(
+                    "flat dense no-caps "
+                    + pressed(view.active.key == original.key)
+                    + " "
+                    + focus_key("output-tab-original")
+                )
                 .classes(
                     "sf-version-tab sf-control"
                     + (" is-active" if view.active.key == original.key else "")
@@ -2990,7 +3033,12 @@ class WorkspacePage:
                         ),
                         color=None,
                     )
-                    .props("flat dense no-caps " + pressed(version.key == view.active.key))
+                    .props(
+                        "flat dense no-caps "
+                        + pressed(version.key == view.active.key)
+                        + " "
+                        + focus_key(f"output-tab-{version.key}")
+                    )
                     .classes(classes)
                     .mark("output-tab", f"output-tab-{version.key}")
                 )
@@ -3039,6 +3087,8 @@ class WorkspacePage:
                             output=output_name,
                         )
                     )
+                    + " "
+                    + focus_key(f"output-play-{row.key}")
                 )
                 .classes("sf-control sf-control--icon")
                 .mark("output-play", f"output-play-{row.key}")
@@ -3090,6 +3140,8 @@ class WorkspacePage:
                 .props(
                     "flat dense round "
                     + aria_label(i18n.t("page.output_export_aria", output=output_name))
+                    + " "
+                    + focus_key(f"output-export-{row.key}")
                 )
                 .classes("sf-control sf-control--icon")
                 .mark("output-export", f"output-export-{row.key}")
@@ -4086,10 +4138,8 @@ class WorkspacePage:
         with dialog, ui.card().classes("sf-card sf-youtube-modal").mark("youtube-modal"):
             with ui.row().classes("w-full items-center justify-between"):
                 heading(title, level=2, css_class="sf-title")
-                (
-                    ui.button(icon="close", on_click=self._close_youtube_dialog, color=None)
-                    .props("flat dense round size=sm " + aria_label(i18n.t("common.dismiss")))
-                    .mark("youtube-modal-close")
+                dismiss_button(dialog, on_click=self._close_youtube_dialog).mark(
+                    "youtube-modal-close"
                 )
             self._youtube_dialog_row = self._make_youtube_row(busy=self._busy())
             self._youtube_dialog_row.build()
@@ -4153,11 +4203,7 @@ class WorkspacePage:
         with dialog, ui.card().classes("sf-card sf-restore-modal").mark("restore-modal"):
             with ui.row().classes("w-full items-center justify-between"):
                 heading(i18n.t("restore.title"), level=2, css_class="sf-title")
-                (
-                    ui.button(icon="close", on_click=dialog.close, color=None)
-                    .props("flat dense round size=sm " + aria_label(i18n.t("common.dismiss")))
-                    .mark("restore-close")
-                )
+                dismiss_button(dialog).mark("restore-close")
             ui.label(i18n.t("restore.body")).classes("sf-lede")
             with ui.element("div").classes("sf-restore-list").mark("restore-list"):
                 for index, candidate in enumerate(offer.entries):
@@ -4259,6 +4305,7 @@ class WorkspacePage:
         outcome = self.service.restore_tracks(selected)
         for restored in outcome.restored:
             self._active_key[restored.track.track_id] = restored.version_key
+            self.context.active_versions[restored.track.track_id] = restored.version_key
         if outcome.restored:
             self._select_track(outcome.restored[-1].track.track_id)
         if outcome.skipped:
@@ -4947,6 +4994,39 @@ class WorkspacePage:
             # A new Separation is a new Stem set: its Mixer starts neutral and
             # off, while a failed or cancelled run leaves the old state alone.
             self._reset_mixer_for(track_id)
+            track = next(
+                (item for item in self.service.snapshot().tracks if item.track_id == track_id),
+                None,
+            )
+            if track is not None:
+                models = self.service.separation_models()
+                committed = self.service.separation_model(track)
+                model = next((item for item in models if item.name == committed), None)
+                if model is not None:
+                    label = formatting.separation_model_label(model)
+                elif committed is not None:
+                    label = committed
+                else:
+                    preferred = next(
+                        (
+                            item
+                            for item in models
+                            if item.name == self.service.preferred_separation_model()
+                        ),
+                        None,
+                    )
+                    label = (
+                        formatting.separation_model_label(preferred)
+                        if preferred is not None
+                        else ""
+                    )
+                sets = self.service.separation_sets(track)
+                count = len(sets[-1].stem_roles) if sets else 0
+                if label:
+                    toast(
+                        i18n.t("separation.done", count=count, model=label),
+                        type="positive",
+                    )
         self._refresh_all()
 
     def _finish_model_job(self, snapshot: JobView) -> None:
@@ -5008,12 +5088,20 @@ class WorkspacePage:
             self._refresh_all()
             return
         if snapshot.state.value == "cancelled":
+            toast(i18n.t("page.render_cancelled"), type="info")
             self._refresh_all()
             return
         self._pitch.clear_failure(spec.track_id)
         render_key = snapshot.result_keys.get("render_key")
         if render_key:
             self._select_version(spec.track_id, render_key)
+        label = formatting.render_pair_label(
+            scope=spec.scope.value,
+            collision=False,
+            semitones=spec.semitones,
+            speed_percent=spec.speed_percent,
+        )
+        toast(i18n.t("pitch.viewing_status", label=label), type="positive")
         self._refresh_all()
 
     def _on_import_success(self, snapshot: JobView) -> None:
@@ -5023,6 +5111,7 @@ class WorkspacePage:
                 self._suspend_mixer_for(self._selected_id)
                 self.service.clear_section(self._selected_id)
             self._selected_id = track_id
+            self.context.selected_track_id = track_id
             self._remember_version(track_id, "original")
             self._reset_mixer_for(track_id)
             self._unavailable_previews = {
@@ -5151,7 +5240,9 @@ class WorkspacePage:
         if self._selected_id == track.track_id:
             remaining = self.service.snapshot().tracks
             self._selected_id = remaining[0].track_id if remaining else None
+            self.context.selected_track_id = self._selected_id
         self._active_key.pop(track.track_id, None)
+        self.context.active_versions.pop(track.track_id, None)
         self._show_all_stems.discard(track.track_id)
         self._export_jobs = {
             job_id: spec
@@ -5337,6 +5428,7 @@ class WorkspacePage:
             if self._player is not None:
                 self._player.seek(0.0)
         self._selected_id = track_id
+        self.context.selected_track_id = track_id
         if switching:
             self._resume_mixer_for(track_id)
         self._sync_title()

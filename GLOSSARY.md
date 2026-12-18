@@ -8,7 +8,7 @@ The comparison between a Track's Original and its newest Render at 100% Speed. S
 
 ## Accessibility
 
-The property that every control has an accessible name, role, and state; that focus order follows the visual layout and focus is always visible; that shipped text clears WCAG AA; that every core flow works with the keyboard alone; that Job state changes are announced at meaningful boundaries; and that reduced-motion preferences are honored. Every control owns it; it is not a mode or a later sweep.
+The property that every control has an accessible name, role, and state; that focus order follows the visual layout and focus is always visible; that shipped text clears WCAG AA; that every core flow works with the keyboard alone; that Job state changes are announced at meaningful boundaries; and that reduced-motion preferences are honoured. Every control owns it; it is not a mode or a later sweep.
 
 _Avoid_: a11y (in user-visible copy)
 

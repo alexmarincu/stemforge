@@ -58,7 +58,7 @@ from stemforge.ui.components.diagnostics import (
     error_details,
 )
 from stemforge.ui.failure import JobFailure
-from stemforge.ui.semantics import aria_label, heading
+from stemforge.ui.semantics import aria_label, focus_key, heading, pressed, titled_dialog
 from stemforge.ui.toast import toast
 
 if TYPE_CHECKING:
@@ -278,7 +278,7 @@ class ExportSheet:
         """
         if self._dialog is not None:
             return
-        self._dialog = ui.dialog().props("role=dialog aria-modal=true")
+        self._dialog = titled_dialog(i18n.t("export.title"))
         with (
             self._dialog,
             ui.card().classes("sf-card sf-export-modal").mark("export-sheet") as card,
@@ -688,7 +688,9 @@ class ExportSheet:
                     )
                     .props(
                         "flat dense no-caps "
-                        f'aria-pressed="{"true" if batch == self._batch_mode else "false"}"'
+                        + pressed(batch == self._batch_mode)
+                        + " "
+                        + focus_key("export-scope-all" if batch else "export-scope-this")
                     )
                     .classes(f"sf-control{active}")
                     .mark(marker)
@@ -723,7 +725,10 @@ class ExportSheet:
                 row = (
                     ui.element("div")
                     .classes(f"sf-format-row{active}")
-                    .props(f'role=radio tabindex=0 {aria_label(label)} aria-checked="{checked}"')
+                    .props(
+                        f"role=radio tabindex=0 {aria_label(label)} "
+                        f'aria-checked="{checked}" {focus_key(f"export-format-{fmt.value}")}'
+                    )
                     .mark("export-format", f"export-format-{fmt.value}")
                 )
                 with row:
@@ -757,11 +762,15 @@ class ExportSheet:
         """
         label_key = "export.normalize.set_label" if set_scope else "export.normalize.label"
         with ui.element("div").classes("sf-export-normalize"):
-            checkbox = ui.checkbox(
-                i18n.t(label_key),
-                value=self._normalizations.get(track.track_id, False),
-                on_change=lambda event: self._set_normalize(track, bool(event.value)),
-            ).mark("export-normalize")
+            checkbox = (
+                ui.checkbox(
+                    i18n.t(label_key),
+                    value=self._normalizations.get(track.track_id, False),
+                    on_change=lambda event: self._set_normalize(track, bool(event.value)),
+                )
+                .props(focus_key("export-normalize"))
+                .mark("export-normalize")
+            )
             checkbox.set_enabled(not busy and not self._saving)
             ui.label(i18n.t("export.normalize.hint")).classes("sf-fineprint").mark(
                 "export-normalize-hint"
@@ -921,7 +930,7 @@ class ExportSheet:
                     on_click=self._confirm_save_original,
                     color=None,
                 )
-                .props("flat dense no-caps size=sm")
+                .props("flat dense no-caps size=sm " + focus_key("export-save-original"))
                 .classes("sf-imported-action")
                 .mark("save-original")
             )
@@ -936,7 +945,7 @@ class ExportSheet:
             formatting.reason_from_detail(failure.detail),
             context=failure.context,
         )
-        with ui.element("div").classes("sf-notice").mark("export-submit-error"):
+        with ui.element("div").classes("sf-notice").props("role=alert").mark("export-submit-error"):
             ui.label(copy.headline).classes("sf-notice-headline")
             ui.label(copy.action).classes("sf-notice-action")
             error_details(
@@ -959,14 +968,19 @@ class ExportSheet:
             cancel_label = i18n.t("common.cancel")
             cancel = (
                 ui.button(cancel_label, on_click=lambda _=None: self.close(), color=None)
-                .props(f"flat no-caps size=sm {aria_label(cancel_label)}")
+                .props(
+                    f"flat no-caps size=sm {aria_label(cancel_label)} {focus_key('export-cancel')}"
+                )
                 .mark("export-cancel")
             )
             cancel.set_enabled(not busy)
             confirm_label = confirm if confirm is not None else i18n.t("common.export")
             confirm_button = (
                 ui.button(confirm_label, on_click=on_confirm or self._confirm)
-                .props(f"unelevated no-caps size=sm {aria_label(confirm_label)}")
+                .props(
+                    f"unelevated no-caps size=sm {aria_label(confirm_label)} "
+                    f"{focus_key('export-confirm')}"
+                )
                 .classes("sf-export-confirm")
                 .mark("export-confirm")
             )

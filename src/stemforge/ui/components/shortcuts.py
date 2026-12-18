@@ -13,7 +13,7 @@ from typing import Final
 from nicegui import ui
 
 from stemforge import i18n
-from stemforge.ui.semantics import aria_label, heading, titled_dialog
+from stemforge.ui.semantics import dismiss_button, heading, titled_dialog
 from stemforge.ui.shortcuts import SHORTCUTS, Shortcut, ShortcutGroup, display_caps
 
 _GROUP_LABELS: Final = (
@@ -42,11 +42,7 @@ class ShortcutsDialog:
         ):
             with ui.row().classes("w-full items-center justify-between"):
                 heading(i18n.t("shortcut.title"), level=2, css_class="sf-title")
-                (
-                    ui.button(icon="close", on_click=dialog.close, color=None)
-                    .props("flat dense round size=sm " + aria_label(i18n.t("common.dismiss")))
-                    .mark("shortcuts-dismiss")
-                )
+                dismiss_button(dialog).mark("shortcuts-dismiss")
             if not self._enabled:
                 ui.label(i18n.t("shortcut.off_note")).classes("sf-fineprint").mark(
                     "shortcuts-off-note"

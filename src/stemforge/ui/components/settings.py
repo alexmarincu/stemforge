@@ -34,7 +34,7 @@ from stemforge.ui.components.diagnostics import (
 )
 from stemforge.ui.components.dialog_support import CodedFailureNotice, FolderOpener
 from stemforge.ui.failure import JobFailure
-from stemforge.ui.semantics import aria_label, heading, titled_dialog
+from stemforge.ui.semantics import aria_label, dismiss_button, heading, titled_dialog
 from stemforge.ui.toast import toast
 
 if TYPE_CHECKING:
@@ -122,11 +122,7 @@ class SettingsDialog:
         ):
             with ui.row().classes("w-full items-center justify-between"):
                 heading(i18n.t("settings.title"), level=2, css_class="sf-title")
-                (
-                    ui.button(icon="close", on_click=dialog.close, color=None)
-                    .props("flat dense round size=sm " + aria_label(i18n.t("common.dismiss")))
-                    .mark("settings-dismiss")
-                )
+                dismiss_button(dialog).mark("settings-dismiss")
             self._storage_section()
             self._separation_models_section()
             self._behaviour_section()

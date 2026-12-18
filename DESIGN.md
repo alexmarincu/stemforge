@@ -199,7 +199,9 @@ Settings template-preview label is `h4`. `heading()` in `ui/semantics.py` is the
 the shell resets heading margins so the outline does not move the layout. The rail is a labelled
 `aside` with labelled Tracks and Recent `nav`s, the main pane is a labelled `main`, and the
 transport and Job bar are labelled regions. Toggles and A/B sides take `pressed()`; every dialog is
-built through `titled_dialog()` so its visible title is also its accessible name.
+built through `titled_dialog()` so its visible title is also its accessible name. A control that a
+server re-render replaces carries `focus_key()` so the shared focus script restores it, and closing
+a dialog returns focus to the control that opened it.
 
 ## 4. Component Stylings
 
@@ -906,9 +908,10 @@ roles, states, focus behaviour, and announcements; this list is a review gate, n
   `role=status` with `aria-live=polite` and `aria-atomic=true`; an outcome that reports only inline
   uses `role=alert` on its notice.
 - [ ] **Focus order and visibility.** DOM order follows the visual layout, and a dialog owns focus
-  while it is open. Focus is always visible: the 2 px `accent` outline, the button fill, the
-  waveform and handle rings, and a remove control revealed by `:focus-within`. No control is
-  reachable only by pointer.
+  while it is open. Closing a dialog returns focus to its opener; a control whose subtree rebuilds
+  keeps focus through `focus_key()` and the shared focus script. Focus is always visible: the 2 px
+  `accent` outline, the button fill, the waveform and handle rings, and a remove control revealed
+  by `:focus-within`. No control is reachable only by pointer.
 - [ ] **Keyboard operation.** Every action works with the keyboard alone. A text field, slider,
   Section handle, or open dialog owns its keys; the shortcut map yields to them and stays
   off-switchable. Escape closes a dialog, and a repeated key does not toggle a control.
@@ -917,9 +920,10 @@ roles, states, focus behaviour, and announcements; this list is a review gate, n
   Check every token pair on the surface it lands on, including `muted`, `dim`, and the state
   colours.
 - [ ] **Announcements.** A Job start and each stage change speak once through the polite status
-  region. Percentage ticks, details, and a batch's item counter stay silent. Completion, failure,
-  and cancellation speak once through the alert toast, or through the card's alert notice when the
-  flow reports only in place, never twice.
+  region; a stage already present at the first poll is part of the start announcement. Percentage
+  ticks, details, and a batch's item counter stay silent. Completion, failure, and cancellation
+  speak once through the alert toast, or through the card's alert notice when the flow reports only
+  in place, never twice.
 - [ ] **Reduced motion.** With `prefers-reduced-motion: reduce`, the waveform playhead and
   played-edge transitions and dialog and overlay transitions are suppressed. Focus and ripple
   feedback remain, and the playhead, played edge, progress, and dialogs still update.

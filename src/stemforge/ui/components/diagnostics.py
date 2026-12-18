@@ -20,7 +20,7 @@ from stemforge import errors, i18n
 from stemforge.errors import StemForgeError
 from stemforge.integration.shell import PathOpener
 from stemforge.ui import formatting
-from stemforge.ui.semantics import aria_label, heading, titled_dialog
+from stemforge.ui.semantics import aria_label, dismiss_button, heading, titled_dialog
 from stemforge.ui.toast import toast
 
 DiagnosticsProvider = Callable[[str | None], str]
@@ -83,9 +83,7 @@ def open_diagnostics_modal(
     ):
         with ui.row().classes("w-full items-center justify-between"):
             heading(dialog_title, level=2, css_class="sf-title")
-            ui.button(icon="close", on_click=dialog.close, color=None).props(
-                "flat dense round size=sm " + aria_label(i18n.t("common.dismiss"))
-            ).mark("diagnostics-dismiss")
+            dismiss_button(dialog).mark("diagnostics-dismiss")
         ui.label(i18n.t("diagnostics.notice")).classes("sf-fineprint").mark("diagnostics-notice")
         ui.textarea(value=text).props(
             "readonly outlined autogrow " + aria_label(dialog_title)

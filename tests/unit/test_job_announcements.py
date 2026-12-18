@@ -37,14 +37,31 @@ def _start() -> str:
     return i18n.t("page.job.announce_start", label=i18n.t("page.job.importing"))
 
 
+def _start_stage(stage: str) -> str:
+    return i18n.t(
+        "page.job.announce_start_stage",
+        label=i18n.t("page.job.importing"),
+        stage=stage,
+    )
+
+
 def _stage(stage: str) -> str:
     return i18n.t("page.job.stage", label=i18n.t("page.job.importing"), stage=stage)
 
 
 def test_a_job_start_speaks_once() -> None:
     announcer = JobAnnouncer()
-    assert announcer.observe(_job(), label=i18n.t("page.job.importing")) == _start()
+    assert announcer.observe(_job(), label=i18n.t("page.job.importing")) == _start_stage("Probing")
     assert announcer.observe(_job(progress=0.2), label=i18n.t("page.job.importing")) is None
+
+
+def test_a_first_observed_stage_is_part_of_the_start_announcement() -> None:
+    announcer = JobAnnouncer()
+    decoding = _job(stage=DECODING)
+    assert announcer.observe(decoding, label=i18n.t("page.job.importing")) == _start_stage(
+        "Decoding"
+    )
+    assert announcer.observe(decoding, label=i18n.t("page.job.importing")) is None
 
 
 def test_a_percentage_tick_does_not_speak() -> None:
@@ -89,7 +106,7 @@ def test_a_batch_item_counter_inside_one_stage_stays_silent() -> None:
         stage=CodedText("Measuring peaks", code="job.stage.export.measuring_peaks"),
     )
     assert announcer.observe(measuring, label=label) == i18n.t(
-        "page.job.announce_start", label=label
+        "page.job.announce_start_stage", label=label, stage="Measuring peaks"
     )
 
     first_item = replace(
@@ -98,9 +115,7 @@ def test_a_batch_item_counter_inside_one_stage_stays_silent() -> None:
             "1 of 3", code="job.stage.export_batch.item", context={"index": 1, "total": 3}
         ),
     )
-    assert announcer.observe(first_item, label=label) == i18n.t(
-        "page.job.stage_inline", label=label, stage="1 of 3"
-    )
+    assert announcer.observe(first_item, label=label) is None
     second_item = replace(
         measuring,
         stage=CodedText(
@@ -136,4 +151,4 @@ def test_a_new_job_speaks_its_start_again() -> None:
     announcer.observe(_job(), label=label)
     announcer.observe(_job(state=JobState.CANCELLED), label=label)
     next_job = replace(_job(), job_id="job-second")
-    assert announcer.observe(next_job, label=label) == _start()
+    assert announcer.observe(next_job, label=label) == _start_stage("Probing")

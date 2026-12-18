@@ -534,13 +534,18 @@ def job_stage(job: JobView) -> str:
     return job.stage.text
 
 
+def job_stage_text(job: JobView) -> str:
+    """A Job's resolved stage, or the starting fallback when it has none yet."""
+    return job_stage(job) or i18n.t("page.job.starting")
+
+
 def job_line(job: JobView, *, label: str) -> str:
     """The one Job line the bar and the polite status region render.
 
     A batch counts items inside its stage, so its label and stage join without
     the separator the other kinds use.
     """
-    stage = job_stage(job) or i18n.t("page.job.starting")
+    stage = job_stage_text(job)
     if job.kind.value == "export_batch":
         return i18n.t("page.job.stage_inline", label=label, stage=stage)
     return i18n.t("page.job.stage", label=label, stage=stage)

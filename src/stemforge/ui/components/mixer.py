@@ -22,7 +22,7 @@ from stemforge.application import (
 )
 from stemforge.domain.models import Track
 from stemforge.ui import formatting
-from stemforge.ui.semantics import aria_label, heading, pressed, value_text
+from stemforge.ui.semantics import aria_label, focus_key, heading, pressed, value_text
 from stemforge.ui.shortcuts import MUTE, SOLO, apply_hint
 
 if TYPE_CHECKING:
@@ -108,7 +108,12 @@ class MixerCard:
                         on_click=lambda _=None: on_export_mixdown(),
                         color=None,
                     )
-                    .props("flat dense no-caps " + aria_label(i18n.t("page.mixer_export_mixdown")))
+                    .props(
+                        "flat dense no-caps "
+                        + aria_label(i18n.t("page.mixer_export_mixdown"))
+                        + " "
+                        + focus_key("mixer-export")
+                    )
                     .classes("sf-control sf-mixer-export")
                     .mark("mixer-export")
                 )
@@ -119,7 +124,12 @@ class MixerCard:
                         on_click=lambda _=None: self._reset(on_reset),
                         color=None,
                     )
-                    .props("flat dense no-caps " + aria_label(i18n.t("page.mixer_reset")))
+                    .props(
+                        "flat dense no-caps "
+                        + aria_label(i18n.t("page.mixer_reset"))
+                        + " "
+                        + focus_key("mixer-reset")
+                    )
                     .classes("sf-control sf-mixer-reset")
                     .mark("mixer-reset")
                 )
@@ -161,7 +171,7 @@ class MixerCard:
 
     def _error(self, error_code: str, on_retry: Callable[[], None] | None) -> None:
         copy = formatting.copy_for(error_code)
-        with ui.element("div").classes("sf-mixer-error").mark("mixer-error"):
+        with ui.element("div").classes("sf-mixer-error").props("role=alert").mark("mixer-error"):
             with ui.element("div").classes("sf-mixer-error-copy"):
                 ui.label(copy.headline).classes("sf-notice-headline").mark("mixer-error-headline")
                 ui.label(copy.action).classes("sf-notice-action")
@@ -254,7 +264,8 @@ class MixerCard:
                 .props(
                     "dense track-size=5px thumb-size=12px "
                     f"{aria_label(gain_label)} "
-                    f"{value_text(formatting.format_gain_db(gain_db))}"
+                    f"{value_text(formatting.format_gain_db(gain_db))} "
+                    f"{focus_key(f'mixer-gain-{role}')}"
                 )
                 .classes("sf-mixer-gain")
                 .mark("mixer-gain", f"mixer-gain-{role}")
@@ -324,7 +335,10 @@ class MixerCard:
             ui.button(
                 i18n.t(short_key), on_click=lambda _=None: on_toggle(role, toggled), color=None
             )
-            .props(f"flat dense no-caps {aria_label(label)} {pressed(active)}")
+            .props(
+                f"flat dense no-caps {aria_label(label)} {pressed(active)} "
+                f"{focus_key(f'{marker}-{role}')}"
+            )
             .classes("sf-control sf-control--icon")
             .mark(marker, f"{marker}-{role}")
         )

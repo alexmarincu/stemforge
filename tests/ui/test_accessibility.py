@@ -1,14 +1,13 @@
 """Headless pins for the page-wide accessibility contract.
 
 The harness observes structure rather than pixels: heading tags, landmark names,
-accessible names, pressed and selected state, the focus-reveal stylesheet, and
-the dialog configuration Quasar turns into a focus trap and Escape handling.
+accessible names, pressed and selected state, and the dialog configuration
+Quasar turns into a focus trap and Escape handling.
 """
 
 from __future__ import annotations
 
 import asyncio
-import re
 from collections.abc import Iterator
 from dataclasses import replace
 
@@ -30,7 +29,6 @@ from settings_about_harness import (
 from stemforge import i18n
 from stemforge.domain.progress import CodedText
 from stemforge.jobs.models import JobKind, JobSnapshot, JobState
-from stemforge.ui import page
 
 pytestmark = pytest.mark.ui
 
@@ -222,26 +220,6 @@ async def test_output_versions_and_ab_sides_announce_the_selection(
         assert only_element(user, "ab-original").props["aria-pressed"] == "true"
 
 
-def test_the_page_keeps_tab_inside_the_topmost_open_dialog() -> None:
-    """Quasar leaves the wrap Tab on the document body; the page trap owns that step."""
-    script = page.DIALOG_FOCUS_TRAP_JS
-    assert "window.sfDialogFocusTrap" in script
-    assert 'role="dialog"' in script
-    assert "aria-modal" in script
-    assert "keydown" in script
-    assert "Tab" in script
-
-
-def test_the_shell_styles_reveal_focus_and_the_track_remove_control() -> None:
-    css = page.SHELL_CSS
-    assert ".sf-track:focus-within .sf-track-remove" in css
-    assert ".sf-track-remove:focus-visible" in css
-    assert ".q-btn:not(.disabled):focus-visible" in css
-    assert ".sf-track-hit:focus-visible" in css
-    assert ".sf-recent-hit:focus-visible" in css
-    assert ".sf-dropzone:focus-visible" in css
-
-
 async def test_the_shell_keeps_the_visual_tab_order(dialog_harness) -> None:
     async for user, _workspace_page in open_page(dialog_harness):
         order = _marker_order(user)
@@ -427,7 +405,7 @@ async def test_the_job_status_region_speaks_start_and_each_stage_once(
         jobs.append(probing)
         with user:
             workspace_page.poll()
-        start = i18n.t("page.job.announce_start", label=label)
+        start = i18n.t("page.job.announce_start_stage", label=label, stage="Probing")
         assert only_element(user, "job-status").text == start
 
         # A percentage tick is not speech.
@@ -468,36 +446,6 @@ async def test_the_job_status_region_speaks_start_and_each_stage_once(
         with user:
             workspace_page.poll()
         assert only_element(user, "job-status").text == ""
-
-
-def test_reduced_motion_suppresses_the_playhead_and_overlay_transitions() -> None:
-    css = page.SHELL_CSS
-    marker = "@media (prefers-reduced-motion: reduce)"
-    assert marker in css
-    block = css.split(marker, 1)[1]
-    for selector in (
-        ".sf-waveform-played",
-        ".sf-waveform-playhead",
-        ".q-dialog__inner",
-        ".q-dialog__backdrop",
-    ):
-        assert selector in block, f"{selector} must stop moving under reduced motion"
-    assert "transition: none" in block
-    assert "animation: none" in block
-    assert ".q-ripple" not in block
-    assert "outline" not in block
-
-
-def test_the_missing_and_off_recent_rows_use_a_non_opacity_treatment() -> None:
-    css = page.SHELL_CSS
-    assert not re.search(
-        r"\.sf-recent-row\.is-(?:missing|off)\s*\{[^}]*opacity",
-        css,
-    ), "the unavailable recent row must not fade its text below AA"
-    assert ".sf-recent-row.is-missing .sf-recent-title" in css
-    assert ".sf-recent-row.is-off .sf-recent-title" in css
-    assert ".sf-recent-row.is-missing .sf-recent-meta { color: var(--bad-dim); }" in css
-    assert ".sf-recent-row.is-off .sf-recent-meta { color: var(--warn); }" in css
 
 
 async def test_a_missing_recent_row_names_retry_and_stays_a_button(

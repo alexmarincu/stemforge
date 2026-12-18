@@ -36,7 +36,7 @@ from stemforge.ui.components.diagnostics import (
     error_details,
 )
 from stemforge.ui.failure import JobFailure
-from stemforge.ui.semantics import aria_label, heading, pressed, value_text
+from stemforge.ui.semantics import aria_label, focus_key, heading, pressed, value_text
 
 if TYPE_CHECKING:
     from stemforge.application import PitchSet, WorkspaceService
@@ -157,7 +157,12 @@ class PitchCard:
         with ui.element("div").classes("sf-stepper"):
             (
                 ui.button(icon="remove", on_click=lambda _=None: self._step(track, -1), color=None)
-                .props("flat dense round " + aria_label(i18n.t("pitch.lower_aria")))
+                .props(
+                    "flat dense round "
+                    + aria_label(i18n.t("pitch.lower_aria"))
+                    + " "
+                    + focus_key("pitch-down")
+                )
                 .classes("sf-control sf-control--icon")
                 .mark("pitch-down")
                 .set_enabled(semitones > MIN_SEMITONES)
@@ -169,7 +174,12 @@ class PitchCard:
                 ui.label(i18n.t("pitch.semitones")).classes("sf-semi-unit")
             (
                 ui.button(icon="add", on_click=lambda _=None: self._step(track, 1), color=None)
-                .props("flat dense round " + aria_label(i18n.t("pitch.raise_aria")))
+                .props(
+                    "flat dense round "
+                    + aria_label(i18n.t("pitch.raise_aria"))
+                    + " "
+                    + focus_key("pitch-up")
+                )
                 .classes("sf-control sf-control--icon")
                 .mark("pitch-up")
                 .set_enabled(semitones < MAX_SEMITONES)
@@ -195,7 +205,8 @@ class PitchCard:
                 .props(
                     "dense track-size=5px thumb-size=0px "
                     f"{aria_label(i18n.t('pitch.speed'))} "
-                    f"{value_text(formatting.format_speed(speed_percent))}"
+                    f"{value_text(formatting.format_speed(speed_percent))} "
+                    f"{focus_key('pitch-speed')}"
                 )
                 .classes("sf-progress sf-speed-slider")
                 .mark("pitch-speed")
@@ -213,7 +224,12 @@ class PitchCard:
                             on_click=lambda _=None, value=preset: self._choose_speed(track, value),
                             color=None,
                         )
-                        .props("flat dense no-caps " + pressed(active))
+                        .props(
+                            "flat dense no-caps "
+                            + pressed(active)
+                            + " "
+                            + focus_key(f"pitch-speed-preset-{preset}")
+                        )
                         .classes(f"sf-speed-preset{' is-active' if active else ''}")
                         .mark("pitch-speed-preset", f"pitch-speed-preset-{preset}")
                     )
@@ -268,7 +284,7 @@ class PitchCard:
                     on_click=lambda _=None: self._select(track, existing.render_key),
                     color=None,
                 )
-                .props("flat no-caps")
+                .props("flat no-caps " + focus_key("pitch-primary"))
                 .classes("sf-control")
                 .mark("pitch-primary", "pitch-open")
             )
@@ -278,7 +294,7 @@ class PitchCard:
                 i18n.t("pitch.render_action", label=self._pair_label(track, request)),
                 on_click=lambda _=None: self._submit(track, request, self._current_scope(track)),
             )
-            .props("unelevated no-caps")
+            .props("unelevated no-caps " + focus_key("pitch-primary"))
             .classes("sf-control sf-control--primary")
             .mark("pitch-primary", "pitch-render")
         )
