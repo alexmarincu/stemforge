@@ -20,7 +20,13 @@ from stemforge import errors, i18n
 from stemforge.errors import StemForgeError
 from stemforge.integration.shell import PathOpener
 from stemforge.ui import formatting
-from stemforge.ui.semantics import aria_label, dismiss_button, heading, titled_dialog
+from stemforge.ui.semantics import (
+    aria_label,
+    dismiss_button,
+    focus_key,
+    heading,
+    titled_dialog,
+)
 from stemforge.ui.toast import toast
 
 DiagnosticsProvider = Callable[[str | None], str]
@@ -83,10 +89,15 @@ def open_diagnostics_modal(
     ):
         with ui.row().classes("w-full items-center justify-between"):
             heading(dialog_title, level=2, css_class="sf-title")
-            dismiss_button(dialog).mark("diagnostics-dismiss")
+            dismiss_button(dialog).props(focus_key("diagnostics-dismiss")).mark(
+                "diagnostics-dismiss"
+            )
         ui.label(i18n.t("diagnostics.notice")).classes("sf-fineprint").mark("diagnostics-notice")
         ui.textarea(value=text).props(
-            "readonly outlined autogrow " + aria_label(dialog_title)
+            "readonly outlined autogrow "
+            + aria_label(dialog_title)
+            + " "
+            + focus_key("diagnostics-text")
         ).classes("sf-diagnostics-text").mark("diagnostics-text")
         status = (
             ui.label("")
@@ -104,12 +115,12 @@ def open_diagnostics_modal(
         with ui.row().classes("w-full justify-end gap-2"):
             (
                 ui.button(i18n.t("diagnostics.copy"), on_click=copy)
-                .props("unelevated no-caps")
+                .props("unelevated no-caps " + focus_key("diagnostics-copy"))
                 .mark("diagnostics-copy")
             )
             (
                 ui.button(i18n.t("common.close"), on_click=dialog.close, color=None)
-                .props("flat no-caps")
+                .props("flat no-caps " + focus_key("diagnostics-close"))
                 .mark("diagnostics-close")
             )
     dialog.open()
@@ -129,6 +140,7 @@ def error_details(
     """Render the Details disclosure for one coded failure."""
     with (
         ui.expansion(label if label is not None else i18n.t("diagnostics.details"))
+        .props(focus_key(f"{marker}-details"))
         .classes("sf-details")
         .mark(marker)
     ):
@@ -144,7 +156,7 @@ def error_details(
                         on_click=lambda: _open_log(open_path, log_path),
                         color=None,
                     )
-                    .props("flat dense no-caps size=sm")
+                    .props("flat dense no-caps size=sm " + focus_key(f"{marker}-open-log"))
                     .mark("open-log")
                 )
             if diagnostics is not None:
@@ -154,7 +166,7 @@ def error_details(
                         on_click=lambda: open_diagnostics_modal(diagnostics(job_id), clipboard),
                         color=None,
                     )
-                    .props("flat dense no-caps size=sm")
+                    .props("flat dense no-caps size=sm " + focus_key(f"{marker}-copy-diagnostics"))
                     .mark("copy-diagnostics")
                 )
 

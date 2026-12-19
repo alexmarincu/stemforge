@@ -22,10 +22,45 @@ def test_the_page_keeps_tab_inside_the_topmost_open_dialog() -> None:
 def test_the_page_preserves_focus_across_rerenders_and_dialogs() -> None:
     script = semantics.FOCUS_PRESERVATION_JS
     assert "window.sfFocusPreservation" in script
+    assert "window.sfRestoreFocus" in script
     assert "data-focus-key" in script
     assert "MutationObserver" in script
     assert "aria-current" in script
     assert "sessionStorage" in script
+    assert "sfViewState" in script
+    assert "emitEvent('sf_view_state'" in script
+
+
+def test_a_vanished_focus_target_falls_back_in_one_stable_order() -> None:
+    script = semantics.FOCUS_PRESERVATION_JS
+    fallback = script.split("const fallbackTarget", 1)[1].split("const restoreOpener", 1)[0]
+    positions = [
+        fallback.index('[aria-current="true"]'),
+        fallback.index('[data-focus-key="import-audio"]'),
+        fallback.index('[data-focus-key="dropzone"]'),
+        fallback.index("document.querySelectorAll(FOCUSABLE)"),
+    ]
+    assert positions == sorted(positions)
+
+
+def test_focus_restore_and_view_state_scripts_quote_their_payloads() -> None:
+    assert semantics.restore_focus_script("detail-settings") == (
+        'window.sfRestoreFocus && window.sfRestoreFocus("detail-settings");'
+    )
+    assert semantics.restore_focus_script(None) == (
+        "window.sfRestoreFocus && window.sfRestoreFocus(null);"
+    )
+    state = {
+        "selected": "track-1",
+        "versions": {"track-1": "render-1"},
+        "focus": "detail-settings",
+    }
+    script = semantics.save_view_state_script(state)
+    assert "sessionStorage.setItem('sfViewState'" in script
+    assert "sessionStorage.setItem('sfFocusReturn'" in script
+    assert '"selected":"track-1"' in script
+    assert '"versions":{"track-1":"render-1"}' in script
+    assert '"focus":"detail-settings"' in script
 
 
 def test_a_custom_button_activates_on_enter_and_leaves_space_to_the_shortcuts() -> None:

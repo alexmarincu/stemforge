@@ -58,7 +58,14 @@ from stemforge.ui.components.diagnostics import (
     error_details,
 )
 from stemforge.ui.failure import JobFailure
-from stemforge.ui.semantics import aria_label, focus_key, heading, pressed, titled_dialog
+from stemforge.ui.semantics import (
+    aria_label,
+    focus_key,
+    heading,
+    pressed,
+    restore_focus,
+    titled_dialog,
+)
 from stemforge.ui.toast import toast
 
 if TYPE_CHECKING:
@@ -261,11 +268,16 @@ class ExportSheet:
         self._mixdown_version_label = LabelRef()
         self._mixdown_clip_peak_dbfs: float | None = None
         self._template_override: str | None = None
+        self._opener_key: str | None = None
 
     @property
     def saving(self) -> bool:
         """Whether a save dialog is open and the sheet's actions are held."""
         return self._saving
+
+    def _restore_focus(self, key: str | None) -> None:
+        dialog = self._dialog
+        restore_focus(key, client=dialog.client if dialog is not None else None)
 
     # -- composition --------------------------------------------------------
 
@@ -296,9 +308,11 @@ class ExportSheet:
         busy: bool = False,
         directory: Path | None = None,
         template: str | None = None,
+        opener: str | None = None,
     ) -> None:
         """Open the sheet for one Track and the artifact the entry point chose."""
         self.build()
+        self._opener_key = opener
         self._batch_mode = False
         self._section_mode = False
         self._section = None
@@ -322,9 +336,11 @@ class ExportSheet:
         busy: bool = False,
         directory: Path | None = None,
         template: str | None = None,
+        opener: str | None = None,
     ) -> None:
         """Open the sheet for the active version's whole output set."""
         self.build()
+        self._opener_key = opener
         self._batch_mode = True
         self._section_mode = False
         self._section = None
@@ -351,6 +367,7 @@ class ExportSheet:
         busy: bool = False,
         directory: Path | None = None,
         template: str | None = None,
+        opener: str | None = None,
     ) -> None:
         """Open the sheet for one Section of one Track's active Output version.
 
@@ -359,6 +376,7 @@ class ExportSheet:
         edits or a Clear cannot move what this sheet will submit.
         """
         self.build()
+        self._opener_key = opener
         self._section_mode = True
         self._batch_mode = False
         self._section = section
@@ -385,6 +403,7 @@ class ExportSheet:
         busy: bool = False,
         directory: Path | None = None,
         template: str | None = None,
+        opener: str | None = None,
     ) -> None:
         """Open the sheet for one frozen Mixdown snapshot.
 
@@ -393,6 +412,7 @@ class ExportSheet:
         another location reopen with the same snapshot and never re-freeze.
         """
         self.build()
+        self._opener_key = opener
         self._mixdown = snapshot
         self._mixdown_version_label = version_label
         self._mixdown_clip_peak_dbfs = clip_peak_dbfs
@@ -826,7 +846,9 @@ class ExportSheet:
                             on_click=self._choose_batch_folder,
                             color=None,
                         )
-                        .props("flat dense no-caps size=sm")
+                        .props(
+                            "flat dense no-caps size=sm " + focus_key("export-batch-folder-picker")
+                        )
                         .mark("export-batch-folder-picker")
                     )
                     choose.set_enabled(not busy and not self._saving)
@@ -1042,6 +1064,7 @@ class ExportSheet:
         self._saving = False
         selection = self._accepted_selection(selection)
         if selection is None:
+            self._restore_focus("export-confirm")
             return
         body = self._body
         if selection.corrected and body is not None:
@@ -1071,10 +1094,12 @@ class ExportSheet:
         except StemForgeError as error:
             self._submit_error = JobFailure.from_error(error)
             self._render(busy=False)
+            self._restore_focus("export-confirm")
             return
         self._submit_error = None
         self.close()
         self._run_in_sheet(lambda: self._on_job_started(job_id, spec))
+        self._restore_focus(self._opener_key)
 
     async def _confirm_mixdown(self) -> None:
         track = self._track
@@ -1096,6 +1121,7 @@ class ExportSheet:
         self._saving = False
         selection = self._accepted_selection(selection)
         if selection is None:
+            self._restore_focus("export-confirm")
             return
         body = self._body
         if selection.corrected and body is not None:
@@ -1131,10 +1157,12 @@ class ExportSheet:
         except StemForgeError as error:
             self._submit_error = JobFailure.from_error(error)
             self._render(busy=False)
+            self._restore_focus("export-confirm")
             return
         self._submit_error = None
         self.close()
         self._run_in_sheet(lambda: self._on_mixdown_started(job_id, spec))
+        self._restore_focus(self._opener_key)
 
     async def _confirm_save_original(self) -> None:
         track = self._track
@@ -1154,6 +1182,7 @@ class ExportSheet:
         self._saving = False
         selection = self._accepted_selection(selection)
         if selection is None:
+            self._restore_focus("export-save-original")
             return
         body = self._body
         if selection.corrected and body is not None:
@@ -1181,10 +1210,12 @@ class ExportSheet:
         except StemForgeError as error:
             self._submit_error = JobFailure.from_error(error)
             self._render(busy=False)
+            self._restore_focus("export-save-original")
             return
         self._submit_error = None
         self.close()
         self._run_in_sheet(lambda: self._on_save_original_started(job_id, spec))
+        self._restore_focus(self._opener_key)
 
     async def _confirm_batch(self) -> None:
         track = self._track
@@ -1223,10 +1254,12 @@ class ExportSheet:
         except StemForgeError as error:
             self._submit_error = JobFailure.from_error(error)
             self._render(busy=False)
+            self._restore_focus("export-confirm")
             return
         self._submit_error = None
         self.close()
         self._run_in_sheet(lambda: self._on_batch_started(job_id, spec))
+        self._restore_focus(self._opener_key)
 
     async def _choose_batch_folder(self) -> None:
         if self._saving:
@@ -1241,6 +1274,7 @@ class ExportSheet:
             self._submit_error = JobFailure.from_error(error)
             self._saving = False
             self._render(busy=False)
+            self._restore_focus("export-batch-folder-picker")
             return
         self._saving = False
         if folder is not None:
@@ -1248,6 +1282,7 @@ class ExportSheet:
             with contextlib.suppress(OSError):
                 self._service.remember_export_dir(folder)
         self._render(busy=False)
+        self._restore_focus("export-batch-folder-picker")
 
     def _spec(
         self,
@@ -1334,7 +1369,7 @@ class ExportStatusBar:
                 ui.button(
                     i18n.t("common.dismiss"), on_click=lambda _=None: on_dismiss(), color=None
                 )
-                .props("flat dense no-caps size=sm")
+                .props("flat dense no-caps size=sm " + focus_key("export-dismiss"))
                 .mark("export-dismiss")
             )
 
@@ -1375,7 +1410,7 @@ class ExportStatusBar:
             if failure.retryable:
                 retry = (
                     ui.button(i18n.t("common.retry"), on_click=lambda _=None: on_retry())
-                    .props("unelevated dense no-caps size=sm")
+                    .props("unelevated dense no-caps size=sm " + focus_key("export-retry"))
                     .mark("export-retry")
                 )
                 retry.set_enabled(not busy)
@@ -1389,7 +1424,7 @@ class ExportStatusBar:
                         on_click=lambda _=None: on_choose_folder(),
                         color=None,
                     )
-                    .props("flat dense no-caps size=sm")
+                    .props("flat dense no-caps size=sm " + focus_key("export-choose-folder"))
                     .mark("export-choose-folder")
                 )
                 choose.set_enabled(not busy)
@@ -1397,7 +1432,7 @@ class ExportStatusBar:
                 ui.button(
                     i18n.t("common.dismiss"), on_click=lambda _=None: on_dismiss(), color=None
                 )
-                .props("flat dense no-caps size=sm")
+                .props("flat dense no-caps size=sm " + focus_key("export-dismiss"))
                 .mark("export-dismiss")
             )
 
@@ -1454,7 +1489,7 @@ class SaveOriginalStatusBar:
                 ui.button(
                     i18n.t("common.dismiss"), on_click=lambda _=None: on_dismiss(), color=None
                 )
-                .props("flat dense no-caps size=sm")
+                .props("flat dense no-caps size=sm " + focus_key("save-original-dismiss"))
                 .mark("save-original-dismiss")
             )
 
@@ -1495,7 +1530,7 @@ class SaveOriginalStatusBar:
             if failure.retryable:
                 retry = (
                     ui.button(i18n.t("common.retry"), on_click=lambda _=None: on_retry())
-                    .props("unelevated dense no-caps size=sm")
+                    .props("unelevated dense no-caps size=sm " + focus_key("save-original-retry"))
                     .mark("save-original-retry")
                 )
                 retry.set_enabled(not busy)
@@ -1506,7 +1541,9 @@ class SaveOriginalStatusBar:
                         on_click=lambda _=None: on_choose_location(),
                         color=None,
                     )
-                    .props("flat dense no-caps size=sm")
+                    .props(
+                        "flat dense no-caps size=sm " + focus_key("save-original-choose-location")
+                    )
                     .mark("save-original-choose-location")
                 )
                 choose.set_enabled(not busy)
@@ -1514,7 +1551,7 @@ class SaveOriginalStatusBar:
                 ui.button(
                     i18n.t("common.dismiss"), on_click=lambda _=None: on_dismiss(), color=None
                 )
-                .props("flat dense no-caps size=sm")
+                .props("flat dense no-caps size=sm " + focus_key("save-original-dismiss"))
                 .mark("save-original-dismiss")
             )
 
@@ -1572,7 +1609,9 @@ class ExportBatchStatusBar:
                             on_click=on_choose_folder,
                             color=None,
                         )
-                        .props("flat dense no-caps size=sm")
+                        .props(
+                            "flat dense no-caps size=sm " + focus_key("export-batch-choose-folder")
+                        )
                         .mark("export-batch-choose-folder")
                     )
                     choose.set_enabled(not busy)
@@ -1583,20 +1622,25 @@ class ExportBatchStatusBar:
                             on_click=on_remaining,
                             color=None,
                         )
-                        .props("unelevated dense no-caps size=sm")
+                        .props(
+                            "unelevated dense no-caps size=sm "
+                            + focus_key("export-batch-remaining")
+                        )
                         .mark("export-batch-remaining")
                     )
                     remaining.set_enabled(not busy)
                 elif result.retry_keys:
                     retry = (
                         ui.button(i18n.t("common.retry"), on_click=on_retry)
-                        .props("unelevated dense no-caps size=sm")
+                        .props(
+                            "unelevated dense no-caps size=sm " + focus_key("export-batch-retry")
+                        )
                         .mark("export-batch-retry")
                     )
                     retry.set_enabled(not busy)
                 (
                     ui.button(i18n.t("common.dismiss"), on_click=on_dismiss, color=None)
-                    .props("flat dense no-caps size=sm")
+                    .props("flat dense no-caps size=sm " + focus_key("export-batch-dismiss"))
                     .mark("export-batch-dismiss")
                 )
             with ui.element("div").classes("sf-exportbar-items"):

@@ -267,7 +267,7 @@ class PitchCard:
         if request.neutral:
             (
                 ui.button(i18n.t("pitch.render"))
-                .props("unelevated no-caps")
+                .props("unelevated no-caps " + focus_key("pitch-primary"))
                 .classes("sf-control sf-control--primary")
                 .mark("pitch-primary", "pitch-render")
                 .set_enabled(False)
@@ -342,7 +342,7 @@ class PitchCard:
                         i18n.t("common.retry"),
                         on_click=lambda _=None: self._retry(track),
                     )
-                    .props("unelevated no-caps size=sm")
+                    .props("unelevated no-caps size=sm " + focus_key("pitch-retry"))
                     .mark("pitch-retry")
                 )
                 retry.set_enabled(not busy)
@@ -356,7 +356,7 @@ class PitchCard:
                         on_click=lambda _=None: self._on_clear_cache(),
                         color=None,
                     )
-                    .props("flat dense no-caps size=sm")
+                    .props("flat dense no-caps size=sm " + focus_key("pitch-clear-cache"))
                     .mark("pitch-clear-cache")
                 )
                 clear.set_enabled(not busy)

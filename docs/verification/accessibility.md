@@ -287,26 +287,31 @@ Fixed in place during the verification pass (commit `afdadda`; tests added in
 ### Post-pass review follow-up (not in the recorded builds)
 
 After the Linux Bundle (`afdadda`) and Windows Portable app code (`7a81c36`) were
-recorded, the branch tip received follow-up changes: `FOCUS_PRESERVATION_JS` and
-focus keys to restore focus across re-renders and dialog closes; shared dismiss
-controls; `role=alert` on the Export submit and Mixer errors; stage-aware Job start
-announcements and batch-item stage entry; Enter-only activation for custom
-`role=button` controls (Space stays Play/Pause); removal of unrequested
-Separation/Render toasts and Interface-language reload selection persistence; and
-shared copy-formatting and Job-presentation helpers. These changes are covered by
-unit and UI tests, not by a new packaged Linux Bundle, Orca, Windows Portable, or
-NVDA pass.
+recorded, the branch tip received follow-up changes: the shared focus-preservation
+mechanism and explicit `focus_key()` identities on every control a server refresh
+can replace; one vanished-target fallback chain (selected Track row →
+Import audio → dropzone → first focusable control); explicit focus restores after
+native Open/Save/Folder dialog cancellation or refusal and to the sheet opener after
+an accepted save closes Export; shared dismiss controls; `role=alert` on the Export
+submit and Mixer errors; stage-aware Job start announcements and batch-item stage
+entry; Enter-only activation for custom `role=button` controls (Space stays
+Play/Pause); per-tab `sessionStorage` relay of the selected Track and each Track's
+active Output version across an Interface-language reload, with focus returning to
+the Settings opener; removal of unrequested Separation/Render toasts; and shared
+copy-formatting and Job-presentation helpers. These changes are covered by unit and
+UI tests, not by a new packaged Linux Bundle, Orca, Windows Portable, or NVDA pass.
 
 Follow-ups filed from the verification pass:
 
-- [#225](https://github.com/alexmarincu/stemforge/issues/225) — focus is dropped to
-  the document body after state-changing controls rebuild their subtree (Mixer
+- [#225](https://github.com/alexmarincu/stemforge/issues/225) — focus was dropped to
+  the document body after state-changing controls rebuilt their subtree (Mixer
   toggle, Mute/Solo, gain sliders after one arrow, Speed presets, semitone stepper,
   Output version tabs, transport Play, Export sheet format/Normalize, refusal
   rebuild), after closing the YouTube modal, cancelling a native file dialog,
-  confirming Remove, and after the Interface language reload (which also loses the
-  selected Track and workspace view). The branch-tip focus-preservation mechanism is
-  listed above, but it has not been re-verified in the packaged Bundles.
+  confirming Remove, and after the Interface language reload (which also lost the
+  selected Track and workspace view). The branch tip now implements the full
+  follow-up described above, covered by unit and UI tests; the packaged Bundles have
+  not been re-verified with it.
 - [#226](https://github.com/alexmarincu/stemforge/issues/226) — Linux speech gaps
   on WebKitGTK 2.54.4 + Orca 51.2: polite live regions and `role=alert` toasts are
   not spoken (WebKitGTK emits no text-changed events; Orca's presenter ignores
@@ -373,7 +378,7 @@ WebKitGTK/Orca 51.2.
 | Criterion | Status |
 | --- | --- |
 | Orca pass on the packaged Linux Bundle covers every listed surface | Met for the `afdadda` Linux Bundle (operator confirmed 2026-12-18); announcements are platform-blocked (#226). Branch-tip post-pass changes were not re-verified. |
-| Keyboard-only traversal confirms focus visibility, order, dialog trap/return, no keyboard trap | Partially met at verification: dialogs trap and return focus, while focus-loss cases were filed as #225. The branch-tip focus-preservation fix is covered by automated tests, not re-verified in the packaged Bundle or Windows NVDA pass. |
+| Keyboard-only traversal confirms focus visibility, order, dialog trap/return, no keyboard trap | Partially met at verification: dialogs trap and return focus, while focus-loss cases were filed as #225. The branch tip now covers the #225 focus-loss and reload-state cases in source, with automated unit and UI tests only; it is not re-verified in the packaged Bundle or Windows NVDA pass. |
 | Every shipped text pair measured and clears AA or is a documented exception | Met for text pairs after fixes; no exceptions remain; non-text contrast is out of scope |
 | NVDA on Windows when a host is available | Met for Portable build run 50264786985 (`7a81c36` app code): Windows 10 23H2, WebView2 159.0.4402.55, NVDA 2026.3.2 portable; all scenarios ok, Romanian voice partial. Branch-tip post-pass changes were not re-verified. |
 | Small findings fixed in place; structural findings filed with reason | Met for verification pass: eight fixes in `afdadda`; #225 and #226 filed. Post-pass review fixes are automated-tested only. |
@@ -386,8 +391,9 @@ WebKitGTK/Orca 51.2.
 The recorded human passes verify the Linux Bundle at `afdadda` and the Windows
 Portable build from run 50264786985 (`4f7a24f`, app code `7a81c36` plus the WebView2
 bootstrapper pin refresh). The page's ARIA/DOM contracts hold on those builds; the
-contrast matrix is pinned by unit test; the Linux-only speech gaps (#226) and the
-focus-preservation gaps (#225) were filed as follow-ups with reasons. The branch tip
+contrast matrix is pinned by unit test; the Linux-only speech gaps (#226) remain a
+platform follow-up and the focus-preservation gaps (#225) were implemented on the
+branch tip after the recorded passes. The branch tip
 differs from those builds by the post-pass review follow-up listed under **Findings**,
 which is covered by automated tests only and has not had a new packaged-Bundle,
 Orca, Windows Portable, or NVDA pass. The WebView2 pin refresh is carried as PR
@@ -413,7 +419,8 @@ decision changed.
   judged. Stem/Mixer playback was not individually played in the automated pass;
   Master Preview playback and `<audio>` state were verified.
 - Native host dialogs (GTK Open/Save) are operated by the host, not the page's ARIA;
-  their focus return is recorded under #225.
+  their explicit focus return is implemented and covered by headless tests, not
+  re-verified on a packaged Bundle.
 - Job cancellation and model download/install progress were not exercised in the
   listening pass; the Job announcements row is platform-blocked anyway (#226).
 - The local Bundle used `--skip-host-abi` (vendor Rubber Band targets this host);
