@@ -4156,9 +4156,9 @@ class WorkspacePage:
         changed = not self._youtube_declined
         self._youtube_declined = True
         if self._youtube_row is not None:
-            self._youtube_row.set_declined(announce=False)
+            self._youtube_row.set_declined()
         if self._youtube_dialog_row is not None:
-            self._youtube_dialog_row.set_declined(announce=False)
+            self._youtube_dialog_row.set_declined()
         if changed:
             announcements.announce_polite(i18n.t("youtube.declined"))
 

@@ -353,8 +353,9 @@ is claimed.
   (assertive), and inline `role=status` (polite) / `role=alert` (assertive)
   updates. ARIA stays canonical; browser mode and Windows keep only ARIA, and a
   missing receiver, socket, GTK, ATK, or send failure falls back to the live
-  region. Re-rendered error surfaces keep the last announced failure key so
-  polling and unrelated rebuilds do not repeat speech.
+  region. Re-rendered error surfaces pass their failure identity to the shared
+  `AnnouncementLatch`, which keeps polling and unrelated rebuilds from repeating
+  speech; a new attempt clears the latch so a retry failure speaks again.
 - L1 correction: WebKitGTK exposes `locale=ro` and the text attribute
   `language=ro`; Orca switches Romanian text content to the Romanian voice while
   buttons and UI-element names stay `en-us` because Orca's

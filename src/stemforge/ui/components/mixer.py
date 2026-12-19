@@ -21,7 +21,8 @@ from stemforge.application import (
     MIXER_GAIN_STEP_DB,
 )
 from stemforge.domain.models import Track
-from stemforge.ui import announcements, formatting
+from stemforge.ui import formatting
+from stemforge.ui.announcements import AnnouncementLatch
 from stemforge.ui.semantics import aria_label, focus_key, heading, pressed, value_text
 from stemforge.ui.shortcuts import MUTE, SOLO, apply_hint
 
@@ -50,7 +51,7 @@ class MixerCard:
         self._badge_row: ui.element | None = None
         self._clipping_badge: ui.label | None = None
         self._clipping = False
-        self._announced_errors: dict[str, str] = {}
+        self._error_latches: dict[str, AnnouncementLatch] = {}
 
     @ui.refreshable_method
     def build(
@@ -137,7 +138,7 @@ class MixerCard:
                 if error_code is not None:
                     self._error(error_code, on_retry)
                 else:
-                    self._announced_errors.pop(self._current_track_id or "", None)
+                    self._error_latches.pop(self._current_track_id or "", None)
             for role in roles:
                 self._row(
                     role,
@@ -175,9 +176,8 @@ class MixerCard:
     def _error(self, error_code: str, on_retry: Callable[[], None] | None) -> None:
         copy = formatting.copy_for(error_code)
         track_id = self._current_track_id or ""
-        if self._announced_errors.get(track_id) != error_code:
-            self._announced_errors[track_id] = error_code
-            announcements.announce_assertive(copy.sentence)
+        latch = self._error_latches.setdefault(track_id, AnnouncementLatch())
+        latch.announce(error_code, copy.sentence)
         with ui.element("div").classes("sf-mixer-error").props("role=alert").mark("mixer-error"):
             with ui.element("div").classes("sf-mixer-error-copy"):
                 ui.label(copy.headline).classes("sf-notice-headline").mark("mixer-error-headline")
@@ -186,13 +186,17 @@ class MixerCard:
                 (
                     ui.button(
                         i18n.t("common.retry"),
-                        on_click=lambda _=None: on_retry(),
+                        on_click=lambda _=None: self._retry_error(track_id, on_retry),
                         color=None,
                     )
                     .props("flat dense no-caps " + aria_label(i18n.t("common.retry")))
                     .classes("sf-control sf-mixer-retry")
                     .mark("mixer-retry")
                 )
+
+    def _retry_error(self, track_id: str, on_retry: Callable[[], None]) -> None:
+        self._error_latches.pop(track_id, None)
+        on_retry()
 
     def _row(
         self,

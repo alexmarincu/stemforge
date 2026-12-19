@@ -1419,6 +1419,11 @@ async def test_a_submit_failure_is_inline_and_announced(
         expected = formatting.copy_for(errors.EXPORT_WRITE_FAILED).sentence
         assert [item for item in spoken if item[1]] == [(expected, True)]
 
+        harness.save_backend.results = [str(destination / "Song.wav")]
+        user.find(marker="export-confirm").click()
+        await asyncio.sleep(0)
+        assert [item for item in spoken if item[1]] == [(expected, True), (expected, True)]
+
 
 async def test_a_write_failure_is_inline_with_retry_and_leaves_no_file_or_partial(
     harness: Harness,

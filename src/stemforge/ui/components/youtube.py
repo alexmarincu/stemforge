@@ -112,13 +112,10 @@ class YouTubeRow:
         if self._button is not None:
             self._button.set_enabled(not busy)
 
-    def set_declined(self, *, announce: bool = True) -> None:
+    def set_declined(self) -> None:
         """Apply the page's shared decline to this surface."""
-        changed = not self._declined
         self._declined = True
         self._apply_declined()
-        if announce and changed:
-            announcements.announce_polite(i18n.t("youtube.declined"))
 
     def _apply_declined(self) -> None:
         if self._input is not None:
@@ -209,11 +206,9 @@ class YouTubeRow:
     def _decline(self) -> None:
         self._pending_url = None
         self._close_dialog()
+        self.set_declined()
         if self._on_declined is not None:
-            self.set_declined(announce=False)
             self._on_declined()
-        else:
-            self.set_declined()
 
     def _close_dialog(self) -> None:
         dialog = self._dialog

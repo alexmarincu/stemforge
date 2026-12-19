@@ -11,7 +11,7 @@ Download plus the notice.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
@@ -25,7 +25,8 @@ from stemforge.domain.models import Track
 from stemforge.domain.section import Section
 from stemforge.errors import StemForgeError
 from stemforge.integration.shell import PathOpener
-from stemforge.ui import announcements, formatting
+from stemforge.ui import formatting
+from stemforge.ui.announcements import AnnouncementLatch, FailureKey
 from stemforge.ui.components.diagnostics import (
     ClipboardWriter,
     DiagnosticsProvider,
@@ -70,7 +71,8 @@ class _ModelRow:
     cancel: ui.button | None = None
     retry: ui.button | None = None
     clear_cache: ui.button | None = None
-    failure_key: tuple[str, str | None, str | None, bool] | None = None
+    failure_key: tuple[FailureKey, bool] | None = None
+    failure_latch: AnnouncementLatch = field(default_factory=AnnouncementLatch)
     progress_text: str | None = None
 
 
@@ -103,7 +105,7 @@ class SettingsDialog:
         self._clipboard = clipboard
         self._template_input: ui.input | None = None
         self._template_error: ui.label | None = None
-        self._template_error_text: str | None = None
+        self._template_error_latch = AnnouncementLatch()
         self._preview_values: dict[str, ui.label] = {}
         self._cache_size: ui.label | None = None
         self._recent_size: ui.label | None = None
@@ -421,10 +423,9 @@ class SettingsDialog:
         retry: bool = True,
     ) -> None:
         """Render one coded failure under a row; retry is a download-only recovery."""
-        key = (failure.code, failure.detail, failure.job_id, retry)
-        changed = row.failure_key != key
-        announced: str | None = None
-        if changed:
+        failure_key = FailureKey.of(failure)
+        key = (failure_key, retry)
+        if row.failure_key != key:
             row.failure.clear()
             row.retry = None
             row.clear_cache = None
@@ -463,17 +464,16 @@ class SettingsDialog:
                         .mark(f"settings-model-clear-cache-{row.name}")
                     )
             row.failure_key = key
-            announced = copy.sentence
+            row.failure_latch.announce(failure_key, copy.sentence)
         row.failure.set_visibility(True)
         if row.retry is not None:
             row.retry.set_enabled(not busy)
         if row.clear_cache is not None:
             row.clear_cache.set_enabled(not busy)
-        if announced is not None:
-            announcements.announce_assertive(announced)
 
     def _hide_model_failure(self, row: _ModelRow) -> None:
         row.failure_key = None
+        row.failure_latch.clear()
         row.failure.set_visibility(False)
 
     def _sync_separation_models(self, snapshots: tuple[JobView, ...]) -> None:
@@ -591,6 +591,9 @@ class SettingsDialog:
         self._dismiss_model_consent(dialog)
         if self._any_job_active():
             return
+        row = self._model_rows.get(name)
+        if row is not None:
+            self._hide_model_failure(row)
         try:
             self._service.install_model(name, accept_licence=True)
         except StemForgeError as error:
@@ -651,6 +654,9 @@ class SettingsDialog:
         if self._any_job_active():
             self._dismiss_model_removal(dialog)
             return
+        row = self._model_rows.get(name)
+        if row is not None:
+            self._hide_model_failure(row)
         try:
             freed = self._service.remove_model(name)
         except StemForgeError as error:
@@ -868,12 +874,10 @@ class SettingsDialog:
         message = formatting.export_template_error(reason, token)
         self._template_error.set_text(message)
         self._template_error.set_visibility(True)
-        if message != self._template_error_text:
-            self._template_error_text = message
-            announcements.announce_assertive(message)
+        self._template_error_latch.announce(message, message)
 
     def _hide_template_error(self) -> None:
-        self._template_error_text = None
+        self._template_error_latch.clear()
         if self._template_error is None:
             return
         self._template_error.set_text("")

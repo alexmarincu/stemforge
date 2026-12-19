@@ -783,6 +783,30 @@ async def test_a_failed_render_is_inline_coded_and_retry_resubmits_the_request(
         ]
 
 
+async def test_a_repeated_synchronous_render_failure_is_announced_again(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch, spoken: list[tuple[str, bool]]
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        await _import(harness, user, workspace_page)
+        await _step(user, 3)
+
+        def fail_render(*args: object, **kwargs: object) -> str:
+            raise StemForgeError(
+                errors.PITCH_RENDER_FAILED,
+                "injected render failure",
+                retryable=True,
+            )
+
+        monkeypatch.setattr(harness.service, "render_pitch", fail_render)
+        user.find(marker="pitch-render").click()
+        await user.should_see(marker="pitch-error")
+        user.find(marker="pitch-retry").click()
+        await asyncio.sleep(0)
+
+        expected = formatting.copy_for(errors.PITCH_RENDER_FAILED).sentence
+        assert [item for item in spoken if item[1]] == [(expected, True), (expected, True)]
+
+
 async def test_a_failed_speed_render_retries_the_same_pitch_and_speed_pair(
     harness: Harness,
 ) -> None:

@@ -1175,6 +1175,29 @@ async def test_a_retryable_separation_failure_is_inline_and_retry_resubmits(
         assert len(jobs) == 2
 
 
+async def test_a_repeated_synchronous_separation_failure_is_announced_again(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch, spoken: list[tuple[str, bool]]
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        await _import(harness, user, workspace_page)
+
+        def fail_separate(*args: object, **kwargs: object) -> str:
+            raise StemForgeError(
+                errors.SEPARATION_WORKER_CRASHED,
+                "injected separation failure",
+                retryable=True,
+            )
+
+        monkeypatch.setattr(harness.service, "separate", fail_separate)
+        user.find(marker="separation-action").click()
+        await user.should_see(marker="separation-error")
+        user.find(marker="separation-retry").click()
+        await asyncio.sleep(0)
+
+        expected = formatting.copy_for(errors.SEPARATION_WORKER_CRASHED).sentence
+        assert [item for item in spoken if item[1]] == [(expected, True), (expected, True)]
+
+
 async def test_a_protocol_mismatch_is_inline_without_a_retry(harness: Harness) -> None:
     async for user, workspace_page in _open_page(harness):
         await _import(harness, user, workspace_page)
