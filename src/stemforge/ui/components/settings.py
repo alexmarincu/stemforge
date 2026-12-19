@@ -34,7 +34,13 @@ from stemforge.ui.components.diagnostics import (
 )
 from stemforge.ui.components.dialog_support import CodedFailureNotice, FolderOpener
 from stemforge.ui.failure import JobFailure
-from stemforge.ui.semantics import aria_label, dismiss_button, heading, titled_dialog
+from stemforge.ui.semantics import (
+    aria_label,
+    dismiss_button,
+    focus_key,
+    heading,
+    titled_dialog,
+)
 from stemforge.ui.toast import toast
 
 if TYPE_CHECKING:
@@ -359,7 +365,7 @@ class SettingsDialog:
                         on_click=lambda _=None, model=row.name: self._open_model_consent(model),
                         color=None,
                     )
-                    .props("flat no-caps")
+                    .props("flat no-caps " + focus_key(f"settings-model-action-{row.name}"))
                     .mark(f"settings-model-download-{row.name}")
                 )
             row.download.set_enabled(not busy)
@@ -371,7 +377,7 @@ class SettingsDialog:
                         on_click=lambda _=None, model=row.name: self._open_model_removal(model),
                         color=None,
                     )
-                    .props("flat no-caps")
+                    .props("flat no-caps " + focus_key(f"settings-model-action-{row.name}"))
                     .mark(f"settings-model-remove-{row.name}")
                 )
             row.remove.set_enabled(not busy)
@@ -388,7 +394,7 @@ class SettingsDialog:
                         on_click=lambda _=None, model=row.name: self._cancel_model_download(model),
                         color=None,
                     )
-                    .props("flat no-caps size=sm")
+                    .props("flat no-caps size=sm " + focus_key(f"settings-model-action-{row.name}"))
                     .mark(f"settings-model-download-cancel-{row.name}")
                 )
 
@@ -440,7 +446,10 @@ class SettingsDialog:
                             on_click=lambda _=None, model=row.name: self._open_model_consent(model),
                             color=None,
                         )
-                        .props("unelevated no-caps size=sm")
+                        .props(
+                            "unelevated no-caps size=sm "
+                            + focus_key(f"settings-model-retry-{row.name}")
+                        )
                         .mark(f"settings-model-download-retry-{row.name}")
                     )
                 if failure.code in {errors.STORAGE_DISK_FULL, errors.STORAGE_CACHE_FULL}:
@@ -450,7 +459,10 @@ class SettingsDialog:
                             on_click=lambda _=None: self._clear_cache(),
                             color=None,
                         )
-                        .props("flat dense no-caps size=sm")
+                        .props(
+                            "flat dense no-caps size=sm "
+                            + focus_key(f"settings-model-clear-cache-{row.name}")
+                        )
                         .mark(f"settings-model-clear-cache-{row.name}")
                     )
             row.failure_key = key

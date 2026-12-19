@@ -20,7 +20,13 @@ from stemforge import errors, i18n
 from stemforge.errors import StemForgeError
 from stemforge.integration.shell import PathOpener
 from stemforge.ui import formatting
-from stemforge.ui.semantics import aria_label, dismiss_button, heading, titled_dialog
+from stemforge.ui.semantics import (
+    aria_label,
+    dismiss_button,
+    focus_key,
+    heading,
+    titled_dialog,
+)
 from stemforge.ui.toast import toast
 
 DiagnosticsProvider = Callable[[str | None], str]
@@ -129,6 +135,7 @@ def error_details(
     """Render the Details disclosure for one coded failure."""
     with (
         ui.expansion(label if label is not None else i18n.t("diagnostics.details"))
+        .props(focus_key(f"{marker}-details"))
         .classes("sf-details")
         .mark(marker)
     ):
@@ -144,7 +151,7 @@ def error_details(
                         on_click=lambda: _open_log(open_path, log_path),
                         color=None,
                     )
-                    .props("flat dense no-caps size=sm")
+                    .props("flat dense no-caps size=sm " + focus_key(f"{marker}-open-log"))
                     .mark("open-log")
                 )
             if diagnostics is not None:
@@ -154,7 +161,7 @@ def error_details(
                         on_click=lambda: open_diagnostics_modal(diagnostics(job_id), clipboard),
                         color=None,
                     )
-                    .props("flat dense no-caps size=sm")
+                    .props("flat dense no-caps size=sm " + focus_key(f"{marker}-copy-diagnostics"))
                     .mark("copy-diagnostics")
                 )
 

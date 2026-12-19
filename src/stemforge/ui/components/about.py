@@ -20,7 +20,12 @@ from stemforge.application import LicenceFiles, WorkspaceService
 from stemforge.integration.shell import PathOpener
 from stemforge.ui import formatting, theme
 from stemforge.ui.components.dialog_support import CodedFailureNotice, FolderOpener
-from stemforge.ui.semantics import aria_label, dismiss_button, heading, titled_dialog
+from stemforge.ui.semantics import (
+    aria_label,
+    dismiss_button,
+    heading,
+    titled_dialog,
+)
 
 
 class AboutDialog:
