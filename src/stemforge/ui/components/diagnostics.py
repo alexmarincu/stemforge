@@ -19,8 +19,8 @@ from nicegui import ui
 from stemforge import errors, i18n
 from stemforge.errors import StemForgeError
 from stemforge.integration.shell import PathOpener
-from stemforge.ui import formatting
-from stemforge.ui.semantics import aria_label, dismiss_button, heading, titled_dialog
+from stemforge.ui import announcements, formatting
+from stemforge.ui.semantics import aria_label, dialog_heading, dismiss_button, titled_dialog
 from stemforge.ui.toast import toast
 
 DiagnosticsProvider = Callable[[str | None], str]
@@ -82,7 +82,7 @@ def open_diagnostics_modal(
         ui.card().classes("sf-card sf-diagnostics").mark("diagnostics-dialog"),
     ):
         with ui.row().classes("w-full items-center justify-between"):
-            heading(dialog_title, level=2, css_class="sf-title")
+            dialog_heading(dialog_title)
             dismiss_button(dialog).mark("diagnostics-dismiss")
         ui.label(i18n.t("diagnostics.notice")).classes("sf-fineprint").mark("diagnostics-notice")
         ui.textarea(value=text).props(
@@ -97,9 +97,9 @@ def open_diagnostics_modal(
 
         async def copy() -> None:
             copied = await writer.write_text(text)
-            status.set_text(
-                i18n.t("diagnostics.copied") if copied else i18n.t("diagnostics.copy_failed")
-            )
+            message = i18n.t("diagnostics.copied") if copied else i18n.t("diagnostics.copy_failed")
+            status.set_text(message)
+            announcements.announce_polite(message)
 
         with ui.row().classes("w-full justify-end gap-2"):
             (

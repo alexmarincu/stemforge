@@ -7,6 +7,7 @@ import os
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import webview
@@ -125,6 +126,57 @@ def test_windows_window_asserts_the_edge_chromium_backend(
     configure_window(paths)
 
     assert app.native.start_args["gui"] == "edgechromium"
+
+
+def test_the_window_configuration_wires_the_linux_speech_receiver(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from nicegui import app
+
+    from stemforge.integration import linux_speech
+
+    paths = AppPaths.for_home(tmp_path / "home").ensure()
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(linux_speech, "_new_address", lambda: "\0stemforge-window-test")
+    monkeypatch.setattr(
+        linux_speech,
+        "_Sender",
+        lambda address: SimpleNamespace(address=address, close=lambda: None),
+    )
+    try:
+        configure_window(paths)
+
+        assert app.native.start_args["func"] is linux_speech.receive_announcements
+        assert app.native.start_args["args"] == ("\0stemforge-window-test",)
+
+        configure_window(paths, native_window=False)
+        assert "func" not in app.native.start_args
+        assert "args" not in app.native.start_args
+    finally:
+        linux_speech.close_speech()
+
+
+def test_run_ui_does_not_wire_speech_in_browser_mode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from nicegui import app, ui
+
+    from stemforge import __main__
+    from stemforge.integration import linux_speech
+    from stemforge.ui import page
+
+    paths = AppPaths.for_home(tmp_path / "home").ensure()
+    captured: dict[str, object] = {}
+    monkeypatch.setenv("STEMFORGE_BROWSER", "1")
+    monkeypatch.setattr(ui, "run", _ui_run_double(captured))
+    monkeypatch.setattr(app, "on_startup", lambda callback: None)
+    monkeypatch.setattr(app, "on_shutdown", lambda callback: None)
+    monkeypatch.setattr(page, "configure", lambda context: None)
+
+    assert __main__._run_ui(paths, PreflightReport(checks=())) == 0
+
+    assert linux_speech._sender is None
+    assert "func" not in app.native.start_args
 
 
 def test_run_ui_opens_a_native_window_without_reload_or_close_prompt(

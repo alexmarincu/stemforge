@@ -200,7 +200,8 @@ Settings template-preview label is `h4`. `heading()` in `ui/semantics.py` is the
 the shell resets heading margins so the outline does not move the layout. The rail is a labelled
 `aside` with labelled Tracks and Recent `nav`s, the main pane is a labelled `main`, and the
 transport and Job bar are labelled regions. Toggles and A/B sides take `pressed()`; every dialog is
-built through `titled_dialog()` so its visible title is also its accessible name. A control that a
+built through `titled_dialog()` so its visible title is also its accessible name and its title
+heading takes initial focus. A control that a
 server re-render replaces carries `focus_key()` so the shared focus script restores it, and closing
 a dialog returns focus to the control that opened it.
 

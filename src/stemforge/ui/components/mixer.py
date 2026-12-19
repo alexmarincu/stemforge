@@ -21,7 +21,7 @@ from stemforge.application import (
     MIXER_GAIN_STEP_DB,
 )
 from stemforge.domain.models import Track
-from stemforge.ui import formatting
+from stemforge.ui import announcements, formatting
 from stemforge.ui.semantics import aria_label, focus_key, heading, pressed, value_text
 from stemforge.ui.shortcuts import MUTE, SOLO, apply_hint
 
@@ -50,6 +50,7 @@ class MixerCard:
         self._badge_row: ui.element | None = None
         self._clipping_badge: ui.label | None = None
         self._clipping = False
+        self._announced_errors: dict[str, str] = {}
 
     @ui.refreshable_method
     def build(
@@ -135,6 +136,8 @@ class MixerCard:
                 )
                 if error_code is not None:
                     self._error(error_code, on_retry)
+                else:
+                    self._announced_errors.pop(self._current_track_id or "", None)
             for role in roles:
                 self._row(
                     role,
@@ -171,6 +174,10 @@ class MixerCard:
 
     def _error(self, error_code: str, on_retry: Callable[[], None] | None) -> None:
         copy = formatting.copy_for(error_code)
+        track_id = self._current_track_id or ""
+        if self._announced_errors.get(track_id) != error_code:
+            self._announced_errors[track_id] = error_code
+            announcements.announce_assertive(copy.sentence)
         with ui.element("div").classes("sf-mixer-error").props("role=alert").mark("mixer-error"):
             with ui.element("div").classes("sf-mixer-error-copy"):
                 ui.label(copy.headline).classes("sf-notice-headline").mark("mixer-error-headline")

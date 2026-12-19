@@ -22,7 +22,7 @@ from media_fake import FakeMedia
 from nicegui import ui
 from nicegui.testing.user_simulation import user_simulation
 
-from stemforge import errors
+from stemforge import errors, i18n
 from stemforge.application import ServiceEngines, WorkspaceService
 from stemforge.artifacts import ArtifactStore
 from stemforge.domain.cancellation import CancelToken
@@ -184,6 +184,7 @@ async def test_a_rejected_link_is_a_field_error_and_never_calls_the_seam(
     monkeypatch: pytest.MonkeyPatch,
     url: str,
     message: str,
+    spoken: list[tuple[str, bool]],
 ) -> None:
     calls = _spy_seam(harness, monkeypatch)
 
@@ -195,6 +196,7 @@ async def test_a_rejected_link_is_a_field_error_and_never_calls_the_seam(
         await user.should_see(message)
         error = next(iter(user.find(marker="youtube-field-error").elements))
         assert error.props.get("role") == "alert"
+        assert spoken == [(message, True)]
         await user.should_not_see(marker="youtube-consent")
         await user.should_not_see(marker="job-bar")
         assert calls == []
@@ -281,8 +283,31 @@ async def test_escape_abandons_only_the_attempt_and_the_consent_asks_again(
         assert calls == []
 
 
+async def test_decline_state_applies_even_when_the_callback_does_not_mutate_the_row(
+    harness: Harness,
+) -> None:
+    from stemforge.ui.components.youtube import YouTubeRow
+
+    row = YouTubeRow(harness.service, on_declined=lambda: None)
+    simulation = user_simulation(root=row.build)
+    user = await simulation.__aenter__()
+    try:
+        await user.open("/")
+        with user:
+            row._decline()
+        assert row._input is not None
+        assert row._status is not None
+        assert row._input.enabled is False
+        assert row._status.visible is True
+        assert row._status.text == i18n.t("youtube.declined")
+    finally:
+        await simulation.__aexit__(None, None, None)
+
+
 async def test_declining_consent_disables_the_row_and_blocks_the_seam(
-    harness: Harness, monkeypatch: pytest.MonkeyPatch
+    harness: Harness,
+    monkeypatch: pytest.MonkeyPatch,
+    spoken: list[tuple[str, bool]],
 ) -> None:
     calls = _spy_seam(harness, monkeypatch)
 
@@ -298,6 +323,7 @@ async def test_declining_consent_disables_the_row_and_blocks_the_seam(
         await user.should_see(marker="youtube-disclaimer")
         assert _enabled(user, "youtube-url") is False
         assert _enabled(user, "youtube-import") is False
+        assert spoken == [(i18n.t("youtube.declined"), False)]
 
         # The disabled control cannot reach the seam or create a Job.
         user.find(marker="youtube-import").click()

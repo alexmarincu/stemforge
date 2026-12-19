@@ -31,7 +31,7 @@ from stemforge.jobs.runner import JobRunner
 from stemforge.platform import preflight
 from stemforge.platform.paths import AppPaths
 from stemforge.settings import SettingsStore
-from stemforge.ui import page
+from stemforge.ui import formatting, page
 
 pytestmark = pytest.mark.ui
 
@@ -749,7 +749,7 @@ async def test_the_stems_scope_is_offered_only_after_a_separation_and_renders_st
 
 
 async def test_a_failed_render_is_inline_coded_and_retry_resubmits_the_request(
-    harness: Harness,
+    harness: Harness, spoken: list[tuple[str, bool]]
 ) -> None:
     async for user, workspace_page in _open_page(harness):
         await _import(harness, user, workspace_page)
@@ -763,6 +763,8 @@ async def test_a_failed_render_is_inline_coded_and_retry_resubmits_the_request(
         assert _only(user, "pitch-notice").props["role"] == "alert"
         assert "pitch.render_failed" in _only(user, "pitch-error-code").text
         await user.should_see("The pitch render failed.")
+        expected = formatting.copy_for(errors.PITCH_RENDER_FAILED).sentence
+        assert [item for item in spoken if item[1]] == [(expected, True)]
         assert _only(user, "pitch-semitones").text == "+3"
         assert _only(user, "now-playing").text == "Original"
         assert _count(user, "output-tab") == 0

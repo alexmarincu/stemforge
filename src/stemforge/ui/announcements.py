@@ -10,7 +10,18 @@ stage participates.
 from __future__ import annotations
 
 from stemforge.application import JobView
+from stemforge.integration import linux_speech
 from stemforge.ui import formatting
+
+
+def announce_polite(text: str) -> None:
+    """Mirror a polite live-region update to the native Linux bridge."""
+    linux_speech.announce(text, assertive=False)
+
+
+def announce_assertive(text: str) -> None:
+    """Mirror an assertive live-region update to the native Linux bridge."""
+    linux_speech.announce(text, assertive=True)
 
 
 class JobAnnouncer:

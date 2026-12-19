@@ -51,14 +51,21 @@ from stemforge.integration.dialogs import (
     SaveSelection,
 )
 from stemforge.integration.shell import PathOpener
-from stemforge.ui import formatting
+from stemforge.ui import announcements, formatting
 from stemforge.ui.components.diagnostics import (
     ClipboardWriter,
     DiagnosticsProvider,
     error_details,
 )
 from stemforge.ui.failure import JobFailure
-from stemforge.ui.semantics import aria_label, focus_key, heading, pressed, titled_dialog
+from stemforge.ui.semantics import (
+    aria_label,
+    dialog_heading,
+    focus_key,
+    heading,
+    pressed,
+    titled_dialog,
+)
 from stemforge.ui.toast import toast
 
 if TYPE_CHECKING:
@@ -251,6 +258,7 @@ class ExportSheet:
         self._body: ui.column | None = None
         self._initial_directory: Path | None = None
         self._submit_error: JobFailure | None = None
+        self._announced_submit_error: tuple[str, str | None, str | None] | None = None
         self._saving = False
         self._batch_mode = False
         self._batch_version_key: str | None = None
@@ -461,7 +469,7 @@ class ExportSheet:
         The card persists across modes, so every render rewrites the name along
         with the heading instead of leaving the first mode's name behind.
         """
-        heading(title, level=2, css_class="sf-export-title")
+        dialog_heading(title, css_class="sf-export-title")
         if self._dialog is not None:
             self._dialog.props(aria_label(title))
 
@@ -938,6 +946,7 @@ class ExportSheet:
 
     def _submit_error_block(self) -> None:
         if self._submit_error is None:
+            self._announced_submit_error = None
             return
         failure = self._submit_error
         copy = formatting.copy_for(
@@ -955,6 +964,10 @@ class ExportSheet:
                 clipboard=self._clipboard,
                 open_path=self._open_path,
             )
+        error_key = (failure.code, failure.detail, failure.job_id)
+        if error_key != self._announced_submit_error:
+            self._announced_submit_error = error_key
+            announcements.announce_assertive(copy.sentence)
 
     def _footer(
         self,

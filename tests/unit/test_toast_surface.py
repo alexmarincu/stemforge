@@ -16,11 +16,19 @@ pytestmark = pytest.mark.unit
 
 
 def test_a_toast_is_a_dismissible_alert(monkeypatch: pytest.MonkeyPatch) -> None:
+    from stemforge.integration import linux_speech
+
     calls: list[tuple[str, dict[str, object]]] = []
+    announced: list[tuple[str, bool]] = []
     monkeypatch.setattr(
         toast_module.ui,
         "notify",
         lambda message, **options: calls.append((message, options)),
+    )
+    monkeypatch.setattr(
+        linux_speech,
+        "announce",
+        lambda text, *, assertive=False: announced.append((text, assertive)),
     )
 
     toast("The Export failed.", type="negative")
@@ -32,3 +40,4 @@ def test_a_toast_is_a_dismissible_alert(monkeypatch: pytest.MonkeyPatch) -> None
     assert options["timeout"] == TOAST_TIMEOUT_MS
     assert options["close_button"] is True
     assert options["attrs"] == {"role": "alert"}
+    assert announced == [("The Export failed.", True)]

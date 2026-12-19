@@ -18,6 +18,7 @@ import time
 import urllib.error
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from model_fakes import (
@@ -40,6 +41,7 @@ from stemforge import errors, i18n
 from stemforge.errors import StemForgeError
 from stemforge.jobs import Job, JobKind
 from stemforge.models import ModelSpec, ModelWeightFile
+from stemforge.ui import formatting
 from stemforge.ui.components import settings as settings_component
 
 pytestmark = pytest.mark.ui
@@ -66,6 +68,22 @@ def _download_harness(
         model_specs=model_specs or tiny_specs(),
         model_transport=ScriptedTransport(outcomes),
     )
+
+
+def test_hiding_a_model_failure_clears_its_announcement_latch() -> None:
+    class Failure:
+        visible = True
+
+        def set_visibility(self, visible: bool) -> None:
+            self.visible = visible
+
+    failure = Failure()
+    row = SimpleNamespace(failure_key=("storage.disk_full", None, None, False), failure=failure)
+
+    settings_component.SettingsDialog._hide_model_failure(None, row)  # type: ignore[arg-type]
+
+    assert row.failure_key is None
+    assert failure.visible is False
 
 
 def _two_file_spec(name: str, payloads: tuple[tuple[str, bytes], ...]) -> ModelSpec:
@@ -457,7 +475,7 @@ async def test_model_actions_are_disabled_while_another_job_runs(harness: Harnes
 
 
 async def test_an_offline_failure_shows_retry_details_and_the_installed_state(
-    tmp_path: Path,
+    tmp_path: Path, spoken: list[tuple[str, bool]]
 ) -> None:
     harness = _download_harness(
         tmp_path,
@@ -476,6 +494,10 @@ async def test_an_offline_failure_shows_retry_details_and_the_installed_state(
             await user.should_see("The model download failed.")
             await user.should_see("No connection. Check your network and try again.")
             assert only_element(user, "settings-model-error-htdemucs").props["role"] == "alert"
+            expected = formatting.copy_for(
+                errors.SEPARATION_MODEL_DOWNLOAD_FAILED, "offline"
+            ).sentence
+            assert [item for item in spoken if item[1]] == [(expected, True)]
             assert (
                 errors.SEPARATION_MODEL_DOWNLOAD_FAILED
                 in only_element(user, "settings-model-error-details-htdemucs-code").text
