@@ -1387,7 +1387,7 @@ async def test_settings_and_about_replace_the_shortcuts_dialog(harness: Harness)
         await user.should_see(marker="shortcuts-dialog")
 
         with user:
-            workspace_page._open_settings()
+            workspace_page._open_settings("open-settings")
         await user.should_see(marker="settings-dialog")
         assert workspace_page._shortcuts_dialog is None
 

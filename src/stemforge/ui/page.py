@@ -79,6 +79,7 @@ from stemforge.integration.dialogs import (
     NativeSaveDialog,
     SaveAudioFileDialog,
     SaveRefusal,
+    SaveSelection,
     filter_drop_paths,
 )
 from stemforge.integration.shell import PathOpener
@@ -96,7 +97,6 @@ from stemforge.ui.components.export import (
     ExportBatchStatusBar,
     ExportFailure,
     ExportNotice,
-    ExportOpenOptions,
     ExportSheet,
     ExportSpec,
     ExportStatusBar,
@@ -123,7 +123,9 @@ from stemforge.ui.semantics import (
     BUTTON_KEYS_JS,
     DIALOG_FOCUS_TRAP_JS,
     FOCUS_PRESERVATION_JS,
+    ReloadViewState,
     aria_label,
+    await_native_dialog,
     button_key_handler,
     dismiss_button,
     focus_key,
@@ -2482,7 +2484,8 @@ class WorkspacePage:
             target_key=export_key,
             version_key=version_key,
             section=section,
-            options=ExportOpenOptions(opener="section-export"),
+            busy=False,
+            opener="section-export",
         )
 
     def _mixer_source_active(self, track: Track, view: TrackOutputView) -> bool:
@@ -4086,21 +4089,30 @@ class WorkspacePage:
             return
         self._dialog_busy = True
         self._sync_actions()
-        try:
-            selected = await self.dialogs.choose_audio_files()
-        except StemForgeError as error:
-            self._show_error(error)
-            selected = ()
-        except Exception as error:  # pragma: no cover - defensive; no raw trace in UI
-            self._show_error(StemForgeError(errors.INTERNAL_UNEXPECTED, str(error)))
-            selected = ()
-        finally:
+
+        def finish_stopped(_paths: object = None) -> None:
             self._dialog_busy = False
-        if selected:
-            self._submit_paths(selected)
+            self._sync_actions()
+            self._refresh_all()
+
+        def show_error(error: StemForgeError) -> None:
+            self._show_error(error)
+            finish_stopped()
+
+        selected = await await_native_dialog(
+            self.dialogs.choose_audio_files,
+            restore_key=opener,
+            client=self._client,
+            on_error=show_error,
+            stopped=lambda paths: not paths,
+            on_stopped=finish_stopped,
+        )
+        if selected is None:
+            return
+        self._dialog_busy = False
+        self._submit_paths(selected)
         self._sync_actions()
         self._refresh_all()
-        restore_focus(opener, client=self._client)
 
     def _submit_paths(self, paths: Sequence[Path]) -> None:
         first_error: StemForgeError | None = None
@@ -4430,7 +4442,8 @@ class WorkspacePage:
         self._export_sheet.open(
             track,
             target_key=export_key,
-            options=ExportOpenOptions(opener=opener),
+            busy=False,
+            opener=opener,
         )
 
     def _open_export_batch(
@@ -4445,7 +4458,8 @@ class WorkspacePage:
         self._export_sheet.open_batch(
             track,
             version_key=version_key,
-            options=ExportOpenOptions(opener=opener),
+            busy=False,
+            opener=opener,
         )
 
     def _open_mixdown_export(self, track: Track, view: TrackOutputView) -> None:
@@ -4473,7 +4487,8 @@ class WorkspacePage:
             snapshot=snapshot,
             version_label=view.active.label,
             clip_peak_dbfs=clip_peak,
-            options=ExportOpenOptions(opener="mixer-export"),
+            busy=False,
+            opener="mixer-export",
         )
 
     def _mixdown_job_started(self, job_id: str, spec: MixdownSpec) -> None:
@@ -4568,11 +4583,10 @@ class WorkspacePage:
             snapshot=spec.snapshot,
             version_label=view.active.label,
             clip_peak_dbfs=clip_peak,
-            options=ExportOpenOptions(
-                directory=spec.destination_dir,
-                template=spec.template,
-                opener="export-choose-folder",
-            ),
+            busy=False,
+            directory=spec.destination_dir,
+            template=spec.template,
+            opener="export-choose-folder",
         )
 
     def _export_batch_job_started(self, job_id: str, spec: ExportBatchSpec) -> None:
@@ -4658,18 +4672,14 @@ class WorkspacePage:
         notice = self._export_notice
         if not isinstance(notice, ExportBatchNotice) or self._busy():
             return
-        try:
-            folder = await self._folder_dialog.choose_folder(directory=notice.spec.destination_dir)
-        except StemForgeError as error:
-            self._show_error(error)
-            restore_focus("export-batch-choose-folder", client=self._client)
-            return
-        except Exception as error:  # pragma: no cover - defensive; no raw trace in UI
-            self._show_error(StemForgeError(errors.INTERNAL_UNEXPECTED, str(error)))
-            restore_focus("export-batch-choose-folder", client=self._client)
-            return
+        folder = await await_native_dialog(
+            lambda: self._folder_dialog.choose_folder(directory=notice.spec.destination_dir),
+            restore_key="export-batch-choose-folder",
+            client=self._client,
+            on_error=self._show_error,
+            stopped=lambda result: result is None,
+        )
         if folder is None:
-            restore_focus("export-batch-choose-folder", client=self._client)
             return
         with contextlib.suppress(OSError):
             self.service.remember_export_dir(folder)
@@ -4773,27 +4783,26 @@ class WorkspacePage:
         if not isinstance(notice, SaveOriginalFailure) or self._busy():
             return
         spec = notice.spec
-        try:
-            selection = await self._save_dialog.save_audio_file(
+        restore_key = "save-original-choose-location"
+
+        def refusal_toast(selection: SaveSelection | SaveRefusal | None) -> None:
+            if isinstance(selection, SaveRefusal):
+                toast(formatting.save_refusal_copy(selection.reason), type="warning")
+
+        selection = await await_native_dialog(
+            lambda: self._save_dialog.save_audio_file(
                 default_name=spec.destination_name,
                 suffix=spec.suffix,
                 directory=spec.destination_dir,
                 native=True,
-            )
-        except StemForgeError as error:
-            self._show_error(error)
-            restore_focus("save-original-choose-location", client=self._client)
-            return
-        except Exception as error:  # pragma: no cover - defensive; no raw trace in UI
-            self._show_error(StemForgeError(errors.INTERNAL_UNEXPECTED, str(error)))
-            restore_focus("save-original-choose-location", client=self._client)
-            return
-        if isinstance(selection, SaveRefusal):
-            toast(formatting.save_refusal_copy(selection.reason), type="warning")
-            restore_focus("save-original-choose-location", client=self._client)
-            return
-        if selection is None:
-            restore_focus("save-original-choose-location", client=self._client)
+            ),
+            restore_key=restore_key,
+            client=self._client,
+            on_error=self._show_error,
+            stopped=lambda result: result is None or isinstance(result, SaveRefusal),
+            on_stopped=refusal_toast,
+        )
+        if not isinstance(selection, SaveSelection):
             return
         updated = replace(
             spec,
@@ -4818,7 +4827,7 @@ class WorkspacePage:
                 failure=JobFailure.from_error(error),
             )
             self._job_bar.refresh()
-            restore_focus("save-original-choose-location", client=self._client)
+            restore_focus(restore_key, client=self._client)
             return
         self._save_original_job_started(job_id, updated)
 
@@ -4921,21 +4930,19 @@ class WorkspacePage:
                 target_key=notice.spec.target_key,
                 version_key=notice.spec.version_key or "original",
                 section=notice.spec.section,
-                options=ExportOpenOptions(
-                    directory=notice.spec.destination_dir,
-                    template=notice.spec.template,
-                    opener="export-choose-folder",
-                ),
+                busy=False,
+                directory=notice.spec.destination_dir,
+                template=notice.spec.template,
+                opener="export-choose-folder",
             )
             return
         self._export_sheet.open(
             track,
             target_key=notice.spec.target_key,
-            options=ExportOpenOptions(
-                directory=notice.spec.destination_dir,
-                template=notice.spec.template,
-                opener="export-choose-folder",
-            ),
+            busy=False,
+            directory=notice.spec.destination_dir,
+            template=notice.spec.template,
+            opener="export-choose-folder",
         )
 
     def _open_recent(self, entry: RecentEntry) -> None:
@@ -5315,9 +5322,8 @@ class WorkspacePage:
         """Rebuild the detail region after the model inventory changes."""
         self._detail.refresh()
 
-    def _open_settings(self, opener: str | None = None) -> None:
-        if opener is not None:
-            self._settings_opener = opener
+    def _open_settings(self, opener: str) -> None:
+        self._settings_opener = opener
         self._open_in_dialog_host(
             lambda: SettingsDialog(
                 self.service,
@@ -5366,19 +5372,14 @@ class WorkspacePage:
         with self._dialog_host if self._dialog_host is not None else contextlib.nullcontext():
             build()
 
-    def _reload_view_state(self) -> dict[str, object]:
+    def _reload_view_state(self) -> ReloadViewState:
         """The minimal view state the rebuilt page needs after a language reload."""
         tracks = self.service.snapshot().tracks
-        known = {track.track_id for track in tracks}
-        versions = {
-            track_id: key for track_id, key in self._active_key.items() if track_id in known
-        }
-        selected = self._selected_id if self._selected_id in known else None
-        return {
-            "selected": selected,
-            "versions": versions,
-            "focus": self._settings_opener,
-        }
+        return ReloadViewState(
+            selected=self._selected_id,
+            versions=dict(self._active_key),
+            focus=self._settings_opener,
+        ).restricted_to({track.track_id for track in tracks})
 
     def _reload_page(self, _preference: str) -> None:
         remember_view_state(self._reload_view_state(), client=self._client)
@@ -5386,22 +5387,19 @@ class WorkspacePage:
 
     def _restore_view_state(self, event: events.GenericEventArguments) -> None:
         """Reapply a tab's selected Track and Output versions after a reload."""
-        state = event.args
-        if not isinstance(state, Mapping):
+        state = ReloadViewState.from_payload(event.args)
+        if state is None:
             return
         tracks = self.service.snapshot().tracks
-        known = {track.track_id for track in tracks}
-        versions = state.get("versions")
-        if isinstance(versions, Mapping):
-            for track_id, key in versions.items():
-                if isinstance(track_id, str) and track_id in known and isinstance(key, str) and key:
-                    self._active_key[track_id] = key
-        selected = state.get("selected")
-        if isinstance(selected, str) and selected in known:
-            self._selected_id = selected
+        state = state.restricted_to({track.track_id for track in tracks})
+        self._active_key.update(state.versions)
+        if state.selected is not None:
+            self._selected_id = state.selected
         self._tracks.refresh()
         self._detail.refresh()
         self._sync_title()
+        if state.focus:
+            restore_focus(state.focus, client=self._client)
 
     def _on_youtube_toggle(self) -> None:
         self._detail.refresh()

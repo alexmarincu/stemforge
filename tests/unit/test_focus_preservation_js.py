@@ -23,12 +23,12 @@ def test_the_focus_preservation_script_restores_keys_openers_fallback_and_view_s
     deno = shutil.which("deno")
     if node is None and deno is None:
         pytest.skip("the focus-preservation runtime check needs Node or Deno")
-    state = {
-        "selected": "track-1",
-        "versions": {"track-1": "render-1"},
-        "focus": "detail-settings",
-    }
-    focusless = {"selected": None, "versions": {}, "focus": None}
+    state = semantics.ReloadViewState(
+        selected="track-1",
+        versions={"track-1": "render-1"},
+        focus="detail-settings",
+    )
+    focusless = semantics.ReloadViewState()
     program = (
         f"const SF_FOCUS_SCRIPT = {json.dumps(semantics.FOCUS_PRESERVATION_JS)};\n"
         f"const SF_SAVE_SCRIPT = {json.dumps(semantics.save_view_state_script(state))};\n"

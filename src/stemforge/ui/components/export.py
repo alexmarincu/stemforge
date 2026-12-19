@@ -60,6 +60,7 @@ from stemforge.ui.components.diagnostics import (
 from stemforge.ui.failure import JobFailure
 from stemforge.ui.semantics import (
     aria_label,
+    await_native_dialog,
     focus_key,
     heading,
     pressed,
@@ -225,16 +226,6 @@ class SaveOriginalFailure:
 type SaveOriginalNotice = SaveOriginalSuccess | SaveOriginalFailure
 
 
-@dataclass(frozen=True, slots=True)
-class ExportOpenOptions:
-    """Open-time sheet options shared by every Export entry point."""
-
-    busy: bool = False
-    directory: Path | None = None
-    template: str | None = None
-    opener: str | None = None
-
-
 class ExportSheet:
     """The one Export sheet for a page; the format choice is remembered per Track."""
 
@@ -288,9 +279,6 @@ class ExportSheet:
         """Whether a save dialog is open and the sheet's actions are held."""
         return self._saving
 
-    def _restore_focus(self, key: str | None) -> None:
-        restore_focus(key, client=self._client)
-
     # -- composition --------------------------------------------------------
 
     def build(self) -> None:
@@ -313,9 +301,16 @@ class ExportSheet:
         # card's visibility to the open state to make ``visible`` mean on screen.
         self._dialog.bind_value_to(card, "visible")
 
-    def _prepare_open(self, track: Track, options: ExportOpenOptions) -> None:
+    def _prepare_open(
+        self,
+        track: Track,
+        *,
+        directory: Path | None,
+        template: str | None,
+        opener: str | None,
+    ) -> None:
         self.build()
-        self._opener_key = options.opener
+        self._opener_key = opener
         self._batch_mode = False
         self._section_mode = False
         self._section = None
@@ -324,13 +319,13 @@ class ExportSheet:
         self._batch_folder = None
         self._track = track
         self._target_key = None
-        self._initial_directory = options.directory
-        self._template_override = options.template
+        self._initial_directory = directory
+        self._template_override = template
         self._submit_error = None
         self._saving = False
 
-    def _finish_open(self, options: ExportOpenOptions) -> None:
-        self._render(busy=options.busy)
+    def _finish_open(self, *, busy: bool) -> None:
+        self._render(busy=busy)
         assert self._dialog is not None
         self._dialog.open()
 
@@ -339,28 +334,32 @@ class ExportSheet:
         track: Track,
         *,
         target_key: str,
-        options: ExportOpenOptions | None = None,
+        busy: bool = False,
+        directory: Path | None = None,
+        template: str | None = None,
+        opener: str | None = None,
     ) -> None:
         """Open the sheet for one Track and the artifact the entry point chose."""
-        opts = options or ExportOpenOptions()
-        self._prepare_open(track, opts)
+        self._prepare_open(track, directory=directory, template=template, opener=opener)
         self._target_key = target_key
-        self._finish_open(opts)
+        self._finish_open(busy=busy)
 
     def open_batch(
         self,
         track: Track,
         *,
         version_key: str,
-        options: ExportOpenOptions | None = None,
+        busy: bool = False,
+        directory: Path | None = None,
+        template: str | None = None,
+        opener: str | None = None,
     ) -> None:
         """Open the sheet for the active version's whole output set."""
-        opts = options or ExportOpenOptions()
-        self._prepare_open(track, opts)
+        self._prepare_open(track, directory=directory, template=template, opener=opener)
         self._batch_mode = True
         self._batch_version_key = version_key
-        self._batch_folder = opts.directory or self._service.preferred_export_dir()
-        self._finish_open(opts)
+        self._batch_folder = directory or self._service.preferred_export_dir()
+        self._finish_open(busy=busy)
 
     def open_section(
         self,
@@ -369,7 +368,10 @@ class ExportSheet:
         target_key: str,
         version_key: str,
         section: Section,
-        options: ExportOpenOptions | None = None,
+        busy: bool = False,
+        directory: Path | None = None,
+        template: str | None = None,
+        opener: str | None = None,
     ) -> None:
         """Open the sheet for one Section of one Track's active Output version.
 
@@ -377,14 +379,13 @@ class ExportSheet:
         that set, never fall back to Original. The Section is a value, so later
         edits or a Clear cannot move what this sheet will submit.
         """
-        opts = options or ExportOpenOptions()
-        self._prepare_open(track, opts)
+        self._prepare_open(track, directory=directory, template=template, opener=opener)
         self._section_mode = True
         self._section = section
         self._target_key = target_key
         self._batch_version_key = version_key
-        self._batch_folder = opts.directory or self._service.preferred_export_dir()
-        self._finish_open(opts)
+        self._batch_folder = directory or self._service.preferred_export_dir()
+        self._finish_open(busy=busy)
 
     def open_mixdown(
         self,
@@ -393,7 +394,10 @@ class ExportSheet:
         snapshot: MixdownSnapshot,
         version_label: LabelRef,
         clip_peak_dbfs: float | None,
-        options: ExportOpenOptions | None = None,
+        busy: bool = False,
+        directory: Path | None = None,
+        template: str | None = None,
+        opener: str | None = None,
     ) -> None:
         """Open the sheet for one frozen Mixdown snapshot.
 
@@ -401,13 +405,12 @@ class ExportSheet:
         switch cannot move the balance this sheet will export. Retry and Choose
         another location reopen with the same snapshot and never re-freeze.
         """
-        opts = options or ExportOpenOptions()
-        self._prepare_open(track, opts)
+        self._prepare_open(track, directory=directory, template=template, opener=opener)
         self._mixdown = snapshot
         self._mixdown_version_label = version_label
         self._mixdown_clip_peak_dbfs = clip_peak_dbfs
         self._section = snapshot.section
-        self._finish_open(opts)
+        self._finish_open(busy=busy)
 
     def _template(self) -> str:
         """The frozen template for a reopened sheet, else the stored one."""
@@ -1025,11 +1028,21 @@ class ExportSheet:
             with body:
                 toast(message, type="info")
 
-    def _show_sheet_error(self, error: StemForgeError, restore_key: str) -> None:
+    def _record_sheet_error(self, error: StemForgeError) -> None:
         self._saving = False
         self._submit_error = JobFailure.from_error(error)
         self._render(busy=False)
-        self._restore_focus(restore_key)
+
+    def _show_sheet_error(self, error: StemForgeError, restore_key: str) -> None:
+        self._record_sheet_error(error)
+        restore_focus(restore_key, client=self._client)
+
+    def _finish_stopped_selection(
+        self,
+        selection: SaveSelection | SaveRefusal | None,
+    ) -> None:
+        self._saving = False
+        self._accepted_selection(selection)
 
     async def _save_selection(
         self,
@@ -1042,27 +1055,23 @@ class ExportSheet:
         """Await the native save dialog, keeping focus on the sheet when it stops."""
         self._saving = True
         self._render(busy=True)
-        try:
-            selection = await self._save_dialog.save_audio_file(
+        selection = await await_native_dialog(
+            lambda: self._save_dialog.save_audio_file(
                 default_name=default_name,
                 suffix=suffix,
                 directory=self._default_directory(),
                 native=native,
-            )
-        except StemForgeError as error:
-            self._show_sheet_error(error, restore_key)
-            return None
-        except Exception as error:  # pragma: no cover - defensive; no raw trace in UI
-            self._show_sheet_error(
-                StemForgeError(errors.INTERNAL_UNEXPECTED, str(error)), restore_key
-            )
+            ),
+            restore_key=restore_key,
+            client=self._client,
+            on_error=self._record_sheet_error,
+            stopped=lambda result: result is None or isinstance(result, SaveRefusal),
+            on_stopped=self._finish_stopped_selection,
+        )
+        if not isinstance(selection, SaveSelection):
             return None
         self._saving = False
-        accepted = self._accepted_selection(selection)
-        if accepted is None:
-            self._restore_focus(restore_key)
-            return None
-        return accepted
+        return selection
 
     def _submit_and_finish(
         self,
@@ -1079,7 +1088,7 @@ class ExportSheet:
         self._submit_error = None
         self.close()
         self._run_in_sheet(lambda: started(job_id))
-        self._restore_focus(self._opener_key)
+        restore_focus(self._opener_key, client=self._client)
 
     async def _confirm(self) -> None:
         track = self._track
@@ -1249,31 +1258,32 @@ class ExportSheet:
             started=lambda job_id: self._on_batch_started(job_id, spec),
         )
 
+    def _finish_cancelled_folder(self, _folder: Path | None) -> None:
+        self._saving = False
+        self._render(busy=False)
+
     async def _choose_batch_folder(self) -> None:
         if self._saving:
             return
         self._saving = True
         self._render(busy=True)
-        try:
-            folder = await self._folder_dialog.choose_folder(
+        folder = await await_native_dialog(
+            lambda: self._folder_dialog.choose_folder(
                 directory=self._batch_folder or self._default_directory()
-            )
-        except StemForgeError as error:
-            self._show_sheet_error(error, "export-batch-folder-picker")
-            return
-        except Exception as error:  # pragma: no cover - defensive; no raw trace in UI
-            self._show_sheet_error(
-                StemForgeError(errors.INTERNAL_UNEXPECTED, str(error)),
-                "export-batch-folder-picker",
-            )
+            ),
+            restore_key="export-batch-folder-picker",
+            client=self._client,
+            on_error=self._record_sheet_error,
+            stopped=lambda result: result is None,
+            on_stopped=self._finish_cancelled_folder,
+        )
+        if folder is None:
             return
         self._saving = False
-        if folder is not None:
-            self._batch_folder = folder
-            with contextlib.suppress(OSError):
-                self._service.remember_export_dir(folder)
+        self._batch_folder = folder
+        with contextlib.suppress(OSError):
+            self._service.remember_export_dir(folder)
         self._render(busy=False)
-        self._restore_focus("export-batch-folder-picker")
 
     def _spec(
         self,

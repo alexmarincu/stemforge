@@ -194,6 +194,20 @@ async def test_open_dialog_cancel_restores_focus_to_each_opener(
         await _wait_until(lambda: semantics.restore_focus_script("dropzone") in recorded)
 
 
+async def test_accepted_open_dialog_leaves_focus_to_the_import_result(
+    export_harness: ExportHarness,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    recorded = _record_javascript(monkeypatch)
+    async for user, workspace_page in open_export_page(export_harness):
+        source = export_harness.source_file("Accepted.wav")
+        export_harness.open_dialog._selections = [(str(source),)]
+        recorded.clear()
+        user.find(marker="add-audio").click()
+        await finish_export_jobs(export_harness, user, workspace_page, expected_jobs=1)
+        assert semantics.restore_focus_script("import-audio") not in recorded
+
+
 async def test_closing_the_youtube_modal_returns_focus_to_its_opener(
     dialog_harness: dialog_switches.Harness,
     monkeypatch: pytest.MonkeyPatch,
@@ -311,6 +325,13 @@ async def test_export_batch_folder_dialog_cancel_restores_focus_and_key(
         )
         await user.should_see(marker="export-sheet")
 
+        destination = _export_destination(export_harness)
+        export_harness.folder_dialog.results = [destination]
+        recorded.clear()
+        user.find(marker="export-batch-folder-picker").click()
+        await user.should_see(str(destination))
+        assert semantics.restore_focus_script("export-batch-folder-picker") not in recorded
+
 
 async def test_save_original_choose_location_cancel_restores_focus(
     export_harness: ExportHarness,
@@ -363,14 +384,14 @@ async def test_language_reload_restores_selection_and_versions(
         await asyncio.sleep(0)
 
         assert reloads == [True]
-        expected = {
-            "selected": MIXER_TRACK_ID,
-            "versions": {MIXER_TRACK_ID: render_key},
-            "focus": "detail-settings",
-        }
+        expected = semantics.ReloadViewState(
+            selected=MIXER_TRACK_ID,
+            versions={MIXER_TRACK_ID: render_key},
+            focus="detail-settings",
+        )
         assert workspace_page._reload_view_state() == expected
         assert semantics.save_view_state_script(expected) in recorded
-        payload = expected
+        payload = expected.payload()
 
     recorded.clear()
     async for user, _workspace_page in open_mixer_page(mixer_harness):
@@ -389,7 +410,7 @@ async def test_language_reload_restores_selection_and_versions(
         await user.should_see(marker="track-detail")
         assert _only(user, f"track-row-{MIXER_TRACK_ID}").props.get("aria-current") == "true"
         assert _only(user, f"output-tab-{render_key}").props.get("aria-pressed") == "true"
-        assert semantics.restore_focus_script("detail-settings") not in recorded
+        assert semantics.restore_focus_script("detail-settings") in recorded
 
 
 async def test_language_reload_from_the_footer_remembers_its_opener(
@@ -406,7 +427,7 @@ async def test_language_reload_from_the_footer_remembers_its_opener(
         _only(user, "language-select").set_value("ro")
         await asyncio.sleep(0)
 
-        expected = {"selected": None, "versions": {}, "focus": "open-settings"}
+        expected = semantics.ReloadViewState(focus="open-settings")
         assert reloads == [True]
         assert workspace_page._reload_view_state() == expected
         assert semantics.save_view_state_script(expected) in recorded

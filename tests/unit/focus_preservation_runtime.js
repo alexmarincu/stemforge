@@ -262,7 +262,7 @@ assert(savedFocus !== null, 'the save script stores the focus return');
 const savedView = JSON.parse(savedViewState);
 assert(savedView.selected === 'track-1', 'the saved view keeps the selected Track');
 assert(savedView.versions['track-1'] === 'render-1', 'the saved view keeps versions');
-assert(!Object.prototype.hasOwnProperty.call(savedView, 'focus'), 'view state excludes focus');
+assert(savedView.focus === 'detail-settings', 'the saved view keeps the reload focus');
 const savedReturn = JSON.parse(savedFocus);
 assert(savedReturn.focus === 'detail-settings', 'the focus return keeps the opener');
 assert(savedReturn.opener === 'detail-settings', 'the opener targets the Settings control');
@@ -407,6 +407,33 @@ assert(focuslessView.selected === null, 'a focus-less reload still saves its vie
 }
 
 {
+  const env = createEnv({
+    session: {sfFocusReturn: savedFocus, sfViewState: savedViewState},
+    setup(context) {
+      const importButton = context.document.createElement('button', {
+        attrs: {'data-focus-key': 'import-audio'},
+      });
+      context.document.body.appendChild(importButton);
+    },
+  });
+  env.flushRaf();
+  assert(
+    env.document.activeElement === env.document.body,
+    'a pending view-state rebuild waits instead of overwriting the reload focus'
+  );
+  const button = env.document.createElement('button', {
+    attrs: {'data-focus-key': 'detail-settings'},
+  });
+  env.document.body.appendChild(button);
+  env.fireMutation();
+  env.flushRaf();
+  assert(
+    env.document.activeElement === button,
+    'the rebuilt detail Settings opener receives focus after the view state arrives'
+  );
+}
+
+{
   const env = createEnv({session: {sfViewState: savedViewState}, handshake: false});
   assert(env.emitted.length === 0, 'the view-state relay waits for the handshake');
   env.window.did_handshake = true;
@@ -417,6 +444,10 @@ assert(focuslessView.selected === null, 'a focus-less reload still saves its vie
   assert(
     env.emitted[0].payload.versions['track-1'] === 'render-1',
     'the relay carries the active versions'
+  );
+  assert(
+    env.emitted[0].payload.focus === 'detail-settings',
+    'the relay carries the reload focus'
   );
   assert(env.storage.getItem('sfViewState') === null, 'the relay consumes the saved view state');
 }

@@ -290,17 +290,17 @@ After the Linux Bundle (`afdadda`) and Windows Portable app code (`7a81c36`) wer
 recorded, the branch tip received follow-up changes: the shared focus-preservation
 mechanism and explicit `focus_key()` identities on every control a server refresh
 can replace; one vanished-target fallback chain (selected Track row →
-Import audio → dropzone → first focusable control), scoped inside the topmost
-open dialog while one remains; explicit focus restores after native
-Open/Save/Folder dialog cancellation, refusal, or error and to the sheet opener
-after an accepted save closes Export; shared dismiss controls; `role=alert` on the
-Export submit and Mixer errors; stage-aware Job start announcements and batch-item
-stage entry; Enter-only activation for custom `role=button` controls (Space stays
-Play/Pause); per-tab `sessionStorage` relay of the selected Track and each Track's
-active Output version across an Interface-language reload, with the focus-preservation
-script returning focus to the Settings opener; removal of unrequested
-Separation/Render toasts; and shared copy-formatting and Job-presentation helpers. These changes are covered by unit and
-UI tests, not by a new packaged Linux Bundle, Orca, Windows Portable, or NVDA pass.
+Import audio → dropzone → first focusable control); explicit focus restores after
+native Open/Save/Folder dialog cancellation, refusal, or error and to the sheet
+opener after an accepted save closes Export; shared dismiss controls; `role=alert`
+on the Export submit and Mixer errors; stage-aware Job start announcements and
+batch-item stage entry; Enter-only activation for custom `role=button` controls
+(Space stays Play/Pause); per-tab `sessionStorage` relay of the selected Track and
+each Track's active Output version across an Interface-language reload, with the
+rebuilt page restoring focus to the Settings opener after applying that state;
+removal of unrequested Separation/Render toasts; and shared copy-formatting and
+Job-presentation helpers. These changes are covered by unit and UI tests, not by
+a new packaged Linux Bundle, Orca, Windows Portable, or NVDA pass.
 
 Follow-ups filed from the verification pass:
 
@@ -310,9 +310,9 @@ Follow-ups filed from the verification pass:
   Output version tabs, transport Play, Export sheet format/Normalize, refusal
   rebuild), after closing the YouTube modal, cancelling a native file dialog,
   confirming Remove, and after the Interface language reload (which also lost the
-  selected Track and workspace view). The branch tip now implements the full
-  follow-up described above, covered by unit and UI tests; the packaged Bundles have
-  not been re-verified with it.
+  selected Track and workspace view). The branch tip addresses those focus-loss and
+  reload-state cases as described above, covered by unit and UI tests; the packaged
+  Bundles have not been re-verified with it.
 - [#226](https://github.com/alexmarincu/stemforge/issues/226) — Linux speech gaps
   on WebKitGTK 2.54.4 + Orca 51.2: polite live regions and `role=alert` toasts are
   not spoken (WebKitGTK emits no text-changed events; Orca's presenter ignores
@@ -379,7 +379,7 @@ WebKitGTK/Orca 51.2.
 | Criterion | Status |
 | --- | --- |
 | Orca pass on the packaged Linux Bundle covers every listed surface | Met for the `afdadda` Linux Bundle (operator confirmed 2026-12-18); announcements are platform-blocked (#226). Branch-tip post-pass changes were not re-verified. |
-| Keyboard-only traversal confirms focus visibility, order, dialog trap/return, no keyboard trap | Partially met at verification: dialogs trap and return focus, while focus-loss cases were filed as #225. The branch tip now covers the #225 focus-loss and reload-state cases in source, with automated unit and UI tests only; it is not re-verified in the packaged Bundle or Windows NVDA pass. |
+| Keyboard-only traversal confirms focus visibility, order, dialog trap/return, no keyboard trap | Partially met at verification: dialogs trap and return focus, while focus-loss cases were filed as #225. The branch tip addresses the #225 focus-loss and reload-state cases in source, with automated unit and UI tests only; it is not re-verified in the packaged Bundle or Windows NVDA pass. |
 | Every shipped text pair measured and clears AA or is a documented exception | Met for text pairs after fixes; no exceptions remain; non-text contrast is out of scope |
 | NVDA on Windows when a host is available | Met for Portable build run 50264786985 (`7a81c36` app code): Windows 10 23H2, WebView2 159.0.4402.55, NVDA 2026.3.2 portable; all scenarios ok, Romanian voice partial. Branch-tip post-pass changes were not re-verified. |
 | Small findings fixed in place; structural findings filed with reason | Met for verification pass: eight fixes in `afdadda`; #225 and #226 filed. Post-pass review fixes are automated-tested only. |

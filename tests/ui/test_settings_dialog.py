@@ -643,7 +643,7 @@ async def test_opening_one_dialog_closes_the_other(harness: Harness) -> None:
         await user.should_not_see(marker="settings-dialog")
 
         with user:
-            workspace_page._open_settings()
+            workspace_page._open_settings("open-settings")
 
         await user.should_see(marker="settings-dialog")
         await user.should_not_see(marker="about-dialog")

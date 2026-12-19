@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from stemforge.ui import semantics
@@ -33,12 +35,13 @@ def test_the_page_preserves_focus_across_rerenders_and_dialogs() -> None:
 
 def test_a_vanished_focus_target_falls_back_in_one_stable_order() -> None:
     script = semantics.FOCUS_PRESERVATION_JS
-    fallback = script.split("const fallbackTarget", 1)[1].split("const fallbackWithinOpen", 1)[0]
+    assert "fallbackWithinOpen" not in script
+    fallback = script.split("const fallbackTarget", 1)[1].split("const restoreOpener", 1)[0]
     positions = [
         fallback.index('[aria-current="true"]'),
         fallback.index('[data-focus-key="import-audio"]'),
         fallback.index('[data-focus-key="dropzone"]'),
-        fallback.index("return firstFocusable(document)"),
+        fallback.index("return firstFocusable(root)"),
     ]
     assert positions == sorted(positions)
 
@@ -50,18 +53,33 @@ def test_focus_restore_and_view_state_scripts_quote_their_payloads() -> None:
     assert semantics.restore_focus_script(None) == (
         "window.sfRestoreFocus && window.sfRestoreFocus(null);"
     )
-    state = {
-        "selected": "track-1",
-        "versions": {"track-1": "render-1"},
-        "focus": "detail-settings",
-    }
+    state = semantics.ReloadViewState(
+        selected="track-1",
+        versions={"track-1": "render-1"},
+        focus="detail-settings",
+    )
     script = semantics.save_view_state_script(state)
-    assert "const view = {selected: state.selected, versions: state.versions};" in script
-    assert "sessionStorage.setItem('sfViewState', JSON.stringify(view));" in script
+    assert "sessionStorage.setItem('sfViewState'" in script
     assert "sessionStorage.setItem('sfFocusReturn'" in script
     assert '"selected":"track-1"' in script
     assert '"versions":{"track-1":"render-1"}' in script
     assert '"focus":"detail-settings"' in script
+
+
+def test_reload_view_state_round_trips_and_restricts_to_known_tracks() -> None:
+    state = semantics.ReloadViewState(
+        selected="track-1",
+        versions={"track-1": "render-1", "gone": "render-2"},
+        focus="detail-settings",
+    )
+    payload = json.loads(json.dumps(state.payload()))
+    assert semantics.ReloadViewState.from_payload(payload) == state
+    assert state.restricted_to({"track-1"}) == semantics.ReloadViewState(
+        selected="track-1",
+        versions={"track-1": "render-1"},
+        focus="detail-settings",
+    )
+    assert semantics.ReloadViewState.from_payload({"selected": 42, "versions": {}}) is None
 
 
 def test_a_custom_button_activates_on_enter_and_leaves_space_to_the_shortcuts() -> None:
