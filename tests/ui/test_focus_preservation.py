@@ -130,7 +130,7 @@ async def test_page_controls_carry_explicit_focus_keys(mixer_harness: MixerHarne
             "open-settings": "open-settings",
             "open-about": "open-about",
             "detail-settings": "detail-settings",
-            "detail-remove": "detail-remove",
+            "detail-remove": f"detail-remove-{track_id}",
             "transport-play": "transport-play",
             "seek": "seek",
             "waveform-handle-in": "section-handle-in",
@@ -223,6 +223,24 @@ async def test_closing_the_youtube_modal_returns_focus_to_its_opener(
         user.find(marker="youtube-modal-close").click()
         await user.should_not_see(marker="youtube-modal")
         await _wait_until(lambda: semantics.restore_focus_script("youtube-action") in recorded)
+
+
+async def test_youtube_consent_returns_focus_to_the_control_that_opened_it(
+    dialog_harness: dialog_switches.Harness,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    recorded = _record_javascript(monkeypatch)
+    async for user, _workspace_page in dialog_switches.open_page(dialog_harness):
+        await user.should_see(marker="youtube-row")
+        user.find(marker="youtube-url").type("https://youtu.be/dQw4w9WgXcQ?t=5")
+        recorded.clear()
+        user.find(marker="youtube-url").trigger("keydown.enter")
+        await user.should_see(marker="youtube-consent")
+        dialog = next(item for item in user.find(kind=nicegui_ui.dialog).elements if item.value)
+        with user:
+            dialog.value = False
+        await asyncio.sleep(0)
+        await _wait_until(lambda: semantics.restore_focus_script("youtube-url") in recorded)
 
 
 async def test_confirming_remove_restores_focus_through_the_fallback(

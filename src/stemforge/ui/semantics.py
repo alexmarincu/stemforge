@@ -240,6 +240,7 @@ FOCUS_PRESERVATION_JS: Final = r"""
       return;
     }
     if (restorePending) return;
+    if (!focusKey && !outsideKey && !focusEl) return;
     moveFocus(fallbackTarget(activeRoot()));
   };
 

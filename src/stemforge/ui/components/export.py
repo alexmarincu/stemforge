@@ -436,27 +436,6 @@ class ExportSheet:
         with dialog:
             callback()
 
-    def _accepted_selection(
-        self, selection: SaveSelection | SaveRefusal | None
-    ) -> SaveSelection | None:
-        """Return an accepted save result, reporting why the others stopped.
-
-        The await outlived the button slot that opened the dialog, so a refusal
-        re-renders the sheet and attaches its hint to the persistent body; a
-        cancel re-renders silently. Both keep the sheet open and enabled.
-        """
-        if isinstance(selection, SaveRefusal):
-            self._render(busy=False)
-            body = self._body
-            if body is not None:
-                with body:
-                    toast(formatting.save_refusal_copy(selection.reason), type="warning")
-            return None
-        if selection is None:
-            self._render(busy=False)
-            return None
-        return selection
-
     def _dialog_heading(self, title: str) -> None:
         """The open sheet's title; the dialog takes the same name.
 
@@ -1037,12 +1016,22 @@ class ExportSheet:
         self._record_sheet_error(error)
         restore_focus(restore_key, client=self._client)
 
-    def _finish_stopped_selection(
+    def _handle_stopped_selection(
         self,
         selection: SaveSelection | SaveRefusal | None,
     ) -> None:
+        """Re-enable the sheet when the save dialog stops without a destination.
+
+        The await outlived the button slot that opened the dialog, so a refusal
+        attaches its hint to the persistent body; a cancel re-renders silently.
+        """
         self._saving = False
-        self._accepted_selection(selection)
+        self._render(busy=False)
+        if isinstance(selection, SaveRefusal):
+            body = self._body
+            if body is not None:
+                with body:
+                    toast(formatting.save_refusal_copy(selection.reason), type="warning")
 
     async def _save_selection(
         self,
@@ -1066,7 +1055,7 @@ class ExportSheet:
             client=self._client,
             on_error=self._record_sheet_error,
             stopped=lambda result: result is None or isinstance(result, SaveRefusal),
-            on_stopped=self._finish_stopped_selection,
+            on_stopped=self._handle_stopped_selection,
         )
         if not isinstance(selection, SaveSelection):
             return None

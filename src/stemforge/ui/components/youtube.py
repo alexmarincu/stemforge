@@ -73,6 +73,7 @@ class YouTubeRow:
         self._error_details: ui.column | None = None
         self._status: ui.label | None = None
         self._focus_prefix = focus_prefix
+        self._dialog_opener: str | None = None
 
     def _focus_key(self, name: str) -> str:
         return focus_key(f"{self._focus_prefix}-{name}")
@@ -94,9 +95,12 @@ class YouTubeRow:
                     .mark("youtube-url")
                 )
                 self._client = self._input.client
-                self._input.on("keydown.enter", lambda _=None: self.handle_submit())
+                self._input.on("keydown.enter", lambda _=None: self.handle_submit("url"))
                 self._button = (
-                    ui.button(i18n.t("youtube.import"), on_click=self.handle_submit)
+                    ui.button(
+                        i18n.t("youtube.import"),
+                        on_click=lambda _=None: self.handle_submit("import"),
+                    )
                     .props("unelevated no-caps " + self._focus_key("import"))
                     .classes("sf-yt-button")
                     .mark("youtube-import")
@@ -146,7 +150,7 @@ class YouTubeRow:
             self._status.set_text(i18n.t("youtube.declined"))
             self._status.set_visibility(True)
 
-    def handle_submit(self) -> None:
+    def handle_submit(self, opener: str = "import") -> None:
         """Validate at submit, then either ask for consent or call the seam."""
         if self._declined or self._input is None:
             return
@@ -164,7 +168,7 @@ class YouTubeRow:
         self._clear_field_error()
         if not self._service.youtube_notice_acknowledged():
             self._pending_url = raw
-            self._open_consent()
+            self._open_consent(opener)
             return
         self._submit(raw)
 
@@ -184,9 +188,10 @@ class YouTubeRow:
         if self._on_submitted is not None:
             self._on_submitted(job_id, raw)
 
-    def _open_consent(self) -> None:
+    def _open_consent(self, opener: str) -> None:
         if self._dialog is not None:
             return
+        self._dialog_opener = f"{self._focus_prefix}-{opener}"
         title = i18n.t("page.youtube_modal_title")
         dialog = titled_dialog(title)
         self._dialog = dialog
@@ -236,7 +241,9 @@ class YouTubeRow:
         if dialog is not None:
             dialog.close()
             dialog.delete()
-        restore_focus(f"{self._focus_prefix}-import", client=self._client)
+        opener = self._dialog_opener or f"{self._focus_prefix}-import"
+        self._dialog_opener = None
+        restore_focus(opener, client=self._client)
 
     def _show_field_error(self, error: StemForgeError) -> None:
         copy = formatting.copy_for(error.code, formatting.reason_from_detail(error.detail))

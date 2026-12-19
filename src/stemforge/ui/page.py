@@ -1754,7 +1754,7 @@ class WorkspacePage:
                             "flat dense round size=sm "
                             + aria_label(i18n.t("page.track_remove_aria", title=track.title))
                             + " "
-                            + focus_key("detail-remove")
+                            + focus_key(f"detail-remove-{track.track_id}")
                         )
                         .mark("detail-remove")
                         .tooltip(i18n.t("page.remove_track_tooltip"))
@@ -4084,7 +4084,7 @@ class WorkspacePage:
 
     # -- load flow ----------------------------------------------------------
 
-    async def _open_files(self, opener: str = "import-audio") -> None:
+    async def _open_files(self, opener: str) -> None:
         if self._busy() or self._dialog_busy:
             return
         self._dialog_busy = True
@@ -4435,7 +4435,7 @@ class WorkspacePage:
         track: Track,
         *,
         export_key: str | None,
-        opener: str = "export-action",
+        opener: str,
     ) -> None:
         if self._busy() or export_key is None:
             return
@@ -4451,7 +4451,7 @@ class WorkspacePage:
         track: Track,
         *,
         version_key: str,
-        opener: str = "outputs-export-all",
+        opener: str,
     ) -> None:
         if self._busy():
             return

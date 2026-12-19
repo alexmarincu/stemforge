@@ -320,6 +320,18 @@ assert(focuslessView.selected === null, 'a focus-less reload still saves its vie
 
 {
   const env = createEnv();
+  const button = env.document.createElement('button', {attrs: {}});
+  env.document.body.appendChild(button);
+  env.fireMutation();
+  env.flushRaf();
+  assert(
+    env.document.activeElement === env.document.body,
+    'an idle mutation does not steal focus when no target was remembered'
+  );
+}
+
+{
+  const env = createEnv();
   const host = env.document.createElement('div', {attrs: {}});
   const opener = env.document.createElement('button', {
     attrs: {'data-focus-key': 'detail-settings'},
