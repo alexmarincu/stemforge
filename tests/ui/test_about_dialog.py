@@ -21,7 +21,8 @@ from settings_about_harness import (
     open_page,
 )
 
-from stemforge import __version__, i18n
+from stemforge import __version__, errors, i18n
+from stemforge.ui import formatting
 
 pytestmark = pytest.mark.ui
 
@@ -137,13 +138,16 @@ async def test_missing_tree_shows_the_coded_fallback_and_never_opens(
         item.runner.stop(timeout=10)
 
 
-async def test_a_failing_opener_is_a_coded_message_not_a_traceback(harness: Harness) -> None:
+async def test_a_failing_opener_is_a_coded_message_not_a_traceback(
+    harness: Harness, spoken: list[tuple[str, bool]]
+) -> None:
     harness.context.open_path = FailingOpener()
     async for user, _workspace_page in open_page(harness):
         await open_about(user)
         user.find(marker="about-open-licences").click()
 
         await user.should_see("Couldn't open the licences folder.")
+        assert spoken == [(formatting.copy_for(errors.LICENSING_OPEN_FAILED).sentence, True)]
 
 
 async def test_documents_open_as_safe_plain_text(harness: Harness) -> None:

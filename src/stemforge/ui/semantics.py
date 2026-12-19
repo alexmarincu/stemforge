@@ -73,6 +73,60 @@ DIALOG_FOCUS_TRAP_JS: Final = """
 """
 
 
+# WebKitGTK includes aria-hidden Material icon ligature text in its parent's
+# text interface; CSS-generated content is not exposed, so each Material icon
+# keeps its ligature in data-sf-icon with no DOM text for WebKitGTK to collect.
+ICON_LIGATURE_JS: Final = r"""
+(() => {
+  if (window.sfIconLigatures) return;
+  window.sfIconLigatures = true;
+  const ICON = [
+    '.q-icon.material-icons',
+    '.q-icon.material-icons-outlined',
+    '.q-icon.material-icons-round',
+    '.q-icon.material-icons-sharp',
+    '.q-icon.material-symbols-outlined',
+    '.q-icon.material-symbols-rounded',
+    '.q-icon.material-symbols-sharp',
+  ].join(', ');
+  const convert = (el) => {
+    if (!(el instanceof Element) || !el.matches(ICON)) return;
+    const ligature = (el.textContent || '').trim();
+    if (!ligature) return;
+    if (el.getAttribute('data-sf-icon') !== ligature) {
+      el.setAttribute('data-sf-icon', ligature);
+    }
+    el.replaceChildren();
+  };
+  const scan = (root) => {
+    if (!(root instanceof Element)) return;
+    if (root.matches(ICON)) convert(root);
+    root.querySelectorAll(ICON).forEach(convert);
+  };
+  const observer = new MutationObserver((records) => {
+    for (const record of records) {
+      if (record.type === 'childList') {
+        if (record.target instanceof Element) convert(record.target);
+        record.addedNodes.forEach((node) => {
+          if (node instanceof Element) scan(node);
+        });
+      } else if (record.type === 'characterData') {
+        const parent = record.target.parentNode;
+        const icon = parent instanceof Element ? parent.closest(ICON) : null;
+        if (icon) convert(icon);
+      }
+    }
+  });
+  observer.observe(document.documentElement, {
+    childList: true,
+    subtree: true,
+    characterData: true,
+  });
+  scan(document.body || document.documentElement);
+})();
+"""
+
+
 # A server re-render replaces a control's DOM node, so the browser drops focus
 # to the body; a dialog opener can also vanish before Quasar restores it. The
 # page remembers the last focused control's stable key, the last dialog opener,
@@ -144,7 +198,7 @@ FOCUS_PRESERVATION_JS: Final = r"""
   };
 
   const moveFocus = (el) => {
-    if (!usable(el)) return;
+    if (!(el instanceof Element) || el.disabled || !shown(el)) return;
     const key = keyOf(el);
     if (key) remember(el, key);
     restoring = true;
@@ -223,8 +277,15 @@ FOCUS_PRESERVATION_JS: Final = r"""
       });
       seenDialogs.add(dialog);
       activation = null;
-      if (!dialog.contains(document.activeElement)) {
-        moveFocus(firstFocusable(dialog));
+      const heading = dialog.querySelector('[data-autofocus]');
+      const first = [...dialog.querySelectorAll(FOCUSABLE)]
+        .find((el) => el.tabIndex >= 0 && !el.disabled && shown(el));
+      const target = heading || first;
+      const active = document.activeElement;
+      const onChrome = active === dialog ||
+        (active instanceof Element && active.classList.contains('q-dialog__inner'));
+      if (target && active !== target && (!dialog.contains(active) || onChrome)) {
+        moveFocus(target);
       }
     }
   };
@@ -343,14 +404,23 @@ def heading(text: str, *, level: int, css_class: str = "") -> ui.label:
     return element
 
 
+def dialog_heading(text: str, *, css_class: str = "sf-title") -> ui.label:
+    """The h2 title of :func:`titled_dialog`, focused when the dialog opens.
+
+    The heading is programmatically focusable rather than a Tab stop, and
+    Quasar's ``data-autofocus`` marker selects it over the first control.
+    """
+    return heading(text, level=2, css_class=css_class).props("tabindex=-1 data-autofocus")
+
+
 def titled_dialog(title: str) -> ui.dialog:
     """A modal named by its visible title.
 
     Quasar owns the Escape close and the return of focus to the opening control;
     ``DIALOG_FOCUS_TRAP_JS`` keeps Tab cycling inside the open modal. ``role`` and
     ``aria-modal`` are written out so the modal contract is explicit on the
-    element rather than only a runtime default; the caller still renders
-    ``title`` as the dialog heading.
+    element rather than only a runtime default; the caller renders ``title``
+    with :func:`dialog_heading` so initial focus announces the title.
     """
     return ui.dialog().props("role=dialog aria-modal=true").props(aria_label(title))
 

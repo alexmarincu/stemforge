@@ -316,6 +316,11 @@ def test_the_shell_styles_reveal_focus_and_the_track_remove_control() -> None:
     assert ".sf-dropzone:focus-visible" in css
 
 
+def test_icon_ligatures_render_from_generated_content_not_dom_text() -> None:
+    rule = _rule(page.SHELL_CSS, ".q-icon[data-sf-icon]::before")
+    assert "content: attr(data-sf-icon)" in rule
+
+
 def test_reduced_motion_suppresses_the_playhead_and_overlay_transitions() -> None:
     css = page.SHELL_CSS
     marker = "@media (prefers-reduced-motion: reduce)"
