@@ -91,6 +91,24 @@ def test_a_send_failure_is_swallowed(monkeypatch: pytest.MonkeyPatch) -> None:
     linux_speech.announce("Still fine", assertive=True)
 
 
+def test_a_sender_failure_falls_back_to_aria_without_a_receiver(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    start_args: dict[str, object] = {"func": linux_speech.receive_announcements}
+    monkeypatch.setattr(linux_speech, "_is_linux", lambda: True)
+    monkeypatch.setattr(linux_speech, "_new_address", lambda: "\0stemforge-test")
+
+    def no_af_unix(address: str) -> object:
+        raise AttributeError("module 'socket' has no attribute 'AF_UNIX'")
+
+    monkeypatch.setattr(linux_speech, "_Sender", no_af_unix)
+
+    linux_speech.configure_speech(start_args, enabled=True)
+
+    assert start_args == {}
+    assert linux_speech._sender is None
+
+
 def test_the_receiver_returns_quietly_without_gtk(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

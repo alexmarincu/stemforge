@@ -68,14 +68,14 @@ def configure_speech(start_args: MutableMapping[str, object], *, enabled: bool) 
     """
     global _sender
     close_speech()
+    if start_args.get("func") is receive_announcements:
+        start_args.pop("func", None)
+        start_args.pop("args", None)
     if not enabled or not _is_linux():
-        if start_args.get("func") is receive_announcements:
-            start_args.pop("func", None)
-            start_args.pop("args", None)
         return
     try:
         sender = _Sender(_new_address())
-    except OSError as error:
+    except Exception as error:  # the ARIA live regions are the fallback
         _LOG.debug("native speech bridge could not open its sender: %s", error)
         return
     _sender = sender
