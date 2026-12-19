@@ -11,7 +11,7 @@ Download plus the notice.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
@@ -26,6 +26,7 @@ from stemforge.domain.section import Section
 from stemforge.errors import StemForgeError
 from stemforge.integration.shell import PathOpener
 from stemforge.ui import formatting
+from stemforge.ui.announcements import AnnouncementLatch, FailureKey
 from stemforge.ui.components.diagnostics import (
     ClipboardWriter,
     DiagnosticsProvider,
@@ -34,7 +35,13 @@ from stemforge.ui.components.diagnostics import (
 )
 from stemforge.ui.components.dialog_support import CodedFailureNotice, FolderOpener
 from stemforge.ui.failure import JobFailure
-from stemforge.ui.semantics import aria_label, dismiss_button, heading, titled_dialog
+from stemforge.ui.semantics import (
+    aria_label,
+    dialog_heading,
+    dismiss_button,
+    heading,
+    titled_dialog,
+)
 from stemforge.ui.toast import toast
 
 if TYPE_CHECKING:
@@ -64,7 +71,8 @@ class _ModelRow:
     cancel: ui.button | None = None
     retry: ui.button | None = None
     clear_cache: ui.button | None = None
-    failure_key: tuple[str, str | None, str | None, bool] | None = None
+    failure_key: tuple[FailureKey, bool] | None = None
+    failure_latch: AnnouncementLatch = field(default_factory=AnnouncementLatch)
     progress_text: str | None = None
 
 
@@ -97,6 +105,7 @@ class SettingsDialog:
         self._clipboard = clipboard
         self._template_input: ui.input | None = None
         self._template_error: ui.label | None = None
+        self._template_error_latch = AnnouncementLatch()
         self._preview_values: dict[str, ui.label] = {}
         self._cache_size: ui.label | None = None
         self._recent_size: ui.label | None = None
@@ -121,7 +130,7 @@ class SettingsDialog:
             ui.card().classes("sf-card sf-settings").mark("settings-dialog"),
         ):
             with ui.row().classes("w-full items-center justify-between"):
-                heading(i18n.t("settings.title"), level=2, css_class="sf-title")
+                dialog_heading(i18n.t("settings.title"))
                 dismiss_button(dialog).mark("settings-dismiss")
             self._storage_section()
             self._separation_models_section()
@@ -414,7 +423,8 @@ class SettingsDialog:
         retry: bool = True,
     ) -> None:
         """Render one coded failure under a row; retry is a download-only recovery."""
-        key = (failure.code, failure.detail, failure.job_id, retry)
+        failure_key = FailureKey.of(failure)
+        key = (failure_key, retry)
         if row.failure_key != key:
             row.failure.clear()
             row.retry = None
@@ -454,6 +464,7 @@ class SettingsDialog:
                         .mark(f"settings-model-clear-cache-{row.name}")
                     )
             row.failure_key = key
+            row.failure_latch.announce(failure_key, copy.sentence)
         row.failure.set_visibility(True)
         if row.retry is not None:
             row.retry.set_enabled(not busy)
@@ -461,6 +472,8 @@ class SettingsDialog:
             row.clear_cache.set_enabled(not busy)
 
     def _hide_model_failure(self, row: _ModelRow) -> None:
+        row.failure_key = None
+        row.failure_latch.clear()
         row.failure.set_visibility(False)
 
     def _sync_separation_models(self, snapshots: tuple[JobView, ...]) -> None:
@@ -538,7 +551,7 @@ class SettingsDialog:
             titled_dialog(copy.title) as dialog,
             ui.card().classes("sf-card").mark("settings-model-consent-dialog"),
         ):
-            heading(copy.title, level=2, css_class="sf-title").mark("settings-model-consent-title")
+            dialog_heading(copy.title).mark("settings-model-consent-title")
             ui.label(copy.summary).classes("sf-lede").mark("settings-model-consent-summary")
             ui.label(copy.identity).classes("sf-gate-meta").mark("settings-model-consent-identity")
             ui.label(copy.files).classes("sf-fineprint").mark("settings-model-consent-files")
@@ -578,6 +591,9 @@ class SettingsDialog:
         self._dismiss_model_consent(dialog)
         if self._any_job_active():
             return
+        row = self._model_rows.get(name)
+        if row is not None:
+            self._hide_model_failure(row)
         try:
             self._service.install_model(name, accept_licence=True)
         except StemForgeError as error:
@@ -602,7 +618,7 @@ class SettingsDialog:
             titled_dialog(title) as dialog,
             ui.card().classes("sf-card").mark("settings-model-remove-dialog"),
         ):
-            heading(title, level=2, css_class="sf-title").mark("settings-model-remove-title")
+            dialog_heading(title).mark("settings-model-remove-title")
             ui.label(i18n.t("settings.separation_models.remove_body", size=size)).classes(
                 "sf-lede"
             ).mark("settings-model-remove-body")
@@ -638,6 +654,9 @@ class SettingsDialog:
         if self._any_job_active():
             self._dismiss_model_removal(dialog)
             return
+        row = self._model_rows.get(name)
+        if row is not None:
+            self._hide_model_failure(row)
         try:
             freed = self._service.remove_model(name)
         except StemForgeError as error:
@@ -852,10 +871,13 @@ class SettingsDialog:
     ) -> None:
         if self._template_error is None:
             return
-        self._template_error.set_text(formatting.export_template_error(reason, token))
+        message = formatting.export_template_error(reason, token)
+        self._template_error.set_text(message)
         self._template_error.set_visibility(True)
+        self._template_error_latch.announce(message, message)
 
     def _hide_template_error(self) -> None:
+        self._template_error_latch.clear()
         if self._template_error is None:
             return
         self._template_error.set_text("")

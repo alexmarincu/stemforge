@@ -26,6 +26,35 @@ def test_the_page_preserves_focus_across_rerenders_and_dialogs() -> None:
     assert "MutationObserver" in script
     assert "aria-current" in script
     assert "sessionStorage" in script
+    assert "data-autofocus" in script
+
+
+def test_dialog_headings_are_programmatically_focusable_and_marked() -> None:
+    from nicegui import ui
+
+    from stemforge.ui.semantics import dialog_heading
+
+    with ui.dialog():
+        heading = dialog_heading("Settings")
+    assert heading.tag == "h2"
+    assert heading.props["tabindex"] == "-1"
+    assert heading.props["data-autofocus"] is True
+    assert "sf-title" in heading.classes
+
+
+def test_a_dialog_focus_target_falls_back_to_the_first_control() -> None:
+    script = semantics.FOCUS_PRESERVATION_JS
+    assert "const heading = dialog.querySelector('[data-autofocus]');" in script
+    assert "const target = heading || first;" in script
+    assert "el.tabIndex >= 0 && !el.disabled && shown(el)" in script
+
+
+def test_material_icon_ligatures_render_from_data_and_css_not_dom_text() -> None:
+    script = semantics.ICON_LIGATURE_JS
+    assert "data-sf-icon" in script
+    assert "replaceChildren" in script
+    assert "MutationObserver" in script
+    assert "material-icons" in script
 
 
 def test_a_custom_button_activates_on_enter_and_leaves_space_to_the_shortcuts() -> None:

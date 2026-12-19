@@ -52,13 +52,21 @@ from stemforge.integration.dialogs import (
 )
 from stemforge.integration.shell import PathOpener
 from stemforge.ui import formatting
+from stemforge.ui.announcements import AnnouncementLatch, FailureKey
 from stemforge.ui.components.diagnostics import (
     ClipboardWriter,
     DiagnosticsProvider,
     error_details,
 )
 from stemforge.ui.failure import JobFailure
-from stemforge.ui.semantics import aria_label, focus_key, heading, pressed, titled_dialog
+from stemforge.ui.semantics import (
+    aria_label,
+    dialog_heading,
+    focus_key,
+    heading,
+    pressed,
+    titled_dialog,
+)
 from stemforge.ui.toast import toast
 
 if TYPE_CHECKING:
@@ -251,6 +259,7 @@ class ExportSheet:
         self._body: ui.column | None = None
         self._initial_directory: Path | None = None
         self._submit_error: JobFailure | None = None
+        self._submit_error_latch = AnnouncementLatch()
         self._saving = False
         self._batch_mode = False
         self._batch_version_key: str | None = None
@@ -461,7 +470,7 @@ class ExportSheet:
         The card persists across modes, so every render rewrites the name along
         with the heading instead of leaving the first mode's name behind.
         """
-        heading(title, level=2, css_class="sf-export-title")
+        dialog_heading(title, css_class="sf-export-title")
         if self._dialog is not None:
             self._dialog.props(aria_label(title))
 
@@ -938,6 +947,7 @@ class ExportSheet:
 
     def _submit_error_block(self) -> None:
         if self._submit_error is None:
+            self._submit_error_latch.clear()
             return
         failure = self._submit_error
         copy = formatting.copy_for(
@@ -955,6 +965,13 @@ class ExportSheet:
                 clipboard=self._clipboard,
                 open_path=self._open_path,
             )
+        self._submit_error_latch.announce(FailureKey.of(failure), copy.sentence)
+
+    def _submit_failed(self, error: StemForgeError) -> None:
+        """Render one synchronous submit failure; a later retry speaks again."""
+        self._submit_error = JobFailure.from_error(error)
+        self._submit_error_latch.clear()
+        self._render(busy=False)
 
     def _footer(
         self,
@@ -1069,8 +1086,7 @@ class ExportSheet:
                 normalize=spec.normalize,
             )
         except StemForgeError as error:
-            self._submit_error = JobFailure.from_error(error)
-            self._render(busy=False)
+            self._submit_failed(error)
             return
         self._submit_error = None
         self.close()
@@ -1129,8 +1145,7 @@ class ExportSheet:
                 normalize=spec.normalize,
             )
         except StemForgeError as error:
-            self._submit_error = JobFailure.from_error(error)
-            self._render(busy=False)
+            self._submit_failed(error)
             return
         self._submit_error = None
         self.close()
@@ -1179,8 +1194,7 @@ class ExportSheet:
                 destination_name=spec.destination_name,
             )
         except StemForgeError as error:
-            self._submit_error = JobFailure.from_error(error)
-            self._render(busy=False)
+            self._submit_failed(error)
             return
         self._submit_error = None
         self.close()
@@ -1221,8 +1235,7 @@ class ExportSheet:
                 normalize=spec.normalize,
             )
         except StemForgeError as error:
-            self._submit_error = JobFailure.from_error(error)
-            self._render(busy=False)
+            self._submit_failed(error)
             return
         self._submit_error = None
         self.close()
@@ -1238,9 +1251,8 @@ class ExportSheet:
                 directory=self._batch_folder or self._default_directory()
             )
         except StemForgeError as error:
-            self._submit_error = JobFailure.from_error(error)
             self._saving = False
-            self._render(busy=False)
+            self._submit_failed(error)
             return
         self._saving = False
         if folder is not None:

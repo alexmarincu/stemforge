@@ -34,7 +34,7 @@ from stemforge.errors import StemForgeError
 from stemforge.platform import preflight
 from stemforge.platform.paths import AppPaths
 from stemforge.settings import SettingsStore
-from stemforge.ui import page
+from stemforge.ui import formatting, page
 
 pytestmark = pytest.mark.ui
 
@@ -1282,7 +1282,7 @@ async def test_a_paused_player_does_not_start_playing_for_a_gain_rerender(
 
 
 async def test_a_failed_render_keeps_the_old_mix_playable_and_retry_recovers(
-    harness: Harness,
+    harness: Harness, spoken: list[tuple[str, bool]]
 ) -> None:
     harness.add_separation()
     async for user, workspace_page in _open_page(harness):
@@ -1316,6 +1316,8 @@ async def test_a_failed_render_keeps_the_old_mix_playable_and_retry_recovers(
         assert _only(user, "mixer-error-headline").text == "Couldn't encode the file."
         assert _only(user, "mixer-retry").text == "Retry"
         assert _only(user, "mixer-retry").props["aria-label"] == "Retry"
+        expected = formatting.copy_for(errors.MEDIA_ENCODE_FAILED).sentence
+        assert [item for item in spoken if item[1]] == [(expected, True)]
 
         harness.media.fail_mix = None
         user.find(marker="mixer-retry").click()

@@ -82,7 +82,7 @@ from stemforge.integration.dialogs import (
     filter_drop_paths,
 )
 from stemforge.integration.shell import PathOpener
-from stemforge.ui import formatting, theme
+from stemforge.ui import announcements, formatting, theme
 from stemforge.ui.announcements import JobAnnouncer
 from stemforge.ui.components.about import AboutDialog
 from stemforge.ui.components.diagnostics import (
@@ -122,8 +122,10 @@ from stemforge.ui.semantics import (
     BUTTON_KEYS_JS,
     DIALOG_FOCUS_TRAP_JS,
     FOCUS_PRESERVATION_JS,
+    ICON_LIGATURE_JS,
     aria_label,
     button_key_handler,
+    dialog_heading,
     dismiss_button,
     focus_key,
     heading,
@@ -499,6 +501,11 @@ SHELL_CSS: Final = (
    control identifiable on every surface, not only where the fill is visible. */
 .q-btn:not(.disabled):focus-visible {
   outline: 2px solid var(--accent); outline-offset: 2px; }
+/* WebKitGTK exposes aria-hidden Material icon ligature text in its parent's
+   text interface; generated content paints the same ligature without being
+   exposed, so the icon script keeps the ligature in data-sf-icon instead. */
+.q-icon[data-sf-icon]::before { content: attr(data-sf-icon); display: inline-flex;
+  align-items: center; justify-content: center; }
 /* Compact controls own their box through this class, not Quasar's size prop:
    size=sm writes an inline font-size that a stylesheet cannot override.
    Applied to controls marked ``sf-control``; other sm/dense buttons keep
@@ -1225,6 +1232,7 @@ class WorkspacePage:
         ui.add_body_html(f"<script>{SHORTCUTS_JS}</script>")
         ui.add_body_html(f"<script>{DIALOG_FOCUS_TRAP_JS}</script>")
         ui.add_body_html(f"<script>{FOCUS_PRESERVATION_JS}</script>")
+        ui.add_body_html(f"<script>{ICON_LIGATURE_JS}</script>")
         theme.apply().mark("theme-colors")
         ui.dark_mode(True)
         with ui.element("div").classes("sf-shell"):
@@ -1237,13 +1245,12 @@ class WorkspacePage:
             ):
                 # One region from the first build: a Job that starts later always
                 # has somewhere to speak, and nothing refreshes it away.
-                with (
-                    ui.element("div")
+                self._job_status = (
+                    ui.label("")
                     .classes("sf-sr-only")
                     .props("role=status aria-live=polite aria-atomic=true")
-                    .mark("job-status-region")
-                ):
-                    self._job_status = ui.label("").mark("job-status")
+                    .mark("job-status-region", "job-status")
+                )
                 with ui.element("div"):
                     self._banner()
                 with ui.element("div").classes("sf-scroll"):
@@ -4125,7 +4132,7 @@ class WorkspacePage:
         dialog.on_value_change(self._on_youtube_dialog_change)
         with dialog, ui.card().classes("sf-card sf-youtube-modal").mark("youtube-modal"):
             with ui.row().classes("w-full items-center justify-between"):
-                heading(title, level=2, css_class="sf-title")
+                dialog_heading(title)
                 dismiss_button(dialog, on_click=self._close_youtube_dialog).mark(
                     "youtube-modal-close"
                 )
@@ -4146,11 +4153,14 @@ class WorkspacePage:
 
     def _on_youtube_declined(self) -> None:
         """One declined consent disables every YouTube surface this session."""
+        changed = not self._youtube_declined
         self._youtube_declined = True
         if self._youtube_row is not None:
             self._youtube_row.set_declined()
         if self._youtube_dialog_row is not None:
             self._youtube_dialog_row.set_declined()
+        if changed:
+            announcements.announce_polite(i18n.t("youtube.declined"))
 
     def _on_youtube_dialog_change(self, event: events.ValueChangeEventArguments[bool]) -> None:
         """Discard the dialog on any close, including backdrop and Escape."""
@@ -4190,7 +4200,7 @@ class WorkspacePage:
         dialog.on_value_change(self._on_restore_dialog_change)
         with dialog, ui.card().classes("sf-card sf-restore-modal").mark("restore-modal"):
             with ui.row().classes("w-full items-center justify-between"):
-                heading(i18n.t("restore.title"), level=2, css_class="sf-title")
+                dialog_heading(i18n.t("restore.title"))
                 dismiss_button(dialog).mark("restore-close")
             ui.label(i18n.t("restore.body")).classes("sf-lede")
             with ui.element("div").classes("sf-restore-list").mark("restore-list"):
@@ -5149,7 +5159,7 @@ class WorkspacePage:
             titled_dialog(title) as dialog,
             ui.card().classes("sf-card").mark("remove-dialog"),
         ):
-            heading(title, level=2, css_class="sf-title")
+            dialog_heading(title)
             ui.label(i18n.t("page.remove_track_body")).classes("sf-lede")
             with ui.row().classes("w-full justify-end gap-2"):
                 ui.button(i18n.t("common.cancel"), on_click=dialog.close, color=None).props(
@@ -5550,6 +5560,8 @@ class WorkspacePage:
         text = self._job_announcer.observe(snapshot, label=label)
         if text is not None and self._job_status is not None:
             self._job_status.set_text(text)
+            if text:
+                announcements.announce_polite(text)
 
 
 def _dispatch_drop(event: NativeEventArguments) -> None:

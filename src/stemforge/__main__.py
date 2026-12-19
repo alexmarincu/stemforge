@@ -327,6 +327,7 @@ def _run_ui(
     from stemforge.engines.separation import WorkerSeparationEngine
     from stemforge.integration import diagnostics
     from stemforge.integration.dialogs import NativeOpenDialog, NativeSaveDialog
+    from stemforge.integration.linux_speech import close_speech
     from stemforge.integration.media import register_media_route
     from stemforge.integration.shell import SystemPathOpener
     from stemforge.integration.window import DEFAULT_WINDOW_SIZE, configure_window
@@ -387,7 +388,7 @@ def _run_ui(
             clipboard=BrowserClipboard(),
         )
     )
-    configure_window(paths)
+    configure_window(paths, native_window=not _browser_mode())
     # One cache-rooted route, registered before the window starts.
     register_media_route(app, paths.cache)
 
@@ -425,6 +426,7 @@ def _run_ui(
                 storage_secret=storage_secret,
             )
         finally:
+            close_speech()
             runner.stop()
         return 0
     try:
@@ -443,6 +445,7 @@ def _run_ui(
             storage_secret=storage_secret,
         )
     finally:
+        close_speech()
         runner.stop()
     return 0
 

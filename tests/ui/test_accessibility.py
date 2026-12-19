@@ -69,6 +69,15 @@ def _open_dialogs(user) -> list:
     return [dialog for dialog in user.find(kind=ui.dialog).elements if dialog.value]
 
 
+def _dialog_title(card, title: str):
+    headings = [element for element in card.descendants() if element.tag == "h2"]
+    assert [element.text for element in headings] == [title]
+    heading = headings[0]
+    assert heading.props.get("tabindex") == "-1"
+    assert heading.props.get("data-autofocus") is True
+    return heading
+
+
 def _assert_modal_contract(dialog, title: str) -> None:
     """The half of the dialog contract the headless harness can see.
 
@@ -247,9 +256,8 @@ async def test_settings_is_a_named_dismissible_dialog_with_nested_headings(
         _assert_modal_contract(dialogs[0], i18n.t("settings.title"))
 
         card = only_element(user, "settings-dialog")
-        titles = [element for element in card.descendants() if element.tag == "h2"]
+        _dialog_title(card, i18n.t("settings.title"))
         sections = [element for element in card.descendants() if element.tag == "h3"]
-        assert [element.text for element in titles] == [i18n.t("settings.title")]
         assert [element.text for element in sections] == [
             i18n.t("settings.storage"),
             i18n.t("settings.separation_models.section"),
@@ -285,9 +293,7 @@ async def test_about_is_a_named_dismissible_dialog_with_nested_headings(
         _assert_modal_contract(dialogs[0], i18n.t("about.title"))
 
         card = only_element(user, "about-dialog")
-        assert [element.text for element in card.descendants() if element.tag == "h2"] == [
-            i18n.t("about.title")
-        ]
+        _dialog_title(card, i18n.t("about.title"))
         assert [element.text for element in card.descendants() if element.tag == "h3"] == [
             i18n.t("about.app"),
             i18n.t("about.separation_models"),
@@ -304,9 +310,7 @@ async def test_the_shortcuts_dialog_is_named_and_returns_on_escape(dialog_harnes
         _assert_modal_contract(dialogs[0], i18n.t("shortcut.title"))
 
         card = only_element(user, "shortcuts-dialog")
-        assert [element.text for element in card.descendants() if element.tag == "h2"] == [
-            i18n.t("shortcut.title")
-        ]
+        _dialog_title(card, i18n.t("shortcut.title"))
         assert [element.text for element in card.descendants() if element.tag == "h3"] == [
             i18n.t("shortcut.group.transport"),
             i18n.t("shortcut.group.outputs"),
@@ -354,7 +358,7 @@ async def test_the_remove_dialog_names_itself_with_the_track(dialog_harness) -> 
         assert len(dialogs) == 1
         _assert_modal_contract(dialogs[0], title)
         card = only_element(user, "remove-dialog")
-        assert [element.text for element in card.descendants() if element.tag == "h2"] == [title]
+        _dialog_title(card, title)
 
 
 async def test_the_export_sheet_names_itself_and_its_heading(dialog_harness) -> None:
@@ -370,9 +374,7 @@ async def test_the_export_sheet_names_itself_and_its_heading(dialog_harness) -> 
         _assert_modal_contract(dialogs[0], i18n.t("export.title"))
 
         card = only_element(user, "export-sheet")
-        assert [element.text for element in card.descendants() if element.tag == "h2"] == [
-            i18n.t("export.title")
-        ]
+        _dialog_title(card, i18n.t("export.title"))
         for checkbox in user.find(kind=ui.checkbox).elements:
             assert checkbox.text or checkbox.props.get("aria-label")
         for row in user.find(kind=ui.element).elements:
@@ -389,12 +391,21 @@ async def test_the_job_status_region_exists_before_a_job_and_is_polite(
         assert region.props["aria-live"] == "polite"
         assert region.props["aria-atomic"] == "true"
         assert "sf-sr-only" in region.classes
-        assert only_element(user, "job-status").text == ""
+        assert only_element(user, "job-status") is region
+        assert region.text == ""
 
 
 async def test_the_job_status_region_speaks_start_and_each_stage_once(
     dialog_harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from stemforge.integration import linux_speech
+
+    announcements: list[tuple[str, bool]] = []
+    monkeypatch.setattr(
+        linux_speech,
+        "announce",
+        lambda text, *, assertive=False: announcements.append((text, assertive)),
+    )
     async for user, workspace_page in open_page(dialog_harness):
         jobs: list[JobSnapshot] = []
         monkeypatch.setattr(dialog_harness.service, "jobs", lambda current=jobs: tuple(current))
@@ -411,12 +422,14 @@ async def test_the_job_status_region_speaks_start_and_each_stage_once(
             workspace_page.poll()
         start = i18n.t("page.job.announce_start_stage", label=label, stage="Probing")
         assert only_element(user, "job-status").text == start
+        assert announcements == [(start, False)]
 
         # A percentage tick is not speech.
         jobs[:] = [replace(probing, progress=0.64)]
         with user:
             workspace_page.poll()
         assert only_element(user, "job-status").text == start
+        assert announcements == [(start, False)]
 
         decoding = replace(
             probing,
@@ -426,17 +439,16 @@ async def test_the_job_status_region_speaks_start_and_each_stage_once(
         jobs[:] = [decoding]
         with user:
             workspace_page.poll()
-        assert only_element(user, "job-status").text == i18n.t(
-            "page.job.stage", label=label, stage="Decoding"
-        )
+        stage_line = i18n.t("page.job.stage", label=label, stage="Decoding")
+        assert only_element(user, "job-status").text == stage_line
+        assert announcements == [(start, False), (stage_line, False)]
 
         # The same stage again stays silent.
         jobs[:] = [replace(decoding, progress=0.9)]
         with user:
             workspace_page.poll()
-        assert only_element(user, "job-status").text == i18n.t(
-            "page.job.stage", label=label, stage="Decoding"
-        )
+        assert only_element(user, "job-status").text == stage_line
+        assert announcements == [(start, False), (stage_line, False)]
 
         # A finished Job belongs to the alert toast; the polite region clears
         # instead of speaking the failure a second time.
@@ -450,6 +462,7 @@ async def test_the_job_status_region_speaks_start_and_each_stage_once(
         with user:
             workspace_page.poll()
         assert only_element(user, "job-status").text == ""
+        assert announcements == [(start, False), (stage_line, False)]
 
 
 async def test_a_missing_recent_row_names_retry_and_stays_a_button(

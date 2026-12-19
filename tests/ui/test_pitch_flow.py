@@ -31,7 +31,7 @@ from stemforge.jobs.runner import JobRunner
 from stemforge.platform import preflight
 from stemforge.platform.paths import AppPaths
 from stemforge.settings import SettingsStore
-from stemforge.ui import page
+from stemforge.ui import formatting, page
 
 pytestmark = pytest.mark.ui
 
@@ -749,7 +749,7 @@ async def test_the_stems_scope_is_offered_only_after_a_separation_and_renders_st
 
 
 async def test_a_failed_render_is_inline_coded_and_retry_resubmits_the_request(
-    harness: Harness,
+    harness: Harness, spoken: list[tuple[str, bool]]
 ) -> None:
     async for user, workspace_page in _open_page(harness):
         await _import(harness, user, workspace_page)
@@ -763,6 +763,8 @@ async def test_a_failed_render_is_inline_coded_and_retry_resubmits_the_request(
         assert _only(user, "pitch-notice").props["role"] == "alert"
         assert "pitch.render_failed" in _only(user, "pitch-error-code").text
         await user.should_see("The pitch render failed.")
+        expected = formatting.copy_for(errors.PITCH_RENDER_FAILED).sentence
+        assert [item for item in spoken if item[1]] == [(expected, True)]
         assert _only(user, "pitch-semitones").text == "+3"
         assert _only(user, "now-playing").text == "Original"
         assert _count(user, "output-tab") == 0
@@ -779,6 +781,30 @@ async def test_a_failed_render_is_inline_coded_and_retry_resubmits_the_request(
             "render_pitch",
             "render_pitch",
         ]
+
+
+async def test_a_repeated_synchronous_render_failure_is_announced_again(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch, spoken: list[tuple[str, bool]]
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        await _import(harness, user, workspace_page)
+        await _step(user, 3)
+
+        def fail_render(*args: object, **kwargs: object) -> str:
+            raise StemForgeError(
+                errors.PITCH_RENDER_FAILED,
+                "injected render failure",
+                retryable=True,
+            )
+
+        monkeypatch.setattr(harness.service, "render_pitch", fail_render)
+        user.find(marker="pitch-render").click()
+        await user.should_see(marker="pitch-error")
+        user.find(marker="pitch-retry").click()
+        await asyncio.sleep(0)
+
+        expected = formatting.copy_for(errors.PITCH_RENDER_FAILED).sentence
+        assert [item for item in spoken if item[1]] == [(expected, True), (expected, True)]
 
 
 async def test_a_failed_speed_render_retries_the_same_pitch_and_speed_pair(

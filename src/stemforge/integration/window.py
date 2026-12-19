@@ -14,6 +14,7 @@ from typing import Final
 
 from nicegui import app
 
+from stemforge.integration import linux_speech
 from stemforge.platform import resources
 from stemforge.platform.paths import AppPaths
 
@@ -27,8 +28,12 @@ WINDOWS_BACKEND: Final = "edgechromium"
 WEBKIT_DMABUF_ENV: Final = "WEBKIT_DISABLE_DMABUF_RENDERER"
 
 
-def configure_window(paths: AppPaths) -> None:
-    """Apply the one window shape before NiceGUI spawns the window process."""
+def configure_window(paths: AppPaths, *, native_window: bool = True) -> None:
+    """Apply the one window shape before NiceGUI spawns the window process.
+
+    ``native_window`` is false in browser mode so the Linux announcement bridge
+    never installs a receiver for a window that will not exist.
+    """
     if sys.platform.startswith("linux"):
         os.environ.setdefault(WEBKIT_DMABUF_ENV, "1")
     window_args: dict[str, object] = {
@@ -49,3 +54,4 @@ def configure_window(paths: AppPaths) -> None:
     if sys.platform.startswith("win"):
         app.native.start_args["gui"] = WINDOWS_BACKEND
     app.native.settings["ALLOW_DOWNLOADS"] = False
+    linux_speech.configure_speech(app.native.start_args, enabled=native_window)
