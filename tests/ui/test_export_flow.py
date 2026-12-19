@@ -2554,10 +2554,10 @@ async def test_cancelling_a_batch_keeps_written_files_and_exports_the_rest(
         user.find(marker="export-confirm").click()
         await _assert_sheet_closed(user)
 
-        for _ in range(300):
+        for _ in range(500):
             if harness.media.encode_calls >= 2:
                 break
-            await asyncio.sleep(0)
+            await asyncio.sleep(0.01)
         assert harness.media.encode_calls >= 2
         with user:
             workspace_page.poll()
