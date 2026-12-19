@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 from nicegui.testing.user_simulation import user_simulation
 
+from stemforge import i18n
 from stemforge.application import ServiceEngines, WorkspaceService
 from stemforge.artifacts import ArtifactStore
 from stemforge.domain.cancellation import CancelToken
@@ -169,7 +170,9 @@ async def _run_failing_import(user, workspace_page, harness: Harness) -> None:
     await user.should_see(marker="import-error")
 
 
-async def test_settings_has_copy_diagnostics_and_a_read_only_modal(harness: Harness) -> None:
+async def test_settings_has_copy_diagnostics_and_a_read_only_modal(
+    harness: Harness, spoken: list[tuple[str, bool]]
+) -> None:
     async for user, _page in _open_page(harness):
         user.find(marker="open-settings").click()
         await user.should_see(marker="settings-dialog")
@@ -187,11 +190,12 @@ async def test_settings_has_copy_diagnostics_and_a_read_only_modal(harness: Harn
         status = next(iter(user.find(marker="diagnostics-status").elements))
         assert status.props.get("role") == "status"
         assert status.props.get("aria-live") == "polite"
+        assert spoken == [(i18n.t("diagnostics.copied"), False)]
         await user.should_see(marker="diagnostics-text")
 
 
 async def test_copy_failure_keeps_the_text_selectable_and_says_so(
-    harness: Harness,
+    harness: Harness, spoken: list[tuple[str, bool]]
 ) -> None:
     harness.clipboard.succeeds = False
     async for user, _page in _open_page(harness):
@@ -203,6 +207,7 @@ async def test_copy_failure_keeps_the_text_selectable_and_says_so(
         await asyncio.sleep(0.05)
 
         await user.should_see("Copy failed. Select the text and copy it manually.")
+        assert spoken == [(i18n.t("diagnostics.copy_failed"), False)]
         await user.should_see(marker="diagnostics-text")
 
 

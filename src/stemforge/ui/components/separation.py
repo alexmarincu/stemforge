@@ -25,14 +25,14 @@ from stemforge import errors, i18n
 from stemforge.domain.models import RenderScope, Track
 from stemforge.errors import StemForgeError
 from stemforge.integration.shell import PathOpener
-from stemforge.ui import formatting
+from stemforge.ui import announcements, formatting
 from stemforge.ui.components.diagnostics import (
     ClipboardWriter,
     DiagnosticsProvider,
     error_details,
 )
 from stemforge.ui.failure import JobFailure
-from stemforge.ui.semantics import aria_label, heading, pressed, titled_dialog
+from stemforge.ui.semantics import aria_label, dialog_heading, heading, pressed, titled_dialog
 
 if TYPE_CHECKING:
     from stemforge.application import JobView, SeparationModelView, WorkspaceService
@@ -71,6 +71,8 @@ class SeparationCard:
         self.stall_seconds = stall_seconds
         self._failures: dict[str, JobFailure] = {}
         self._download_failures: dict[str, JobFailure] = {}
+        self._announced_errors: dict[str, tuple[str, str | None, str | None]] = {}
+        self._announced_gate: tuple[str, str, str | None, str | None] | None = None
         self._installing_model: str | None = None
         self._current_track_id: str | None = None
         self._job: JobView | None = None
@@ -233,6 +235,19 @@ class SeparationCard:
             and self._installing_model in {None, model.name}
         )
         download_failure = self._download_failures.get(model.name)
+        alert_failure = checksum_failure or (
+            download_failure if download_failure is not None and not download else None
+        )
+        alert_sentence: str | None = None
+        if reason_copy is not None:
+            alert_sentence = reason_copy.sentence
+        elif download_failure is not None and not download:
+            failure_copy = formatting.copy_for(
+                download_failure.code,
+                formatting.reason_from_detail(download_failure.detail),
+                context=download_failure.context,
+            )
+            alert_sentence = failure_copy.sentence
         gate = ui.element("div").classes("sf-gate").mark("separation-gate")
         if reason_copy is not None or download_failure is not None:
             # A failed install reports only in the gate, so the gate is the alert.
@@ -303,6 +318,18 @@ class SeparationCard:
                 .props("flat no-caps size=sm")
                 .mark("model-licence-details")
             )
+        if alert_failure is None or alert_sentence is None:
+            self._announced_gate = None
+            return
+        alert_key = (
+            model.name,
+            alert_failure.code,
+            alert_failure.detail,
+            alert_failure.job_id,
+        )
+        if alert_key != self._announced_gate:
+            self._announced_gate = alert_key
+            announcements.announce_assertive(alert_sentence)
 
     def _open_about(self) -> None:
         if self._on_open_about is not None:
@@ -419,6 +446,10 @@ class SeparationCard:
             formatting.reason_from_detail(failure.detail),
             context=failure.context,
         )
+        error_key = (failure.code, failure.detail, failure.job_id)
+        if self._announced_errors.get(track.track_id) != error_key:
+            self._announced_errors[track.track_id] = error_key
+            announcements.announce_assertive(copy.sentence)
         with (
             ui.element("div")
             .classes("sf-notice")
@@ -507,11 +538,7 @@ class SeparationCard:
             titled_dialog(i18n.t("separation.replace.title")) as dialog,
             ui.card().classes("sf-card").mark("separation-replace-dialog"),
         ):
-            heading(
-                i18n.t("separation.replace.title"),
-                level=2,
-                css_class="sf-title",
-            )
+            dialog_heading(i18n.t("separation.replace.title"))
             ui.label(
                 i18n.t("separation.replace.body", current=current_label, next=next_label)
             ).classes("sf-lede").mark("separation-replace-body")
@@ -549,6 +576,7 @@ class SeparationCard:
             job_id = self._service.install_model(model_name, accept_licence=True)
         except StemForgeError as error:
             self._download_failures[model_name] = JobFailure.from_error(error)
+            self._announced_gate = None
             self._installing_model = None
             self.build.refresh()
             return
@@ -564,6 +592,7 @@ class SeparationCard:
             self.build.refresh()
             return
         self._failures.pop(track.track_id, None)
+        self._announced_errors.pop(track.track_id, None)
         self._on_job_started(job_id, "separate", track.track_id)
         self.build.refresh()
 
@@ -637,6 +666,7 @@ class SeparationCard:
             code=failure.code or errors.SEPARATION_MODEL_DOWNLOAD_FAILED,
             retryable=True,
         )
+        self._announced_gate = None
         self._installing_model = None
         self._job = None
         self._last_change_at = None
@@ -646,8 +676,11 @@ class SeparationCard:
         name = model or self._installing_model
         if name is None:
             self._download_failures.clear()
+            self._announced_gate = None
         else:
             self._download_failures.pop(name, None)
+            if self._announced_gate is not None and self._announced_gate[0] == name:
+                self._announced_gate = None
         self._installing_model = None
         self._job = None
         self._last_change_at = None
@@ -657,16 +690,20 @@ class SeparationCard:
             failure_model = _failure_model(failure)
             if name is None or failure_model is None or failure_model == name:
                 self._failures.pop(track_id, None)
+                self._announced_errors.pop(track_id, None)
         self.build.refresh()
 
     def record_success(self, track_id: str) -> None:
         self._failures.pop(track_id, None)
+        self._announced_errors.pop(track_id, None)
         if track_id == self._current_track_id:
             self.build.refresh()
 
     def clear_failure(self, track_id: str) -> None:
-        if self._failures.pop(track_id, None) is not None and track_id == self._current_track_id:
-            self.build.refresh()
+        if self._failures.pop(track_id, None) is not None:
+            self._announced_errors.pop(track_id, None)
+            if track_id == self._current_track_id:
+                self.build.refresh()
 
     def failure_code(self, track_id: str) -> str | None:
         """The rail's red dot needs the last failure without re-rendering the card."""
@@ -676,6 +713,7 @@ class SeparationCard:
     def forget_track(self, track_id: str) -> None:
         """Drop per-Track view state when the Track is removed."""
         self._failures.pop(track_id, None)
+        self._announced_errors.pop(track_id, None)
 
 
 def _failure_model(failure: JobFailure | None) -> str | None:

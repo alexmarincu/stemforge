@@ -20,13 +20,13 @@ from nicegui import ui
 from stemforge import errors, i18n
 from stemforge.errors import StemForgeError
 from stemforge.integration.shell import PathOpener
-from stemforge.ui import formatting
+from stemforge.ui import announcements, formatting
 from stemforge.ui.components.diagnostics import (
     ClipboardWriter,
     DiagnosticsProvider,
     error_details,
 )
-from stemforge.ui.semantics import aria_label, heading, titled_dialog
+from stemforge.ui.semantics import aria_label, dialog_heading, titled_dialog
 
 if TYPE_CHECKING:
     from stemforge.application import WorkspaceService
@@ -112,10 +112,13 @@ class YouTubeRow:
         if self._button is not None:
             self._button.set_enabled(not busy)
 
-    def set_declined(self) -> None:
+    def set_declined(self, *, announce: bool = True) -> None:
         """Apply the page's shared decline to this surface."""
+        changed = not self._declined
         self._declined = True
         self._apply_declined()
+        if announce and changed:
+            announcements.announce_polite(i18n.t("youtube.declined"))
 
     def _apply_declined(self) -> None:
         if self._input is not None:
@@ -172,7 +175,7 @@ class YouTubeRow:
         self._dialog = dialog
         dialog.on_value_change(self._on_consent_change)
         with dialog, ui.card().classes("sf-card sf-consent").mark("youtube-consent"):
-            heading(title, level=2, css_class="sf-title")
+            dialog_heading(title)
             ui.label(i18n.t("youtube.consent_body")).classes("sf-lede")
             with ui.row().classes("w-full justify-end gap-2"):
                 (
@@ -206,9 +209,11 @@ class YouTubeRow:
     def _decline(self) -> None:
         self._pending_url = None
         self._close_dialog()
-        self.set_declined()
         if self._on_declined is not None:
+            self.set_declined(announce=False)
             self._on_declined()
+        else:
+            self.set_declined()
 
     def _close_dialog(self) -> None:
         dialog = self._dialog
@@ -222,6 +227,7 @@ class YouTubeRow:
         if self._error is not None:
             self._error.set_text(copy.headline)
             self._error.set_visibility(True)
+            announcements.announce_assertive(copy.headline)
         if self._error_details is not None:
             self._error_details.clear()
             with self._error_details:

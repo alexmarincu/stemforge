@@ -14,7 +14,7 @@ from nicegui import ui
 
 from stemforge.errors import StemForgeError
 from stemforge.integration.shell import PathOpener
-from stemforge.ui import formatting
+from stemforge.ui import announcements, formatting
 
 
 class CodedFailureNotice:
@@ -37,6 +37,7 @@ class CodedFailureNotice:
         self._message.visible = True
         self._code.set_text(code)
         self._code.visible = True
+        announcements.announce_assertive(copy.sentence)
 
 
 class FolderOpener:

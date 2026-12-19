@@ -29,7 +29,7 @@ from stemforge.domain.section import Section
 from stemforge.jobs import Job, JobKind, JobState
 from stemforge.pipeline.export_names import MAX_BASE_CHARS
 from stemforge.settings import RestoreEntry, SettingsStore
-from stemforge.ui import page
+from stemforge.ui import formatting, page
 from stemforge.ui.components import settings as settings_component
 
 pytestmark = pytest.mark.ui
@@ -280,7 +280,7 @@ async def test_typing_a_valid_template_persists_it_and_updates_the_preview(
 
 
 async def test_an_invalid_template_shows_the_error_and_keeps_the_last_valid_value(
-    harness: Harness,
+    harness: Harness, spoken: list[tuple[str, bool]]
 ) -> None:
     async for user, _workspace_page in open_page(harness):
         await open_settings(user)
@@ -295,6 +295,7 @@ async def test_an_invalid_template_shows_the_error_and_keeps_the_last_valid_valu
         assert error.visible is True
         assert error.props.get("role") == "alert"
         assert error.text == i18n.t("settings.export.error.unknown_token", token="artist")
+        assert (error.text, True) in spoken
         assert only_element(user, "export-template-preview-stem").text == ("Example Track (Vocals)")
 
         user.find(marker="settings-close").click()
@@ -518,7 +519,9 @@ async def test_open_log_folder_calls_the_injected_opener(harness: Harness) -> No
         assert harness.service.logs_dir().is_dir()
 
 
-async def test_a_failing_log_opener_uses_the_logging_code(harness: Harness) -> None:
+async def test_a_failing_log_opener_uses_the_logging_code(
+    harness: Harness, spoken: list[tuple[str, bool]]
+) -> None:
     harness.context.open_path = FailingOpener()
     async for user, _workspace_page in open_page(harness):
         await open_settings(user)
@@ -527,6 +530,7 @@ async def test_a_failing_log_opener_uses_the_logging_code(harness: Harness) -> N
         await user.should_see("Couldn't open the log folder.")
         assert errors.LOGGING_OPEN_FAILED not in only_element(user, "settings-error").text
         assert errors.LOGGING_OPEN_FAILED in only_element(user, "settings-error-code").text
+        assert spoken == [(formatting.copy_for(errors.LOGGING_OPEN_FAILED).sentence, True)]
 
 
 async def test_storage_controls_clear_only_what_they_own(harness: Harness) -> None:

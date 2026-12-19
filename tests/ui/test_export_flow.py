@@ -1398,6 +1398,28 @@ async def test_a_separation_row_export_opens_the_sheet_on_that_stem(
 # ---------------------------------------------------------------------------
 
 
+async def test_a_submit_failure_is_inline_and_announced(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch, spoken: list[tuple[str, bool]]
+) -> None:
+    async for user, workspace_page in _open_page(harness):
+        await _import(harness, user, workspace_page)
+        destination = harness.root / "exports"
+        destination.mkdir()
+        harness.save_backend.results = [str(destination / "Song.wav")]
+
+        def fail_submit(*args: object, **kwargs: object) -> None:
+            raise StemForgeError(errors.EXPORT_WRITE_FAILED, "injected submit failure")
+
+        monkeypatch.setattr(harness.service, "submit_export", fail_submit)
+        await _open_sheet(user)
+        user.find(marker="export-confirm").click()
+        await user.should_see(marker="export-submit-error")
+
+        assert _only(user, "export-submit-error").props["role"] == "alert"
+        expected = formatting.copy_for(errors.EXPORT_WRITE_FAILED).sentence
+        assert [item for item in spoken if item[1]] == [(expected, True)]
+
+
 async def test_a_write_failure_is_inline_with_retry_and_leaves_no_file_or_partial(
     harness: Harness,
     monkeypatch: pytest.MonkeyPatch,

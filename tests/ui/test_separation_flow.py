@@ -33,7 +33,7 @@ from stemforge.jobs.runner import JobRunner
 from stemforge.models import ModelCatalog, ModelSpec, ModelStore, ModelWeightFile
 from stemforge.platform.paths import AppPaths
 from stemforge.settings import SettingsStore
-from stemforge.ui import page
+from stemforge.ui import formatting, page
 
 pytestmark = pytest.mark.ui
 
@@ -647,7 +647,9 @@ async def test_download_progress_reaches_the_job_bar_and_cancel_returns_the_gate
         harness.runner.stop(timeout=10)
 
 
-async def test_offline_download_is_coded_and_retry_installs_the_model(tmp_path: Path) -> None:
+async def test_offline_download_is_coded_and_retry_installs_the_model(
+    tmp_path: Path, spoken: list[tuple[str, bool]]
+) -> None:
     transport = ScriptedTransport([urllib.error.URLError(OSError("offline"))])
     harness = Harness(
         root=tmp_path,
@@ -671,6 +673,10 @@ async def test_offline_download_is_coded_and_retry_installs_the_model(tmp_path: 
             )
             assert _only(user, "separation-gate").props["role"] == "alert"
             await user.should_see("The model download failed.")
+            expected = formatting.copy_for(
+                errors.SEPARATION_MODEL_DOWNLOAD_FAILED, "offline"
+            ).sentence
+            assert [item for item in spoken if item[1]] == [(expected, True)]
             assert _enabled(user, "model-download-retry") is True
             assert harness.models.is_installed() is False
 
@@ -765,7 +771,7 @@ async def test_one_successful_install_resubmits_a_pending_separation_exactly_onc
 
 
 async def test_a_checksum_failure_shows_the_gate_and_latches_one_resubmit(
-    tmp_path: Path,
+    tmp_path: Path, spoken: list[tuple[str, bool]]
 ) -> None:
     harness = Harness(
         root=tmp_path,
@@ -789,6 +795,8 @@ async def test_a_checksum_failure_shows_the_gate_and_latches_one_resubmit(
             await user.should_see(marker="separation-gate")
             await user.should_see("The separation model needs to be downloaded again.")
             await user.should_see("The cached copy didn't match its checksum.")
+            expected = formatting.copy_for(errors.SEPARATION_MODEL_MISSING, "checksum").sentence
+            assert [item for item in spoken if item[1]] == [(expected, True)]
             await user.should_not_see(marker="separation-retry")
             assert harness.service.pending_separation_track_id() == track_id
             assert harness.models.is_installed() is False
@@ -1141,6 +1149,7 @@ async def test_a_failed_reseparation_keeps_the_last_stems_playable(harness: Harn
 async def test_a_retryable_separation_failure_is_inline_and_retry_resubmits(
     harness: Harness,
     code: str,
+    spoken: list[tuple[str, bool]],
 ) -> None:
     async for user, workspace_page in _open_page(harness):
         await _import(harness, user, workspace_page)
@@ -1152,6 +1161,7 @@ async def test_a_retryable_separation_failure_is_inline_and_retry_resubmits(
 
         await user.should_see(marker="separation-error")
         assert code in _only(user, "separation-error-code").text
+        assert [item for item in spoken if item[1]] == [(formatting.copy_for(code).sentence, True)]
         assert _enabled(user, "separation-retry") is True
 
         harness.separation.fail_code = None

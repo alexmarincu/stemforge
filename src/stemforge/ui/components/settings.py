@@ -25,7 +25,7 @@ from stemforge.domain.models import Track
 from stemforge.domain.section import Section
 from stemforge.errors import StemForgeError
 from stemforge.integration.shell import PathOpener
-from stemforge.ui import formatting
+from stemforge.ui import announcements, formatting
 from stemforge.ui.components.diagnostics import (
     ClipboardWriter,
     DiagnosticsProvider,
@@ -34,7 +34,13 @@ from stemforge.ui.components.diagnostics import (
 )
 from stemforge.ui.components.dialog_support import CodedFailureNotice, FolderOpener
 from stemforge.ui.failure import JobFailure
-from stemforge.ui.semantics import aria_label, dismiss_button, heading, titled_dialog
+from stemforge.ui.semantics import (
+    aria_label,
+    dialog_heading,
+    dismiss_button,
+    heading,
+    titled_dialog,
+)
 from stemforge.ui.toast import toast
 
 if TYPE_CHECKING:
@@ -97,6 +103,7 @@ class SettingsDialog:
         self._clipboard = clipboard
         self._template_input: ui.input | None = None
         self._template_error: ui.label | None = None
+        self._template_error_text: str | None = None
         self._preview_values: dict[str, ui.label] = {}
         self._cache_size: ui.label | None = None
         self._recent_size: ui.label | None = None
@@ -121,7 +128,7 @@ class SettingsDialog:
             ui.card().classes("sf-card sf-settings").mark("settings-dialog"),
         ):
             with ui.row().classes("w-full items-center justify-between"):
-                heading(i18n.t("settings.title"), level=2, css_class="sf-title")
+                dialog_heading(i18n.t("settings.title"))
                 dismiss_button(dialog).mark("settings-dismiss")
             self._storage_section()
             self._separation_models_section()
@@ -415,7 +422,9 @@ class SettingsDialog:
     ) -> None:
         """Render one coded failure under a row; retry is a download-only recovery."""
         key = (failure.code, failure.detail, failure.job_id, retry)
-        if row.failure_key != key:
+        changed = row.failure_key != key
+        announced: str | None = None
+        if changed:
             row.failure.clear()
             row.retry = None
             row.clear_cache = None
@@ -454,13 +463,17 @@ class SettingsDialog:
                         .mark(f"settings-model-clear-cache-{row.name}")
                     )
             row.failure_key = key
+            announced = copy.sentence
         row.failure.set_visibility(True)
         if row.retry is not None:
             row.retry.set_enabled(not busy)
         if row.clear_cache is not None:
             row.clear_cache.set_enabled(not busy)
+        if announced is not None:
+            announcements.announce_assertive(announced)
 
     def _hide_model_failure(self, row: _ModelRow) -> None:
+        row.failure_key = None
         row.failure.set_visibility(False)
 
     def _sync_separation_models(self, snapshots: tuple[JobView, ...]) -> None:
@@ -538,7 +551,7 @@ class SettingsDialog:
             titled_dialog(copy.title) as dialog,
             ui.card().classes("sf-card").mark("settings-model-consent-dialog"),
         ):
-            heading(copy.title, level=2, css_class="sf-title").mark("settings-model-consent-title")
+            dialog_heading(copy.title).mark("settings-model-consent-title")
             ui.label(copy.summary).classes("sf-lede").mark("settings-model-consent-summary")
             ui.label(copy.identity).classes("sf-gate-meta").mark("settings-model-consent-identity")
             ui.label(copy.files).classes("sf-fineprint").mark("settings-model-consent-files")
@@ -602,7 +615,7 @@ class SettingsDialog:
             titled_dialog(title) as dialog,
             ui.card().classes("sf-card").mark("settings-model-remove-dialog"),
         ):
-            heading(title, level=2, css_class="sf-title").mark("settings-model-remove-title")
+            dialog_heading(title).mark("settings-model-remove-title")
             ui.label(i18n.t("settings.separation_models.remove_body", size=size)).classes(
                 "sf-lede"
             ).mark("settings-model-remove-body")
@@ -852,10 +865,15 @@ class SettingsDialog:
     ) -> None:
         if self._template_error is None:
             return
-        self._template_error.set_text(formatting.export_template_error(reason, token))
+        message = formatting.export_template_error(reason, token)
+        self._template_error.set_text(message)
         self._template_error.set_visibility(True)
+        if message != self._template_error_text:
+            self._template_error_text = message
+            announcements.announce_assertive(message)
 
     def _hide_template_error(self) -> None:
+        self._template_error_text = None
         if self._template_error is None:
             return
         self._template_error.set_text("")

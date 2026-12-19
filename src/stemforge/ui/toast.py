@@ -11,6 +11,8 @@ from typing import Final, Literal
 
 from nicegui import ui
 
+from stemforge.ui import announcements
+
 ToastType = Literal["positive", "negative", "warning", "info", "ongoing"]
 
 TOAST_TIMEOUT_MS: Final = 8_000
@@ -29,3 +31,4 @@ def toast(message: str, *, type: ToastType | None = None) -> None:
         close_button=True,
         attrs={"role": "alert"},
     )
+    announcements.announce_assertive(message)

@@ -29,7 +29,7 @@ from stemforge.domain.models import (
 )
 from stemforge.errors import StemForgeError
 from stemforge.integration.shell import PathOpener
-from stemforge.ui import formatting
+from stemforge.ui import announcements, formatting
 from stemforge.ui.components.diagnostics import (
     ClipboardWriter,
     DiagnosticsProvider,
@@ -103,6 +103,7 @@ class PitchCard:
         self._open_path = open_path
         self._requested: dict[str, PitchRequest] = {}
         self._failures: dict[str, PitchFailure] = {}
+        self._announced_errors: dict[str, tuple[str, str | None, str | None]] = {}
         self._current_track_id: str | None = None
         self._speed_value_label: ui.label | None = None
         self._speed_slider: ui.slider | None = None
@@ -319,6 +320,10 @@ class PitchCard:
             formatting.reason_from_detail(failure.detail),
             context=failure.context,
         )
+        error_key = (failure.code, failure.detail, failure.job_id)
+        if self._announced_errors.get(track.track_id) != error_key:
+            self._announced_errors[track.track_id] = error_key
+            announcements.announce_assertive(copy.sentence)
         with (
             ui.element("div")
             .classes("sf-notice")
@@ -420,6 +425,7 @@ class PitchCard:
             self.build.refresh()
             return
         self._failures.pop(track.track_id, None)
+        self._announced_errors.pop(track.track_id, None)
         self._on_job_started(
             job_id,
             track.track_id,
@@ -466,5 +472,7 @@ class PitchCard:
             self.build.refresh()
 
     def clear_failure(self, track_id: str) -> None:
-        if self._failures.pop(track_id, None) is not None and track_id == self._current_track_id:
-            self.build.refresh()
+        if self._failures.pop(track_id, None) is not None:
+            self._announced_errors.pop(track_id, None)
+            if track_id == self._current_track_id:
+                self.build.refresh()
