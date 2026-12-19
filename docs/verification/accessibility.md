@@ -290,15 +290,16 @@ After the Linux Bundle (`afdadda`) and Windows Portable app code (`7a81c36`) wer
 recorded, the branch tip received follow-up changes: the shared focus-preservation
 mechanism and explicit `focus_key()` identities on every control a server refresh
 can replace; one vanished-target fallback chain (selected Track row →
-Import audio → dropzone → first focusable control); explicit focus restores after
-native Open/Save/Folder dialog cancellation or refusal and to the sheet opener after
-an accepted save closes Export; shared dismiss controls; `role=alert` on the Export
-submit and Mixer errors; stage-aware Job start announcements and batch-item stage
-entry; Enter-only activation for custom `role=button` controls (Space stays
+Import audio → dropzone → first focusable control), scoped inside the topmost
+open dialog while one remains; explicit focus restores after native
+Open/Save/Folder dialog cancellation, refusal, or error and to the sheet opener
+after an accepted save closes Export; shared dismiss controls; `role=alert` on the
+Export submit and Mixer errors; stage-aware Job start announcements and batch-item
+stage entry; Enter-only activation for custom `role=button` controls (Space stays
 Play/Pause); per-tab `sessionStorage` relay of the selected Track and each Track's
-active Output version across an Interface-language reload, with focus returning to
-the Settings opener; removal of unrequested Separation/Render toasts; and shared
-copy-formatting and Job-presentation helpers. These changes are covered by unit and
+active Output version across an Interface-language reload, with the focus-preservation
+script returning focus to the Settings opener; removal of unrequested
+Separation/Render toasts; and shared copy-formatting and Job-presentation helpers. These changes are covered by unit and
 UI tests, not by a new packaged Linux Bundle, Orca, Windows Portable, or NVDA pass.
 
 Follow-ups filed from the verification pass:

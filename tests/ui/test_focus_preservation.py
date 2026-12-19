@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Callable, Iterator
+from pathlib import Path
 
 import pytest
 import settings_about_harness as dialog_switches
@@ -19,6 +20,7 @@ from test_export_flow import (
     FakeFolderDialog,
     FakeOpenDialog,
     FakeSaveBackend,
+    FlakyCommit,
 )
 from test_export_flow import (
     Harness as ExportHarness,
@@ -33,26 +35,13 @@ from test_mixer_flow import _open_page as open_mixer_page
 from test_mixer_flow import _select_track as select_mixer_track
 
 from stemforge import errors, i18n
+from stemforge.errors import StemForgeError
+from stemforge.pipeline import export_job
 from stemforge.ui import page, semantics
 from stemforge.ui.components.export import SaveOriginalFailure, SaveOriginalSpec
 from stemforge.ui.failure import JobFailure
 
 pytestmark = pytest.mark.ui
-
-
-@pytest.fixture
-def mixer_harness(tmp_path) -> MixerHarness:
-    return MixerHarness(root=tmp_path, media=FakeMedia())
-
-
-@pytest.fixture
-def dialog_harness(tmp_path) -> Iterator[dialog_switches.Harness]:
-    item = dialog_switches.Harness(root=tmp_path)
-    item.runner.start()
-    try:
-        yield item
-    finally:
-        item.runner.stop(timeout=10)
 
 
 @pytest.fixture
@@ -104,6 +93,24 @@ async def _wait_until(predicate: Callable[[], bool], *, timeout: float = 2.0) ->
 
 def _assert_focus_key(user, marker: str, key: str) -> None:
     assert _only(user, marker).props.get("data-focus-key") == key
+
+
+def _export_destination(export_harness: ExportHarness) -> Path:
+    destination = export_harness.root / "exports"
+    destination.mkdir()
+    return destination
+
+
+def _fail_native_dialog(
+    monkeypatch: pytest.MonkeyPatch,
+    target: object,
+    method: str,
+    message: str,
+) -> None:
+    async def fail(**_kwargs: object) -> None:
+        raise StemForgeError(errors.INTERNAL_UNEXPECTED, message)
+
+    monkeypatch.setattr(target, method, fail)
 
 
 async def test_page_controls_carry_explicit_focus_keys(mixer_harness: MixerHarness) -> None:
@@ -334,7 +341,7 @@ async def test_save_original_choose_location_cancel_restores_focus(
         )
 
 
-async def test_language_reload_restores_selection_versions_and_detail_focus(
+async def test_language_reload_restores_selection_and_versions(
     mixer_harness: MixerHarness,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -382,7 +389,7 @@ async def test_language_reload_restores_selection_versions_and_detail_focus(
         await user.should_see(marker="track-detail")
         assert _only(user, f"track-row-{MIXER_TRACK_ID}").props.get("aria-current") == "true"
         assert _only(user, f"output-tab-{render_key}").props.get("aria-pressed") == "true"
-        assert semantics.restore_focus_script("detail-settings") in recorded
+        assert semantics.restore_focus_script("detail-settings") not in recorded
 
 
 async def test_language_reload_from_the_footer_remembers_its_opener(
@@ -403,3 +410,161 @@ async def test_language_reload_from_the_footer_remembers_its_opener(
         assert reloads == [True]
         assert workspace_page._reload_view_state() == expected
         assert semantics.save_view_state_script(expected) in recorded
+
+
+async def test_native_save_failure_restores_focus_for_export_and_save_original(
+    export_harness: ExportHarness,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    recorded = _record_javascript(monkeypatch)
+    _fail_native_dialog(monkeypatch, export_harness.save_backend, "save_file", "native save failed")
+    async for user, workspace_page in open_export_page(export_harness):
+        await import_export_track(export_harness, user, workspace_page, name="Song.flac")
+        await open_export_sheet(user)
+
+        recorded.clear()
+        user.find(marker="export-confirm").click()
+        await _wait_until(lambda: semantics.restore_focus_script("export-confirm") in recorded)
+        await user.should_see(marker="export-sheet")
+
+        recorded.clear()
+        user.find(marker="save-original").click()
+        await _wait_until(
+            lambda: semantics.restore_focus_script("export-save-original") in recorded
+        )
+        await user.should_see(marker="export-sheet")
+
+
+async def test_accepted_mixdown_save_returns_focus_to_the_mixer_opener(
+    export_harness: ExportHarness,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    recorded = _record_javascript(monkeypatch)
+    async for user, workspace_page in open_export_page(export_harness):
+        await import_export_track(export_harness, user, workspace_page)
+        source_id = export_harness.service.snapshot().tracks[0].source_id
+        export_harness.add_separation(source_id)
+        with user:
+            workspace_page.poll()
+        await user.should_see(marker="mixer-export")
+        user.find(marker="mixer-export").click()
+        await user.should_see(marker="export-sheet")
+        destination = _export_destination(export_harness)
+        export_harness.save_backend.results = [str(destination / "Mixdown.wav")]
+
+        recorded.clear()
+        user.find(marker="export-confirm").click()
+        await user.should_not_see(marker="export-sheet", retries=20)
+        await _wait_until(lambda: semantics.restore_focus_script("mixer-export") in recorded)
+        await finish_export_jobs(export_harness, user, workspace_page, expected_jobs=2)
+        assert (destination / "Mixdown.wav").is_file()
+
+
+async def test_accepted_save_original_returns_focus_to_the_sheet_opener(
+    export_harness: ExportHarness,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    recorded = _record_javascript(monkeypatch)
+    async for user, workspace_page in open_export_page(export_harness):
+        await import_export_track(export_harness, user, workspace_page, name="Song.flac")
+        await open_export_sheet(user)
+        destination = _export_destination(export_harness)
+        export_harness.save_backend.results = [str(destination / "Saved.flac")]
+
+        recorded.clear()
+        user.find(marker="save-original").click()
+        await user.should_not_see(marker="export-sheet", retries=20)
+        await _wait_until(lambda: semantics.restore_focus_script("export-action") in recorded)
+        await finish_export_jobs(export_harness, user, workspace_page, expected_jobs=2)
+
+
+async def test_export_batch_choose_folder_cancel_and_error_restore_focus(
+    export_harness: ExportHarness,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    recorded = _record_javascript(monkeypatch)
+    async for user, workspace_page in open_export_page(export_harness):
+        track_id = await import_export_track(export_harness, user, workspace_page)
+        source_id = export_harness.service.snapshot().tracks[0].source_id
+        export_harness.add_separation(source_id)
+        destination = _export_destination(export_harness)
+        export_harness.settings.set_export_dir(destination)
+        with user:
+            workspace_page.poll()
+        user.find(marker=f"track-row-{track_id}").click()
+        await user.should_see(marker="output-export-vocals")
+
+        real_commit = export_job._commit_without_overwrite
+        monkeypatch.setattr(
+            export_job,
+            "_commit_without_overwrite",
+            FlakyCommit(real_commit),
+        )
+        user.find(marker="outputs-export-all").click()
+        await user.should_see(marker="export-sheet")
+        user.find(marker="export-confirm").click()
+        await user.should_not_see(marker="export-sheet", retries=20)
+        await finish_export_jobs(export_harness, user, workspace_page, expected_jobs=2)
+        await user.should_see(marker="export-batch-choose-folder", retries=20)
+
+        export_harness.folder_dialog.results = [None]
+        recorded.clear()
+        user.find(marker="export-batch-choose-folder").click()
+        await _wait_until(
+            lambda: semantics.restore_focus_script("export-batch-choose-folder") in recorded
+        )
+
+        _fail_native_dialog(
+            monkeypatch, export_harness.folder_dialog, "choose_folder", "folder dialog failed"
+        )
+        recorded.clear()
+        user.find(marker="export-batch-choose-folder").click()
+        await _wait_until(
+            lambda: semantics.restore_focus_script("export-batch-choose-folder") in recorded
+        )
+        await user.should_see(marker="export-batch-bar")
+
+
+async def test_save_original_choose_location_errors_restore_focus(
+    export_harness: ExportHarness,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    recorded = _record_javascript(monkeypatch)
+    real_save = export_harness.save_backend.save_file
+    _fail_native_dialog(monkeypatch, export_harness.save_backend, "save_file", "native save failed")
+    async for user, workspace_page in open_export_page(export_harness):
+        track_id = await import_export_track(export_harness, user, workspace_page)
+        spec = SaveOriginalSpec(
+            track_id=track_id,
+            suffix=".wav",
+            destination_dir=export_harness.root,
+            destination_name="Song.wav",
+        )
+        workspace_page._export_notice = SaveOriginalFailure(
+            spec,
+            failure=JobFailure(errors.EXPORT_WRITE_FAILED, retryable=True),
+        )
+        with user:
+            workspace_page._job_bar.refresh()
+        await user.should_see(marker="save-original-choose-location")
+
+        recorded.clear()
+        user.find(marker="save-original-choose-location").click()
+        await _wait_until(
+            lambda: semantics.restore_focus_script("save-original-choose-location") in recorded
+        )
+        await user.should_see(marker="save-original-choose-location")
+
+        monkeypatch.setattr(export_harness.save_backend, "save_file", real_save)
+        export_harness.save_backend.results = [str(export_harness.root / "Song.wav")]
+
+        def fail_submit(*_args: object, **_kwargs: object) -> str:
+            raise StemForgeError(errors.INTERNAL_UNEXPECTED, "submit failed")
+
+        monkeypatch.setattr(export_harness.service, "submit_save_original", fail_submit)
+        recorded.clear()
+        user.find(marker="save-original-choose-location").click()
+        await _wait_until(
+            lambda: semantics.restore_focus_script("save-original-choose-location") in recorded
+        )
+        await user.should_see(marker="save-original-failure")

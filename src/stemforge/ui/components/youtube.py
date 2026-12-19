@@ -35,6 +35,8 @@ from stemforge.ui.semantics import (
 )
 
 if TYPE_CHECKING:
+    from nicegui.client import Client
+
     from stemforge.application import WorkspaceService
 
 
@@ -55,6 +57,7 @@ class YouTubeRow:
         open_path: PathOpener | None = None,
     ) -> None:
         self._service = service
+        self._client: Client | None = None
         self._busy = busy
         self._on_submitted = on_submitted
         self._on_declined = on_declined
@@ -90,6 +93,7 @@ class YouTubeRow:
                     .classes("sf-yt-input")
                     .mark("youtube-url")
                 )
+                self._client = self._input.client
                 self._input.on("keydown.enter", lambda _=None: self.handle_submit())
                 self._button = (
                     ui.button(i18n.t("youtube.import"), on_click=self.handle_submit)
@@ -232,8 +236,7 @@ class YouTubeRow:
         if dialog is not None:
             dialog.close()
             dialog.delete()
-        client = self._input.client if self._input is not None else None
-        restore_focus(f"{self._focus_prefix}-import", client=client)
+        restore_focus(f"{self._focus_prefix}-import", client=self._client)
 
     def _show_field_error(self, error: StemForgeError) -> None:
         copy = formatting.copy_for(error.code, formatting.reason_from_detail(error.detail))

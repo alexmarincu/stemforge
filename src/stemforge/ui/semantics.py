@@ -150,9 +150,12 @@ FOCUS_PRESERVATION_JS: Final = r"""
   };
 
   const matchIn = (root, key) => {
+    if (!key) return null;
+    const explicit = key.startsWith('focus:') ? null : `focus:${key}`;
     for (const el of root.querySelectorAll(FOCUSABLE)) {
       if (!usable(el)) continue;
-      if (keyOf(el) === key) return el;
+      const found = keyOf(el);
+      if (found === key || (explicit && found === explicit)) return el;
     }
     return null;
   };
@@ -168,6 +171,11 @@ FOCUS_PRESERVATION_JS: Final = r"""
     return matchIn(document, key);
   };
 
+  const firstFocusable = (root) => {
+    if (!root) return null;
+    return [...root.querySelectorAll(FOCUSABLE)].find(usable) || null;
+  };
+
   const fallbackTarget = () => {
     for (const selector of [
       '[aria-current="true"]',
@@ -178,19 +186,27 @@ FOCUS_PRESERVATION_JS: Final = r"""
         if (usable(el)) return el;
       }
     }
-    for (const el of document.querySelectorAll(FOCUSABLE)) {
-      if (usable(el)) return el;
-    }
-    return null;
+    return firstFocusable(document);
+  };
+
+  const fallbackWithinOpen = () => {
+    const open = dialogs();
+    if (open.length) return firstFocusable(open[open.length - 1]);
+    return fallbackTarget();
   };
 
   const restoreOpener = (dialog) => {
-    const opener = openers.get(dialog);
-    if (usable(opener)) {
-      moveFocus(opener);
+    const opener = openers.get(dialog) || {};
+    const open = dialogs();
+    if (open.length) {
+      const target = match(opener.key);
+      moveFocus(target || firstFocusable(open[open.length - 1]));
       return;
     }
-    moveFocus(fallbackTarget());
+    const target = usable(opener.node)
+      ? opener.node
+      : (opener.key ? match(opener.key, true) : null);
+    moveFocus(target || fallbackTarget());
   };
 
   const syncDialogs = () => {
@@ -202,15 +218,16 @@ FOCUS_PRESERVATION_JS: Final = r"""
     }
     for (const dialog of open) {
       if (seenDialogs.has(dialog)) continue;
-      const opener = activation && usable(activation) && !dialog.contains(activation)
-        ? activation
-        : (usable(outsideEl) ? outsideEl : null);
-      openers.set(dialog, opener);
+      const fromActivation = activation && usable(activation) && !dialog.contains(activation);
+      const opener = fromActivation ? activation : (usable(outsideEl) ? outsideEl : null);
+      openers.set(dialog, {
+        node: opener,
+        key: opener ? keyOf(opener) : outsideKey,
+      });
       seenDialogs.add(dialog);
       activation = null;
       if (!dialog.contains(document.activeElement)) {
-        const first = [...dialog.querySelectorAll(FOCUSABLE)].find(usable);
-        moveFocus(first);
+        moveFocus(firstFocusable(dialog));
       }
     }
   };
@@ -219,16 +236,12 @@ FOCUS_PRESERVATION_JS: Final = r"""
     if (restoring) return;
     if (document.activeElement && document.activeElement !== document.body) return;
     if (focusEl && focusEl.isConnected) return;
-    const open = dialogs();
-    const fallback = open.length
-      ? [...open[open.length - 1].querySelectorAll(FOCUSABLE)].find(usable)
-      : fallbackTarget();
-    const target = match(focusKey) || match(outsideKey) || fallback;
+    const target = match(focusKey) || match(outsideKey) || fallbackWithinOpen();
     if (target) moveFocus(target);
   };
 
   window.sfRestoreFocus = (key) => {
-    const target = match(key, true) || fallbackTarget();
+    const target = match(key, true) || fallbackWithinOpen();
     if (target) moveFocus(target);
   };
 
@@ -362,14 +375,25 @@ def save_view_state_script(state: Mapping[str, object]) -> str:
         "(() => {\n"
         f"  const state = {payload};\n"
         "  try {\n"
-        "    sessionStorage.setItem('sfViewState', JSON.stringify(state));\n"
+        "    const view = {selected: state.selected, versions: state.versions};\n"
+        "    sessionStorage.setItem('sfViewState', JSON.stringify(view));\n"
         "    if (state.focus) {\n"
         "      sessionStorage.setItem('sfFocusReturn', JSON.stringify("
         "{focus: state.focus, opener: state.focus}));\n"
+        "    } else {\n"
+        "      sessionStorage.removeItem('sfFocusReturn');\n"
         "    }\n"
         "  } catch (_) {}\n"
         "})();"
     )
+
+
+def _run_script(script: str, client: Client | None) -> None:
+    if client is None:
+        ui.run_javascript(script)
+        return
+    with client:
+        ui.run_javascript(script)
 
 
 def restore_focus(key: str | None = None, *, client: Client | None = None) -> None:
@@ -378,22 +402,12 @@ def restore_focus(key: str | None = None, *, client: Client | None = None) -> No
     A handler whose own slot was replaced passes its client so the script still
     resolves the live page context.
     """
-    script = restore_focus_script(key)
-    if client is None:
-        ui.run_javascript(script)
-        return
-    with client:
-        ui.run_javascript(script)
+    _run_script(restore_focus_script(key), client)
 
 
 def remember_view_state(state: Mapping[str, object], *, client: Client | None = None) -> None:
     """Store the tab's transient view state before an Interface language reload."""
-    script = save_view_state_script(state)
-    if client is None:
-        ui.run_javascript(script)
-        return
-    with client:
-        ui.run_javascript(script)
+    _run_script(save_view_state_script(state), client)
 
 
 def pressed(active: bool) -> str:

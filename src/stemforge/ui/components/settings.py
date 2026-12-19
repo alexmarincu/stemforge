@@ -128,7 +128,7 @@ class SettingsDialog:
         ):
             with ui.row().classes("w-full items-center justify-between"):
                 heading(i18n.t("settings.title"), level=2, css_class="sf-title")
-                dismiss_button(dialog).props(focus_key("settings-dismiss")).mark("settings-dismiss")
+                dismiss_button(dialog).mark("settings-dismiss")
             self._storage_section()
             self._separation_models_section()
             self._behaviour_section()
@@ -142,7 +142,7 @@ class SettingsDialog:
             with ui.row().classes("w-full justify-end"):
                 (
                     ui.button(i18n.t("common.close"), on_click=dialog.close, color=None)
-                    .props("flat no-caps " + focus_key("settings-close"))
+                    .props("flat no-caps")
                     .mark("settings-close")
                 )
         self._dialog = dialog
@@ -160,7 +160,7 @@ class SettingsDialog:
                 )
             self._clear_cache_button = (
                 ui.button(i18n.t("settings.cache.clear"), on_click=self._clear_cache, color=None)
-                .props("flat no-caps " + focus_key("clear-cached-audio"))
+                .props("flat no-caps")
                 .mark("clear-cached-audio")
             )
         with ui.element("div").classes("sf-setting-row"):
@@ -173,7 +173,7 @@ class SettingsDialog:
                 )
             (
                 ui.button(i18n.t("settings.recent_clear"), on_click=self._clear_recent, color=None)
-                .props("flat no-caps " + focus_key("clear-recent"))
+                .props("flat no-caps")
                 .mark("clear-recent")
             )
         with ui.element("div").classes("sf-setting-row"):
@@ -190,7 +190,7 @@ class SettingsDialog:
                     on_click=self._clear_restore,
                     color=None,
                 )
-                .props("flat no-caps " + focus_key("clear-restore"))
+                .props("flat no-caps")
                 .mark("clear-restore")
             )
             self._clear_restore_button.set_enabled(self._service.restore_count() > 0)
@@ -210,7 +210,7 @@ class SettingsDialog:
                         on_click=self._clear_youtube_cache,
                         color=None,
                     )
-                    .props("flat no-caps " + focus_key("clear-youtube-cache"))
+                    .props("flat no-caps")
                     .mark("clear-youtube-cache")
                 )
 
@@ -566,7 +566,7 @@ class SettingsDialog:
                         on_click=lambda: self._dismiss_model_consent(dialog),
                         color=None,
                     )
-                    .props("flat no-caps " + focus_key("settings-model-consent-cancel"))
+                    .props("flat no-caps")
                     .mark("settings-model-consent-cancel")
                 )
                 self._consent_accept = (
@@ -574,7 +574,7 @@ class SettingsDialog:
                         copy.accept_label,
                         on_click=lambda: self._confirm_model_download(name, dialog),
                     )
-                    .props("unelevated no-caps " + focus_key("settings-model-consent-accept"))
+                    .props("unelevated no-caps")
                     .mark("settings-model-consent-accept")
                 )
         self._consent_accept.set_enabled(not self._any_job_active())
@@ -625,7 +625,7 @@ class SettingsDialog:
                         on_click=lambda: self._dismiss_model_removal(dialog),
                         color=None,
                     )
-                    .props("flat no-caps " + focus_key("settings-model-remove-cancel"))
+                    .props("flat no-caps")
                     .mark("settings-model-remove-cancel")
                 )
                 self._remove_confirm = (
@@ -633,10 +633,7 @@ class SettingsDialog:
                         i18n.t("settings.separation_models.remove"),
                         on_click=lambda: self._confirm_model_removal(name, dialog),
                     )
-                    .props(
-                        "unelevated no-caps color=negative "
-                        + focus_key("settings-model-remove-confirm")
-                    )
+                    .props("unelevated no-caps color=negative")
                     .mark("settings-model-remove-confirm")
                 )
         self._remove_confirm.set_enabled(not self._any_job_active())
@@ -695,12 +692,7 @@ class SettingsDialog:
             toggle = (
                 ui.switch(value=self._service.keyboard_shortcuts_enabled())
                 .mark("shortcuts-toggle")
-                .props(
-                    "dense "
-                    + aria_label(i18n.t("settings.keyboard_shortcuts_label"))
-                    + " "
-                    + focus_key("settings-shortcuts-toggle")
-                )
+                .props("dense " + aria_label(i18n.t("settings.keyboard_shortcuts_label")))
             )
             toggle.on_value_change(self._apply_keyboard_shortcuts_toggle)
         with ui.element("div").classes("sf-setting-row"):
@@ -710,12 +702,7 @@ class SettingsDialog:
             toggle = (
                 ui.switch(value=self._service.youtube_enabled())
                 .mark("youtube-toggle")
-                .props(
-                    "dense "
-                    + aria_label(i18n.t("settings.youtube_label"))
-                    + " "
-                    + focus_key("settings-youtube-toggle")
-                )
+                .props("dense " + aria_label(i18n.t("settings.youtube_label")))
             )
             toggle.on_value_change(self._apply_youtube_toggle)
         ui.label(i18n.t("settings.youtube_note")).classes("sf-fineprint").mark(
@@ -746,12 +733,7 @@ class SettingsDialog:
                 )
             (
                 ui.select(options, value=preference, on_change=self._apply_language)
-                .props(
-                    "dense options-dense "
-                    + aria_label(i18n.t("settings.language_label"))
-                    + " "
-                    + focus_key("settings-language-select")
-                )
+                .props("dense options-dense " + aria_label(i18n.t("settings.language_label")))
                 .mark("language-select")
             )
 
@@ -794,12 +776,7 @@ class SettingsDialog:
             with ui.row().classes("items-center gap-2"):
                 self._template_input = (
                     ui.input(value=template, on_change=self._apply_export_template)
-                    .props(
-                        "dense outlined "
-                        + aria_label(i18n.t("settings.export.label"))
-                        + " "
-                        + focus_key("settings-export-template-input")
-                    )
+                    .props("dense outlined " + aria_label(i18n.t("settings.export.label")))
                     .classes("w-80")
                     .mark("export-template-input")
                 )
@@ -809,7 +786,7 @@ class SettingsDialog:
                         on_click=self._reset_export_template,
                         color=None,
                     )
-                    .props("flat no-caps " + focus_key("settings-export-template-reset"))
+                    .props("flat no-caps")
                     .mark("export-template-reset")
                 )
         with ui.element("div").classes("flex flex-col gap-1"):
@@ -917,7 +894,7 @@ class SettingsDialog:
                 ui.label(i18n.t("settings.log_hint")).classes("sf-fineprint")
             (
                 ui.button(i18n.t("settings.open_log_folder"), on_click=self._open_logs, color=None)
-                .props("flat no-caps " + focus_key("open-log-folder"))
+                .props("flat no-caps")
                 .mark("open-log-folder")
             )
         with ui.element("div").classes("sf-setting-row"):
@@ -928,7 +905,7 @@ class SettingsDialog:
                 ui.button(
                     i18n.t("diagnostics.copy_action"), on_click=self._copy_diagnostics, color=None
                 )
-                .props("flat no-caps " + focus_key("settings-copy-diagnostics"))
+                .props("flat no-caps")
                 .mark("settings-copy-diagnostics")
             )
             button.set_enabled(self._diagnostics is not None)

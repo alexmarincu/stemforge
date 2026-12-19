@@ -96,6 +96,7 @@ from stemforge.ui.components.export import (
     ExportBatchStatusBar,
     ExportFailure,
     ExportNotice,
+    ExportOpenOptions,
     ExportSheet,
     ExportSpec,
     ExportStatusBar,
@@ -1228,7 +1229,7 @@ class WorkspacePage:
         ui.add_body_html(f"<script>{SHORTCUTS_JS}</script>")
         ui.add_body_html(f"<script>{DIALOG_FOCUS_TRAP_JS}</script>")
         ui.add_body_html(f"<script>{FOCUS_PRESERVATION_JS}</script>")
-        ui.on("sf_view_state", self._on_view_state)
+        ui.on("sf_view_state", self._restore_view_state)
         theme.apply().mark("theme-colors")
         ui.dark_mode(True)
         with ui.element("div").classes("sf-shell"):
@@ -2481,8 +2482,7 @@ class WorkspacePage:
             target_key=export_key,
             version_key=version_key,
             section=section,
-            busy=False,
-            opener="section-export",
+            options=ExportOpenOptions(opener="section-export"),
         )
 
     def _mixer_source_active(self, track: Track, view: TrackOutputView) -> bool:
@@ -4165,9 +4165,9 @@ class WorkspacePage:
         with dialog, ui.card().classes("sf-card sf-youtube-modal").mark("youtube-modal"):
             with ui.row().classes("w-full items-center justify-between"):
                 heading(title, level=2, css_class="sf-title")
-                dismiss_button(dialog, on_click=self._close_youtube_dialog).props(
-                    focus_key("youtube-modal-close")
-                ).mark("youtube-modal-close")
+                dismiss_button(dialog, on_click=self._close_youtube_dialog).mark(
+                    "youtube-modal-close"
+                )
             self._youtube_dialog_row = self._make_youtube_row(
                 busy=self._busy(), focus_prefix="youtube-modal"
             )
@@ -4234,7 +4234,7 @@ class WorkspacePage:
         with dialog, ui.card().classes("sf-card sf-restore-modal").mark("restore-modal"):
             with ui.row().classes("w-full items-center justify-between"):
                 heading(i18n.t("restore.title"), level=2, css_class="sf-title")
-                dismiss_button(dialog).props(focus_key("restore-close")).mark("restore-close")
+                dismiss_button(dialog).mark("restore-close")
             ui.label(i18n.t("restore.body")).classes("sf-lede")
             with ui.element("div").classes("sf-restore-list").mark("restore-list"):
                 for index, candidate in enumerate(offer.entries):
@@ -4248,8 +4248,6 @@ class WorkspacePage:
                             .props(
                                 "dense "
                                 + aria_label(i18n.t("restore.check_aria", title=candidate.title))
-                                + " "
-                                + focus_key(f"restore-check-{candidate.source_id}")
                             )
                             .mark("restore-check", f"restore-check-{candidate.source_id}")
                         )
@@ -4275,17 +4273,17 @@ class WorkspacePage:
                         on_click=self._clear_restore_list,
                         color=None,
                     )
-                    .props("flat no-caps " + focus_key("restore-clear-list"))
+                    .props("flat no-caps")
                     .mark("restore-clear-list")
                 )
                 (
                     ui.button(i18n.t("restore.not_now"), on_click=dialog.close, color=None)
-                    .props("flat no-caps " + focus_key("restore-not-now"))
+                    .props("flat no-caps")
                     .mark("restore-not-now")
                 )
                 confirm = (
                     ui.button(i18n.t("restore.restore_selected"), on_click=self._restore_selected)
-                    .props("unelevated no-caps " + focus_key("restore-confirm"))
+                    .props("unelevated no-caps")
                     .mark("restore-confirm")
                 )
                 confirm.set_enabled(True)
@@ -4429,7 +4427,11 @@ class WorkspacePage:
     ) -> None:
         if self._busy() or export_key is None:
             return
-        self._export_sheet.open(track, target_key=export_key, busy=False, opener=opener)
+        self._export_sheet.open(
+            track,
+            target_key=export_key,
+            options=ExportOpenOptions(opener=opener),
+        )
 
     def _open_export_batch(
         self,
@@ -4440,7 +4442,11 @@ class WorkspacePage:
     ) -> None:
         if self._busy():
             return
-        self._export_sheet.open_batch(track, version_key=version_key, busy=False, opener=opener)
+        self._export_sheet.open_batch(
+            track,
+            version_key=version_key,
+            options=ExportOpenOptions(opener=opener),
+        )
 
     def _open_mixdown_export(self, track: Track, view: TrackOutputView) -> None:
         """Freeze the active version's mix inputs and open the Mixdown sheet.
@@ -4467,8 +4473,7 @@ class WorkspacePage:
             snapshot=snapshot,
             version_label=view.active.label,
             clip_peak_dbfs=clip_peak,
-            busy=False,
-            opener="mixer-export",
+            options=ExportOpenOptions(opener="mixer-export"),
         )
 
     def _mixdown_job_started(self, job_id: str, spec: MixdownSpec) -> None:
@@ -4563,10 +4568,11 @@ class WorkspacePage:
             snapshot=spec.snapshot,
             version_label=view.active.label,
             clip_peak_dbfs=clip_peak,
-            busy=False,
-            directory=spec.destination_dir,
-            template=spec.template,
-            opener="export-choose-folder",
+            options=ExportOpenOptions(
+                directory=spec.destination_dir,
+                template=spec.template,
+                opener="export-choose-folder",
+            ),
         )
 
     def _export_batch_job_started(self, job_id: str, spec: ExportBatchSpec) -> None:
@@ -4656,6 +4662,10 @@ class WorkspacePage:
             folder = await self._folder_dialog.choose_folder(directory=notice.spec.destination_dir)
         except StemForgeError as error:
             self._show_error(error)
+            restore_focus("export-batch-choose-folder", client=self._client)
+            return
+        except Exception as error:  # pragma: no cover - defensive; no raw trace in UI
+            self._show_error(StemForgeError(errors.INTERNAL_UNEXPECTED, str(error)))
             restore_focus("export-batch-choose-folder", client=self._client)
             return
         if folder is None:
@@ -4763,12 +4773,21 @@ class WorkspacePage:
         if not isinstance(notice, SaveOriginalFailure) or self._busy():
             return
         spec = notice.spec
-        selection = await self._save_dialog.save_audio_file(
-            default_name=spec.destination_name,
-            suffix=spec.suffix,
-            directory=spec.destination_dir,
-            native=True,
-        )
+        try:
+            selection = await self._save_dialog.save_audio_file(
+                default_name=spec.destination_name,
+                suffix=spec.suffix,
+                directory=spec.destination_dir,
+                native=True,
+            )
+        except StemForgeError as error:
+            self._show_error(error)
+            restore_focus("save-original-choose-location", client=self._client)
+            return
+        except Exception as error:  # pragma: no cover - defensive; no raw trace in UI
+            self._show_error(StemForgeError(errors.INTERNAL_UNEXPECTED, str(error)))
+            restore_focus("save-original-choose-location", client=self._client)
+            return
         if isinstance(selection, SaveRefusal):
             toast(formatting.save_refusal_copy(selection.reason), type="warning")
             restore_focus("save-original-choose-location", client=self._client)
@@ -4799,6 +4818,7 @@ class WorkspacePage:
                 failure=JobFailure.from_error(error),
             )
             self._job_bar.refresh()
+            restore_focus("save-original-choose-location", client=self._client)
             return
         self._save_original_job_started(job_id, updated)
 
@@ -4901,19 +4921,21 @@ class WorkspacePage:
                 target_key=notice.spec.target_key,
                 version_key=notice.spec.version_key or "original",
                 section=notice.spec.section,
-                busy=False,
-                directory=notice.spec.destination_dir,
-                template=notice.spec.template,
-                opener="export-choose-folder",
+                options=ExportOpenOptions(
+                    directory=notice.spec.destination_dir,
+                    template=notice.spec.template,
+                    opener="export-choose-folder",
+                ),
             )
             return
         self._export_sheet.open(
             track,
             target_key=notice.spec.target_key,
-            busy=False,
-            directory=notice.spec.destination_dir,
-            template=notice.spec.template,
-            opener="export-choose-folder",
+            options=ExportOpenOptions(
+                directory=notice.spec.destination_dir,
+                template=notice.spec.template,
+                opener="export-choose-folder",
+            ),
         )
 
     def _open_recent(self, entry: RecentEntry) -> None:
@@ -5222,14 +5244,14 @@ class WorkspacePage:
             ui.label(i18n.t("page.remove_track_body")).classes("sf-lede")
             with ui.row().classes("w-full justify-end gap-2"):
                 ui.button(i18n.t("common.cancel"), on_click=dialog.close, color=None).props(
-                    "flat no-caps " + focus_key("remove-cancel")
+                    "flat no-caps"
                 )
                 (
                     ui.button(
                         i18n.t("common.remove"),
                         on_click=lambda: self._remove_track(track, dialog),
                     )
-                    .props("unelevated no-caps color=negative " + focus_key("remove-confirm"))
+                    .props("unelevated no-caps color=negative")
                     .mark("confirm-remove")
                 )
         dialog.open()
@@ -5362,11 +5384,9 @@ class WorkspacePage:
         remember_view_state(self._reload_view_state(), client=self._client)
         ui.navigate.reload()
 
-    def _on_view_state(self, event: events.GenericEventArguments) -> None:
-        self._restore_view_state(event.args)
-
-    def _restore_view_state(self, state: object) -> None:
+    def _restore_view_state(self, event: events.GenericEventArguments) -> None:
         """Reapply a tab's selected Track and Output versions after a reload."""
+        state = event.args
         if not isinstance(state, Mapping):
             return
         tracks = self.service.snapshot().tracks
@@ -5382,9 +5402,6 @@ class WorkspacePage:
         self._tracks.refresh()
         self._detail.refresh()
         self._sync_title()
-        focus = state.get("focus")
-        if isinstance(focus, str) and focus:
-            restore_focus(focus, client=self._client)
 
     def _on_youtube_toggle(self) -> None:
         self._detail.refresh()

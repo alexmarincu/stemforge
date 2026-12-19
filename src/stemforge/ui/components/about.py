@@ -23,7 +23,6 @@ from stemforge.ui.components.dialog_support import CodedFailureNotice, FolderOpe
 from stemforge.ui.semantics import (
     aria_label,
     dismiss_button,
-    focus_key,
     heading,
     titled_dialog,
 )
@@ -55,12 +54,12 @@ class AboutDialog:
                     if mark is not None:
                         ui.html(mark, sanitize=False).mark("about-app-mark")
                     heading(i18n.t("about.title"), level=2, css_class="sf-title")
-                dismiss_button(dialog).props(focus_key("about-dismiss")).mark("about-dismiss")
+                dismiss_button(dialog).mark("about-dismiss")
             self._app_section(files)
             with ui.row().classes("w-full justify-end"):
                 (
                     ui.button(i18n.t("common.close"), on_click=dialog.close, color=None)
-                    .props("flat no-caps " + focus_key("about-close"))
+                    .props("flat no-caps")
                     .mark("about-close")
                 )
         dialog.open()
@@ -119,7 +118,7 @@ class AboutDialog:
                 ui.label(str(files.licenses_dir)).classes("sf-fineprint")
             (
                 ui.button(i18n.t("about.open_licences"), on_click=self._open_licences, color=None)
-                .props("flat no-caps " + focus_key("about-open-licences"))
+                .props("flat no-caps")
                 .mark("about-open-licences")
             )
         self._models_section()
@@ -183,12 +182,7 @@ class AboutDialog:
                     on_click=lambda: self._show_document(title, path),
                     color=None,
                 )
-                .props(
-                    "flat no-caps "
-                    + aria_label(i18n.t("about.view_aria", label=label))
-                    + " "
-                    + focus_key(button_marker)
-                )
+                .props("flat no-caps " + aria_label(i18n.t("about.view_aria", label=label)))
                 .mark(button_marker)
             )
 
@@ -205,15 +199,13 @@ class AboutDialog:
         ):
             with ui.row().classes("w-full items-center justify-between"):
                 heading(title, level=2, css_class="sf-title")
-                dismiss_button(dialog).props(focus_key("about-document-dismiss")).mark(
-                    "about-document-dismiss"
-                )
+                dismiss_button(dialog).mark("about-document-dismiss")
             with ui.element("pre").classes("sf-licence-text").mark("about-document-text"):
                 ui.label(text).classes("whitespace-pre-wrap")
             with ui.row().classes("w-full justify-end"):
                 (
                     ui.button(i18n.t("common.close"), on_click=dialog.close, color=None)
-                    .props("flat no-caps " + focus_key("about-document-close"))
+                    .props("flat no-caps")
                     .mark("about-document-close")
                 )
         dialog.open()

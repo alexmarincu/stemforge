@@ -33,12 +33,12 @@ def test_the_page_preserves_focus_across_rerenders_and_dialogs() -> None:
 
 def test_a_vanished_focus_target_falls_back_in_one_stable_order() -> None:
     script = semantics.FOCUS_PRESERVATION_JS
-    fallback = script.split("const fallbackTarget", 1)[1].split("const restoreOpener", 1)[0]
+    fallback = script.split("const fallbackTarget", 1)[1].split("const fallbackWithinOpen", 1)[0]
     positions = [
         fallback.index('[aria-current="true"]'),
         fallback.index('[data-focus-key="import-audio"]'),
         fallback.index('[data-focus-key="dropzone"]'),
-        fallback.index("document.querySelectorAll(FOCUSABLE)"),
+        fallback.index("return firstFocusable(document)"),
     ]
     assert positions == sorted(positions)
 
@@ -56,7 +56,8 @@ def test_focus_restore_and_view_state_scripts_quote_their_payloads() -> None:
         "focus": "detail-settings",
     }
     script = semantics.save_view_state_script(state)
-    assert "sessionStorage.setItem('sfViewState'" in script
+    assert "const view = {selected: state.selected, versions: state.versions};" in script
+    assert "sessionStorage.setItem('sfViewState', JSON.stringify(view));" in script
     assert "sessionStorage.setItem('sfFocusReturn'" in script
     assert '"selected":"track-1"' in script
     assert '"versions":{"track-1":"render-1"}' in script

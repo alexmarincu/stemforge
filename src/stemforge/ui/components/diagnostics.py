@@ -89,15 +89,10 @@ def open_diagnostics_modal(
     ):
         with ui.row().classes("w-full items-center justify-between"):
             heading(dialog_title, level=2, css_class="sf-title")
-            dismiss_button(dialog).props(focus_key("diagnostics-dismiss")).mark(
-                "diagnostics-dismiss"
-            )
+            dismiss_button(dialog).mark("diagnostics-dismiss")
         ui.label(i18n.t("diagnostics.notice")).classes("sf-fineprint").mark("diagnostics-notice")
         ui.textarea(value=text).props(
-            "readonly outlined autogrow "
-            + aria_label(dialog_title)
-            + " "
-            + focus_key("diagnostics-text")
+            "readonly outlined autogrow " + aria_label(dialog_title)
         ).classes("sf-diagnostics-text").mark("diagnostics-text")
         status = (
             ui.label("")
@@ -115,12 +110,12 @@ def open_diagnostics_modal(
         with ui.row().classes("w-full justify-end gap-2"):
             (
                 ui.button(i18n.t("diagnostics.copy"), on_click=copy)
-                .props("unelevated no-caps " + focus_key("diagnostics-copy"))
+                .props("unelevated no-caps")
                 .mark("diagnostics-copy")
             )
             (
                 ui.button(i18n.t("common.close"), on_click=dialog.close, color=None)
-                .props("flat no-caps " + focus_key("diagnostics-close"))
+                .props("flat no-caps")
                 .mark("diagnostics-close")
             )
     dialog.open()
