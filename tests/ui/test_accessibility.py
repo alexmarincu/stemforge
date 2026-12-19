@@ -17,9 +17,6 @@ import test_shortcuts_flow as shortcuts_flow
 from media_fake import FakeMedia
 from nicegui import ui
 from settings_about_harness import (
-    Harness as DialogHarness,
-)
-from settings_about_harness import (
     only_element,
     open_about,
     open_page,
@@ -31,21 +28,6 @@ from stemforge.domain.progress import CodedText
 from stemforge.jobs.models import JobKind, JobSnapshot, JobState
 
 pytestmark = pytest.mark.ui
-
-
-@pytest.fixture
-def dialog_harness(tmp_path) -> Iterator[DialogHarness]:
-    item = DialogHarness(root=tmp_path)
-    item.runner.start()
-    try:
-        yield item
-    finally:
-        item.runner.stop(timeout=10)
-
-
-@pytest.fixture
-def mixer_harness(tmp_path) -> mixer_flow.Harness:
-    return mixer_flow.Harness(root=tmp_path, media=FakeMedia())
 
 
 @pytest.fixture

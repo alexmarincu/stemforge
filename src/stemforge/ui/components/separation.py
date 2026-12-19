@@ -33,7 +33,14 @@ from stemforge.ui.components.diagnostics import (
     error_details,
 )
 from stemforge.ui.failure import JobFailure
-from stemforge.ui.semantics import aria_label, dialog_heading, heading, pressed, titled_dialog
+from stemforge.ui.semantics import (
+    aria_label,
+    dialog_heading,
+    focus_key,
+    heading,
+    pressed,
+    titled_dialog,
+)
 
 if TYPE_CHECKING:
     from stemforge.application import JobView, SeparationModelView, WorkspaceService
@@ -195,7 +202,12 @@ class SeparationCard:
                             on_click=lambda _=None, name=model.name: self._choose_model(name),
                             color=None,
                         )
-                        .props("flat dense no-caps " + pressed(active))
+                        .props(
+                            "flat dense no-caps "
+                            + pressed(active)
+                            + " "
+                            + focus_key(f"separation-model-{model.name}")
+                        )
                         .classes("sf-control sf-model-choice" + (" is-active" if active else ""))
                         .mark(f"separation-model-{model.name}")
                     )
@@ -300,7 +312,7 @@ class SeparationCard:
                         on_click=lambda _=None: self._on_cancel(),
                         color=None,
                     )
-                    .props("flat no-caps size=sm")
+                    .props("flat no-caps size=sm " + focus_key("model-download-cancel"))
                     .mark("model-download-cancel")
                 )
             elif checksum_failure is not None:
@@ -309,7 +321,7 @@ class SeparationCard:
                         i18n.t("separation.model.retry"),
                         on_click=lambda _=None, name=model.name: self._download(name),
                     )
-                    .props("unelevated no-caps size=sm")
+                    .props("unelevated no-caps size=sm " + focus_key("model-download-retry"))
                     .mark("model-download-retry")
                 )
                 retry.set_enabled(not busy)
@@ -320,7 +332,7 @@ class SeparationCard:
                         icon="download",
                         on_click=lambda _=None, name=model.name: self._download(name),
                     )
-                    .props("unelevated no-caps size=sm")
+                    .props("unelevated no-caps size=sm " + focus_key("model-download"))
                     .mark("model-download")
                 )
                 button.set_enabled(not busy)
@@ -328,7 +340,7 @@ class SeparationCard:
                 ui.button(
                     copy.details_label, on_click=lambda _=None: self._open_about(), color=None
                 )
-                .props("flat no-caps size=sm")
+                .props("flat no-caps size=sm " + focus_key("model-licence-details"))
                 .mark("model-licence-details")
             )
         latch = self._gate_latches.setdefault(model.name, AnnouncementLatch())
@@ -371,7 +383,7 @@ class SeparationCard:
                 i18n.t("separation.model.retry"),
                 on_click=lambda _=None, name=model_name: self._download(name),
             )
-            .props("unelevated no-caps size=sm")
+            .props("unelevated no-caps size=sm " + focus_key("model-download-retry"))
             .mark("model-download-retry")
         )
         retry.set_enabled(not busy)
@@ -385,7 +397,7 @@ class SeparationCard:
                     on_click=lambda _=None: self._on_clear_cache(),
                     color=None,
                 )
-                .props("flat dense no-caps size=sm")
+                .props("flat dense no-caps size=sm " + focus_key("model-download-clear-cache"))
                 .mark("model-download-clear-cache")
             )
             clear.set_enabled(not busy)
@@ -413,7 +425,7 @@ class SeparationCard:
             ui.button(
                 i18n.t("common.cancel"), on_click=lambda _=None: self._on_cancel(), color=None
             )
-            .props("flat no-caps size=sm")
+            .props("flat no-caps size=sm " + focus_key("separation-cancel"))
             .mark("separation-cancel")
         )
         if self._stalled:
@@ -430,7 +442,7 @@ class SeparationCard:
                         on_click=lambda _=None: self._keep_waiting(),
                         color=None,
                     )
-                    .props("flat no-caps size=sm")
+                    .props("flat no-caps size=sm " + focus_key("separation-keep-waiting"))
                     .mark("separation-keep-waiting")
                 )
                 (
@@ -439,7 +451,7 @@ class SeparationCard:
                         on_click=lambda _=None: self._on_cancel(),
                         color=None,
                     )
-                    .props("flat no-caps size=sm")
+                    .props("flat no-caps size=sm " + focus_key("separation-stall-cancel"))
                     .mark("separation-stall-cancel")
                 )
 
@@ -484,7 +496,7 @@ class SeparationCard:
                         i18n.t("common.retry"),
                         on_click=lambda _=None: self._retry(track),
                     )
-                    .props("unelevated no-caps size=sm")
+                    .props("unelevated no-caps size=sm " + focus_key("separation-retry"))
                     .mark("separation-retry")
                 )
                 retry.set_enabled(not busy)
@@ -498,7 +510,7 @@ class SeparationCard:
                         on_click=lambda _=None: self._on_clear_cache(),
                         color=None,
                     )
-                    .props("flat dense no-caps size=sm")
+                    .props("flat dense no-caps size=sm " + focus_key("separation-clear-cache"))
                     .mark("separation-clear-cache")
                 )
                 clear.set_enabled(not busy)
@@ -512,7 +524,7 @@ class SeparationCard:
                 icon="call_split",
                 on_click=lambda _=None: self._request(track, again=again),
             )
-            .props("unelevated no-caps")
+            .props("unelevated no-caps " + focus_key("separation-action"))
             .classes("sf-control sf-control--primary")
             .mark("separation-action")
         )
@@ -564,7 +576,7 @@ class SeparationCard:
             with ui.row().classes("w-full justify-end gap-2"):
                 (
                     ui.button(i18n.t("common.cancel"), on_click=dialog.close, color=None)
-                    .props("flat no-caps")
+                    .props("flat no-caps " + focus_key("separation-replace-cancel"))
                     .mark("separation-replace-cancel")
                 )
                 (
@@ -572,7 +584,7 @@ class SeparationCard:
                         i18n.t("separation.replace.confirm"),
                         on_click=lambda: self._confirm_replace(track, dialog),
                     )
-                    .props("unelevated no-caps")
+                    .props("unelevated no-caps " + focus_key("separation-replace-confirm"))
                     .mark("separation-replace-confirm")
                 )
         dialog.open()

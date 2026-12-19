@@ -15,12 +15,15 @@ from __future__ import annotations
 
 import inspect
 import json
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection, Mapping
+from dataclasses import dataclass, field
 from typing import Final
 
 from nicegui import events, ui
+from nicegui.client import Client
 
-from stemforge import i18n
+from stemforge import errors, i18n
+from stemforge.errors import StemForgeError
 
 # Enter activates a clickable div; Space belongs to the shortcut listener, which
 # claims it before this handler runs.
@@ -127,7 +130,9 @@ ICON_LIGATURE_JS: Final = r"""
 # A server re-render replaces a control's DOM node, so the browser drops focus
 # to the body; a dialog opener can also vanish before Quasar restores it. The
 # page remembers the last focused control's stable key, the last dialog opener,
-# and restores the matching control after a mutation or reload.
+# and restores the matching control after a mutation or reload. When the target
+# itself vanished, one shared chain picks the surviving selection, import
+# entry, dropzone, or first focusable control so focus never settles on body.
 FOCUS_PRESERVATION_JS: Final = r"""
 (() => {
   if (window.sfFocusPreservation) return;
@@ -137,7 +142,9 @@ FOCUS_PRESERVATION_JS: Final = r"""
     'a[href], button, input, select, textarea, [tabindex], [role="button"], [role="radio"]';
   const DIALOG = '[role="dialog"][aria-modal="true"]';
   const shown = (el) => Boolean(el && el.isConnected && el.getClientRects().length > 0 &&
-    getComputedStyle(el).visibility !== 'hidden');
+    getComputedStyle(el).visibility !== 'hidden' && !el.closest('[aria-hidden="true"]'));
+  const usable = (el) => Boolean(el instanceof Element && !el.disabled &&
+    el.tabIndex >= 0 && shown(el));
   const dialogs = () => [...document.querySelectorAll(DIALOG)]
     .filter((dialog) => shown(dialog) && dialog.getAttribute('aria-hidden') !== 'true');
 
@@ -149,17 +156,19 @@ FOCUS_PRESERVATION_JS: Final = r"""
   let outsideEl = null;
   let activation = null;
   let restoring = false;
+  let restorePending = false;
 
   const keyOf = (el) => {
     if (!(el instanceof Element) || el === document.body) return null;
+    const explicitNode = el.closest('[data-focus-key]');
+    const explicit = explicitNode ? explicitNode.getAttribute('data-focus-key') : '';
+    if (explicit) return `focus:${explicit}`;
     const tag = el.tagName.toLowerCase();
     const role = el.getAttribute('role') || '';
-    const explicit = el.getAttribute('data-focus-key');
     const classes = [...el.classList]
       .filter((name) => !name.startsWith('is-') && !name.startsWith('q-'))
       .sort().join('.');
-    const base = `${tag}|${role}|${classes}|${explicit || ''}`;
-    if (explicit) return base;
+    const base = `${tag}|${role}|${classes}|`;
     const label = el.getAttribute('aria-label');
     if (label) return `${base}|label:${label}`;
     if (tag === 'input' || tag === 'textarea' || tag === 'select') {
@@ -189,7 +198,7 @@ FOCUS_PRESERVATION_JS: Final = r"""
   };
 
   const moveFocus = (el) => {
-    if (!el || !el.isConnected || el.disabled || !shown(el)) return;
+    if (!(el instanceof Element) || el.disabled || !shown(el)) return;
     const key = keyOf(el);
     if (key) remember(el, key);
     restoring = true;
@@ -197,31 +206,58 @@ FOCUS_PRESERVATION_JS: Final = r"""
     restoring = false;
   };
 
-  const match = (key) => {
+  const matchIn = (root, key) => {
     if (!key) return null;
-    const open = dialogs();
-    const roots = open.length ? [open[open.length - 1]] : [document];
-    for (const root of roots) {
-      for (const el of root.querySelectorAll(FOCUSABLE)) {
-        if (el.disabled || el.tabIndex < 0 || !shown(el)) continue;
-        if (keyOf(el) === key) return el;
-      }
+    const explicit = key.startsWith('focus:') ? null : `focus:${key}`;
+    for (const el of root.querySelectorAll(FOCUSABLE)) {
+      if (!usable(el)) continue;
+      const found = keyOf(el);
+      if (found === key || (explicit && found === explicit)) return el;
     }
     return null;
   };
 
-  const restoreOpener = (dialog) => {
-    const opener = openers.get(dialog);
-    if (opener && opener.isConnected && !opener.disabled && shown(opener)) {
-      moveFocus(opener);
-      return;
+  const match = (key, everywhere = false) => {
+    if (!key) return null;
+    const open = dialogs();
+    if (open.length) {
+      const inside = matchIn(open[open.length - 1], key);
+      if (inside) return inside;
+      if (!everywhere) return null;
     }
-    const fallback =
-      document.querySelector('[aria-current="true"]') ||
-      document.querySelector('[data-focus-key="import-audio"]') ||
-      document.querySelector('[data-focus-key="dropzone"]') ||
-      document.querySelector(FOCUSABLE);
-    moveFocus(fallback);
+    return matchIn(document, key);
+  };
+
+  const firstFocusable = (root) => {
+    if (!root) return null;
+    return [...root.querySelectorAll(FOCUSABLE)].find(usable) || null;
+  };
+
+  const fallbackTarget = (root = document) => {
+    for (const selector of [
+      '[aria-current="true"]',
+      '[data-focus-key="import-audio"]',
+      '[data-focus-key="dropzone"]',
+    ]) {
+      for (const el of root.querySelectorAll(selector)) {
+        if (usable(el)) return el;
+      }
+    }
+    return firstFocusable(root);
+  };
+
+  const activeRoot = () => {
+    const open = dialogs();
+    return open.length ? open[open.length - 1] : document;
+  };
+
+  const restoreOpener = (dialog) => {
+    const opener = openers.get(dialog) || {};
+    const open = dialogs();
+    const target = open.length
+      ? match(opener.key)
+      : (usable(opener.node) ? opener.node : (opener.key ? match(opener.key, true) : null));
+    moveFocus(target || fallbackTarget(activeRoot()));
   };
 
   const syncDialogs = () => {
@@ -233,10 +269,12 @@ FOCUS_PRESERVATION_JS: Final = r"""
     }
     for (const dialog of open) {
       if (seenDialogs.has(dialog)) continue;
-      const opener = activation && activation.isConnected && !dialog.contains(activation)
-        ? activation
-        : (outsideEl && outsideEl.isConnected ? outsideEl : null);
-      openers.set(dialog, opener);
+      const fromActivation = activation && usable(activation) && !dialog.contains(activation);
+      const opener = fromActivation ? activation : (usable(outsideEl) ? outsideEl : null);
+      openers.set(dialog, {
+        node: opener,
+        key: opener ? keyOf(opener) : outsideKey,
+      });
       seenDialogs.add(dialog);
       activation = null;
       const heading = dialog.querySelector('[data-autofocus]');
@@ -257,7 +295,21 @@ FOCUS_PRESERVATION_JS: Final = r"""
     if (document.activeElement && document.activeElement !== document.body) return;
     if (focusEl && focusEl.isConnected) return;
     const target = match(focusKey) || match(outsideKey);
-    if (target) moveFocus(target);
+    if (target) {
+      restorePending = false;
+      moveFocus(target);
+      return;
+    }
+    if (restorePending) return;
+    if (!focusKey && !outsideKey && !focusEl) return;
+    moveFocus(fallbackTarget(activeRoot()));
+  };
+
+  window.sfRestoreFocus = (key) => {
+    const target = match(key, true);
+    restorePending = false;
+    const resolved = target || fallbackTarget(activeRoot());
+    if (resolved) moveFocus(resolved);
   };
 
   document.addEventListener('focusin', (event) => {
@@ -272,7 +324,7 @@ FOCUS_PRESERVATION_JS: Final = r"""
       const target = event.target instanceof Element
         ? event.target.closest(FOCUSABLE)
         : null;
-      if (target) activation = target;
+      if (usable(target)) activation = target;
     }, true);
   }
 
@@ -303,12 +355,34 @@ FOCUS_PRESERVATION_JS: Final = r"""
       outsideKey = saved.opener || null;
       focusEl = null;
       outsideEl = null;
+      restorePending = Boolean(sessionStorage.getItem('sfViewState'));
       requestAnimationFrame(() => {
         syncDialogs();
         restoreFocus();
       });
     }
   } catch (_) {}
+
+  const relayViewState = () => {
+    let saved = null;
+    try {
+      const raw = sessionStorage.getItem('sfViewState');
+      if (!raw) return;
+      saved = JSON.parse(raw);
+    } catch (_) {
+      return;
+    }
+    const send = () => {
+      if (typeof emitEvent !== 'function' || !window.did_handshake) {
+        setTimeout(send, 25);
+        return;
+      }
+      try { sessionStorage.removeItem('sfViewState'); } catch (_) {}
+      try { emitEvent('sf_view_state', saved); } catch (_) {}
+    };
+    send();
+  };
+  relayViewState();
 })();
 """
 
@@ -364,6 +438,140 @@ def aria_label(text: str) -> str:
 def focus_key(key: str) -> str:
     """A quote-safe ``data-focus-key`` identity that survives a subtree rebuild."""
     return _quoted_prop("data-focus-key", key)
+
+
+def restore_focus_script(key: str | None = None) -> str:
+    """The browser call that focuses ``key``, or the shared fallback when absent."""
+    return f"window.sfRestoreFocus && window.sfRestoreFocus({json.dumps(key)});"
+
+
+@dataclass(frozen=True, slots=True)
+class ReloadViewState:
+    """The minimal per-tab state relayed to a page rebuilt by a language reload."""
+
+    selected: str | None = None
+    versions: Mapping[str, str] = field(default_factory=dict)
+    focus: str | None = None
+
+    def payload(self) -> dict[str, object]:
+        """The JSON-serialisable shape the browser relay hands back."""
+        return {
+            "selected": self.selected,
+            "versions": dict(self.versions),
+            "focus": self.focus,
+        }
+
+    @classmethod
+    def from_payload(cls, payload: object) -> ReloadViewState | None:
+        """Parse one relayed payload, rejecting shapes the page cannot apply."""
+        if not isinstance(payload, Mapping):
+            return None
+        selected = payload.get("selected")
+        focus = payload.get("focus")
+        if selected is not None and not isinstance(selected, str):
+            return None
+        if focus is not None and not isinstance(focus, str):
+            return None
+        raw_versions = payload.get("versions")
+        versions: dict[str, str] = {}
+        if isinstance(raw_versions, Mapping):
+            for track_id, key in raw_versions.items():
+                if isinstance(track_id, str) and isinstance(key, str) and key:
+                    versions[track_id] = key
+        elif raw_versions is not None:
+            return None
+        return cls(
+            selected=selected if isinstance(selected, str) else None,
+            versions=versions,
+            focus=focus if isinstance(focus, str) else None,
+        )
+
+    def restricted_to(self, track_ids: Collection[str]) -> ReloadViewState:
+        """Drop selected and version state for Tracks the rebuilt page lacks."""
+        known = set(track_ids)
+        return ReloadViewState(
+            selected=self.selected if self.selected in known else None,
+            versions={
+                track_id: key
+                for track_id, key in self.versions.items()
+                if track_id in known and key
+            },
+            focus=self.focus,
+        )
+
+
+def save_view_state_script(state: ReloadViewState) -> str:
+    """The browser call that remembers a tab's reload state before a page reload."""
+    payload = json.dumps(state.payload(), separators=(",", ":"))
+    return (
+        "(() => {\n"
+        f"  const state = {payload};\n"
+        "  try {\n"
+        "    sessionStorage.setItem('sfViewState', JSON.stringify(state));\n"
+        "    if (state.focus) {\n"
+        "      sessionStorage.setItem('sfFocusReturn', JSON.stringify("
+        "{focus: state.focus, opener: state.focus}));\n"
+        "    } else {\n"
+        "      sessionStorage.removeItem('sfFocusReturn');\n"
+        "    }\n"
+        "  } catch (_) {}\n"
+        "})();"
+    )
+
+
+def _run_script(script: str, client: Client | None) -> None:
+    if client is None:
+        ui.run_javascript(script)
+        return
+    with client:
+        ui.run_javascript(script)
+
+
+async def await_native_dialog[T](
+    call: Callable[[], Awaitable[T]],
+    *,
+    restore_key: str | None,
+    client: Client | None,
+    on_error: Callable[[StemForgeError], None],
+    stopped: Callable[[T], bool] | None = None,
+    on_stopped: Callable[[T], None] | None = None,
+) -> T | None:
+    """Await one native dialog call, restoring focus when it stops or fails.
+
+    ``on_error`` and ``on_stopped`` run before the focus restore so the target
+    they re-render already exists when the script resolves its key.
+    """
+    try:
+        result = await call()
+    except StemForgeError as error:
+        on_error(error)
+    except Exception as error:  # pragma: no cover - defensive; no raw trace in UI
+        on_error(StemForgeError(errors.INTERNAL_UNEXPECTED, str(error)))
+    else:
+        if stopped is None or not stopped(result):
+            return result
+        if on_stopped is not None:
+            on_stopped(result)
+    restore_focus(restore_key, client=client)
+    return None
+
+
+def restore_focus(key: str | None = None, *, client: Client | None = None) -> None:
+    """Move browser focus to ``key``, or to the shared vanished-target fallback.
+
+    A handler whose own slot was replaced passes its client so the script still
+    resolves the live page context.
+    """
+    _run_script(restore_focus_script(key), client)
+
+
+def remember_view_state(
+    state: ReloadViewState,
+    *,
+    client: Client | None = None,
+) -> None:
+    """Store the tab's transient view state before an Interface language reload."""
+    _run_script(save_view_state_script(state), client)
 
 
 def pressed(active: bool) -> str:

@@ -61,15 +61,19 @@ from stemforge.ui.components.diagnostics import (
 from stemforge.ui.failure import JobFailure
 from stemforge.ui.semantics import (
     aria_label,
+    await_native_dialog,
     dialog_heading,
     focus_key,
     heading,
     pressed,
+    restore_focus,
     titled_dialog,
 )
 from stemforge.ui.toast import toast
 
 if TYPE_CHECKING:
+    from nicegui.client import Client
+
     from stemforge.application import WorkspaceService
 
 FORMAT_ORDER: Final = (ExportFormat.WAV24, ExportFormat.FLAC24, ExportFormat.MP3_320)
@@ -251,6 +255,7 @@ class ExportSheet:
         self._diagnostics = diagnostics
         self._clipboard = clipboard
         self._open_path = open_path
+        self._client: Client | None = None
         self._formats: dict[str, ExportFormat] = {}
         self._normalizations: dict[str, bool] = {}
         self._target_key: str | None = None
@@ -270,6 +275,7 @@ class ExportSheet:
         self._mixdown_version_label = LabelRef()
         self._mixdown_clip_peak_dbfs: float | None = None
         self._template_override: str | None = None
+        self._opener_key: str | None = None
 
     @property
     def saving(self) -> bool:
@@ -288,6 +294,7 @@ class ExportSheet:
         if self._dialog is not None:
             return
         self._dialog = titled_dialog(i18n.t("export.title"))
+        self._client = self._dialog.client
         with (
             self._dialog,
             ui.card().classes("sf-card sf-export-modal").mark("export-sheet") as card,
@@ -297,6 +304,34 @@ class ExportSheet:
         # card's visibility to the open state to make ``visible`` mean on screen.
         self._dialog.bind_value_to(card, "visible")
 
+    def _prepare_open(
+        self,
+        track: Track,
+        *,
+        directory: Path | None,
+        template: str | None,
+        opener: str | None,
+    ) -> None:
+        self.build()
+        self._opener_key = opener
+        self._batch_mode = False
+        self._section_mode = False
+        self._section = None
+        self._mixdown = None
+        self._batch_version_key = None
+        self._batch_folder = None
+        self._track = track
+        self._target_key = None
+        self._initial_directory = directory
+        self._template_override = template
+        self._submit_error = None
+        self._saving = False
+
+    def _finish_open(self, *, busy: bool) -> None:
+        self._render(busy=busy)
+        assert self._dialog is not None
+        self._dialog.open()
+
     def open(
         self,
         track: Track,
@@ -305,23 +340,12 @@ class ExportSheet:
         busy: bool = False,
         directory: Path | None = None,
         template: str | None = None,
+        opener: str | None = None,
     ) -> None:
         """Open the sheet for one Track and the artifact the entry point chose."""
-        self.build()
-        self._batch_mode = False
-        self._section_mode = False
-        self._section = None
-        self._mixdown = None
-        self._batch_version_key = None
-        self._track = track
+        self._prepare_open(track, directory=directory, template=template, opener=opener)
         self._target_key = target_key
-        self._initial_directory = directory
-        self._template_override = template
-        self._submit_error = None
-        self._saving = False
-        self._render(busy=busy)
-        assert self._dialog is not None
-        self._dialog.open()
+        self._finish_open(busy=busy)
 
     def open_batch(
         self,
@@ -331,24 +355,14 @@ class ExportSheet:
         busy: bool = False,
         directory: Path | None = None,
         template: str | None = None,
+        opener: str | None = None,
     ) -> None:
         """Open the sheet for the active version's whole output set."""
-        self.build()
+        self._prepare_open(track, directory=directory, template=template, opener=opener)
         self._batch_mode = True
-        self._section_mode = False
-        self._section = None
-        self._mixdown = None
-        self._track = track
-        self._target_key = None
         self._batch_version_key = version_key
         self._batch_folder = directory or self._service.preferred_export_dir()
-        self._initial_directory = directory
-        self._template_override = template
-        self._submit_error = None
-        self._saving = False
-        self._render(busy=busy)
-        assert self._dialog is not None
-        self._dialog.open()
+        self._finish_open(busy=busy)
 
     def open_section(
         self,
@@ -360,6 +374,7 @@ class ExportSheet:
         busy: bool = False,
         directory: Path | None = None,
         template: str | None = None,
+        opener: str | None = None,
     ) -> None:
         """Open the sheet for one Section of one Track's active Output version.
 
@@ -367,22 +382,13 @@ class ExportSheet:
         that set, never fall back to Original. The Section is a value, so later
         edits or a Clear cannot move what this sheet will submit.
         """
-        self.build()
+        self._prepare_open(track, directory=directory, template=template, opener=opener)
         self._section_mode = True
-        self._batch_mode = False
         self._section = section
-        self._mixdown = None
-        self._track = track
         self._target_key = target_key
         self._batch_version_key = version_key
         self._batch_folder = directory or self._service.preferred_export_dir()
-        self._initial_directory = directory
-        self._template_override = template
-        self._submit_error = None
-        self._saving = False
-        self._render(busy=busy)
-        assert self._dialog is not None
-        self._dialog.open()
+        self._finish_open(busy=busy)
 
     def open_mixdown(
         self,
@@ -394,6 +400,7 @@ class ExportSheet:
         busy: bool = False,
         directory: Path | None = None,
         template: str | None = None,
+        opener: str | None = None,
     ) -> None:
         """Open the sheet for one frozen Mixdown snapshot.
 
@@ -401,23 +408,12 @@ class ExportSheet:
         switch cannot move the balance this sheet will export. Retry and Choose
         another location reopen with the same snapshot and never re-freeze.
         """
-        self.build()
+        self._prepare_open(track, directory=directory, template=template, opener=opener)
         self._mixdown = snapshot
         self._mixdown_version_label = version_label
         self._mixdown_clip_peak_dbfs = clip_peak_dbfs
-        self._batch_mode = False
-        self._section_mode = False
         self._section = snapshot.section
-        self._track = track
-        self._target_key = None
-        self._batch_version_key = None
-        self._initial_directory = directory
-        self._template_override = template
-        self._submit_error = None
-        self._saving = False
-        self._render(busy=busy)
-        assert self._dialog is not None
-        self._dialog.open()
+        self._finish_open(busy=busy)
 
     def _template(self) -> str:
         """The frozen template for a reopened sheet, else the stored one."""
@@ -442,27 +438,6 @@ class ExportSheet:
             return
         with dialog:
             callback()
-
-    def _accepted_selection(
-        self, selection: SaveSelection | SaveRefusal | None
-    ) -> SaveSelection | None:
-        """Return an accepted save result, reporting why the others stopped.
-
-        The await outlived the button slot that opened the dialog, so a refusal
-        re-renders the sheet and attaches its hint to the persistent body; a
-        cancel re-renders silently. Both keep the sheet open and enabled.
-        """
-        if isinstance(selection, SaveRefusal):
-            self._render(busy=False)
-            body = self._body
-            if body is not None:
-                with body:
-                    toast(formatting.save_refusal_copy(selection.reason), type="warning")
-            return None
-        if selection is None:
-            self._render(busy=False)
-            return None
-        return selection
 
     def _dialog_heading(self, title: str) -> None:
         """The open sheet's title; the dialog takes the same name.
@@ -835,7 +810,9 @@ class ExportSheet:
                             on_click=self._choose_batch_folder,
                             color=None,
                         )
-                        .props("flat dense no-caps size=sm")
+                        .props(
+                            "flat dense no-caps size=sm " + focus_key("export-batch-folder-picker")
+                        )
                         .mark("export-batch-folder-picker")
                     )
                     choose.set_enabled(not busy and not self._saving)
@@ -1035,6 +1012,83 @@ class ExportSheet:
 
     # -- submission ---------------------------------------------------------
 
+    def _notify_corrected(self, message: str) -> None:
+        body = self._body
+        if body is not None:
+            with body:
+                toast(message, type="info")
+
+    def _record_sheet_error(self, error: StemForgeError) -> None:
+        self._saving = False
+        self._submit_failed(error)
+
+    def _show_sheet_error(self, error: StemForgeError, restore_key: str) -> None:
+        self._record_sheet_error(error)
+        restore_focus(restore_key, client=self._client)
+
+    def _handle_stopped_selection(
+        self,
+        selection: SaveSelection | SaveRefusal | None,
+    ) -> None:
+        """Re-enable the sheet when the save dialog stops without a destination.
+
+        The await outlived the button slot that opened the dialog, so a refusal
+        attaches its hint to the persistent body; a cancel re-renders silently.
+        """
+        self._saving = False
+        self._render(busy=False)
+        if isinstance(selection, SaveRefusal):
+            body = self._body
+            if body is not None:
+                with body:
+                    toast(formatting.save_refusal_copy(selection.reason), type="warning")
+
+    async def _save_selection(
+        self,
+        *,
+        restore_key: str,
+        default_name: str,
+        suffix: str,
+        native: bool = False,
+    ) -> SaveSelection | None:
+        """Await the native save dialog, keeping focus on the sheet when it stops."""
+        self._saving = True
+        self._render(busy=True)
+        selection = await await_native_dialog(
+            lambda: self._save_dialog.save_audio_file(
+                default_name=default_name,
+                suffix=suffix,
+                directory=self._default_directory(),
+                native=native,
+            ),
+            restore_key=restore_key,
+            client=self._client,
+            on_error=self._record_sheet_error,
+            stopped=lambda result: result is None or isinstance(result, SaveRefusal),
+            on_stopped=self._handle_stopped_selection,
+        )
+        if not isinstance(selection, SaveSelection):
+            return None
+        self._saving = False
+        return selection
+
+    def _submit_and_finish(
+        self,
+        *,
+        restore_key: str,
+        submit: Callable[[], str],
+        started: Callable[[str], None],
+    ) -> None:
+        try:
+            job_id = submit()
+        except StemForgeError as error:
+            self._show_sheet_error(error, restore_key)
+            return
+        self._submit_error = None
+        self.close()
+        self._run_in_sheet(lambda: started(job_id))
+        restore_focus(self._opener_key, client=self._client)
+
     async def _confirm(self) -> None:
         track = self._track
         if track is None or self._saving:
@@ -1049,33 +1103,25 @@ class ExportSheet:
             return
         # The native dialog is modal but the webview keeps
         # running, so the sheet's own actions stay disabled while it is open.
-        self._saving = True
-        self._render(busy=True)
-        selection = await self._save_dialog.save_audio_file(
+        selection = await self._save_selection(
+            restore_key="export-confirm",
             default_name=target.file_name(fmt.suffix, section=section, template=template),
             suffix=fmt.suffix,
-            directory=self._default_directory(),
         )
-        self._saving = False
-        selection = self._accepted_selection(selection)
         if selection is None:
             return
-        body = self._body
-        if selection.corrected and body is not None:
-            # The await outlived the button slot; attach the toast to the
-            # persistent sheet body instead of the deleted click context.
-            with body:
-                toast(
-                    i18n.t(
-                        "export.extension_changed",
-                        suffix=fmt.suffix,
-                        label=_format_label(fmt),
-                    ),
-                    type="info",
+        if selection.corrected:
+            self._notify_corrected(
+                i18n.t(
+                    "export.extension_changed",
+                    suffix=fmt.suffix,
+                    label=_format_label(fmt),
                 )
+            )
         spec = self._spec(track, target, fmt, selection, normalize=normalize)
-        try:
-            job_id = self._service.submit_export(
+        self._submit_and_finish(
+            restore_key="export-confirm",
+            submit=lambda: self._service.submit_export(
                 track,
                 target.key,
                 fmt,
@@ -1084,13 +1130,9 @@ class ExportSheet:
                 section=spec.section,
                 template=spec.template,
                 normalize=spec.normalize,
-            )
-        except StemForgeError as error:
-            self._submit_failed(error)
-            return
-        self._submit_error = None
-        self.close()
-        self._run_in_sheet(lambda: self._on_job_started(job_id, spec))
+            ),
+            started=lambda job_id: self._on_job_started(job_id, spec),
+        )
 
     async def _confirm_mixdown(self) -> None:
         track = self._track
@@ -1102,28 +1144,21 @@ class ExportSheet:
         fmt = self._formats.get(track.track_id, DEFAULT_FORMAT)
         template = self._template()
         normalize = self._normalizations.get(track.track_id, False)
-        self._saving = True
-        self._render(busy=True)
-        selection = await self._save_dialog.save_audio_file(
+        selection = await self._save_selection(
+            restore_key="export-confirm",
             default_name=snapshot.file_name(fmt.suffix, template=template),
             suffix=fmt.suffix,
-            directory=self._default_directory(),
         )
-        self._saving = False
-        selection = self._accepted_selection(selection)
         if selection is None:
             return
-        body = self._body
-        if selection.corrected and body is not None:
-            with body:
-                toast(
-                    i18n.t(
-                        "export.extension_changed",
-                        suffix=fmt.suffix,
-                        label=_format_label(fmt),
-                    ),
-                    type="info",
+        if selection.corrected:
+            self._notify_corrected(
+                i18n.t(
+                    "export.extension_changed",
+                    suffix=fmt.suffix,
+                    label=_format_label(fmt),
                 )
+            )
         spec = MixdownSpec(
             track_id=track.track_id,
             snapshot=snapshot,
@@ -1134,8 +1169,9 @@ class ExportSheet:
             corrected=selection.corrected,
             normalize=normalize,
         )
-        try:
-            job_id = self._service.submit_mixdown(
+        self._submit_and_finish(
+            restore_key="export-confirm",
+            submit=lambda: self._service.submit_mixdown(
                 track,
                 snapshot,
                 fmt,
@@ -1143,13 +1179,9 @@ class ExportSheet:
                 destination_name=spec.destination_name,
                 template=spec.template,
                 normalize=spec.normalize,
-            )
-        except StemForgeError as error:
-            self._submit_failed(error)
-            return
-        self._submit_error = None
-        self.close()
-        self._run_in_sheet(lambda: self._on_mixdown_started(job_id, spec))
+            ),
+            started=lambda job_id: self._on_mixdown_started(job_id, spec),
+        )
 
     async def _confirm_save_original(self) -> None:
         track = self._track
@@ -1158,28 +1190,18 @@ class ExportSheet:
         imported = self._service.imported_file(track)
         if imported is None:
             return
-        self._saving = True
-        self._render(busy=True)
-        selection = await self._save_dialog.save_audio_file(
+        selection = await self._save_selection(
+            restore_key="export-save-original",
             default_name=f"{imported.base_name}{imported.suffix}",
             suffix=imported.suffix,
-            directory=self._default_directory(),
             native=True,
         )
-        self._saving = False
-        selection = self._accepted_selection(selection)
         if selection is None:
             return
-        body = self._body
-        if selection.corrected and body is not None:
-            with body:
-                toast(
-                    i18n.t(
-                        "page.save_original_extension_changed",
-                        suffix=imported.suffix,
-                    ),
-                    type="info",
-                )
+        if selection.corrected:
+            self._notify_corrected(
+                i18n.t("page.save_original_extension_changed", suffix=imported.suffix)
+            )
         spec = SaveOriginalSpec(
             track_id=track.track_id,
             suffix=imported.suffix,
@@ -1187,18 +1209,15 @@ class ExportSheet:
             destination_name=selection.path.name,
             corrected=selection.corrected,
         )
-        try:
-            job_id = self._service.submit_save_original(
+        self._submit_and_finish(
+            restore_key="export-save-original",
+            submit=lambda: self._service.submit_save_original(
                 track,
                 spec.destination_dir,
                 destination_name=spec.destination_name,
-            )
-        except StemForgeError as error:
-            self._submit_failed(error)
-            return
-        self._submit_error = None
-        self.close()
-        self._run_in_sheet(lambda: self._on_save_original_started(job_id, spec))
+            ),
+            started=lambda job_id: self._on_save_original_started(job_id, spec),
+        )
 
     async def _confirm_batch(self) -> None:
         track = self._track
@@ -1223,8 +1242,9 @@ class ExportSheet:
             section=section,
             normalize=normalize,
         )
-        try:
-            job_id = self._service.submit_export_batch(
+        self._submit_and_finish(
+            restore_key="export-confirm",
+            submit=lambda: self._service.submit_export_batch(
                 track,
                 spec.version_key,
                 fmt,
@@ -1233,32 +1253,35 @@ class ExportSheet:
                 section=section,
                 template=spec.template,
                 normalize=spec.normalize,
-            )
-        except StemForgeError as error:
-            self._submit_failed(error)
-            return
-        self._submit_error = None
-        self.close()
-        self._run_in_sheet(lambda: self._on_batch_started(job_id, spec))
+            ),
+            started=lambda job_id: self._on_batch_started(job_id, spec),
+        )
+
+    def _finish_cancelled_folder(self, _folder: Path | None) -> None:
+        self._saving = False
+        self._render(busy=False)
 
     async def _choose_batch_folder(self) -> None:
         if self._saving:
             return
         self._saving = True
         self._render(busy=True)
-        try:
-            folder = await self._folder_dialog.choose_folder(
+        folder = await await_native_dialog(
+            lambda: self._folder_dialog.choose_folder(
                 directory=self._batch_folder or self._default_directory()
-            )
-        except StemForgeError as error:
-            self._saving = False
-            self._submit_failed(error)
+            ),
+            restore_key="export-batch-folder-picker",
+            client=self._client,
+            on_error=self._record_sheet_error,
+            stopped=lambda result: result is None,
+            on_stopped=self._finish_cancelled_folder,
+        )
+        if folder is None:
             return
         self._saving = False
-        if folder is not None:
-            self._batch_folder = folder
-            with contextlib.suppress(OSError):
-                self._service.remember_export_dir(folder)
+        self._batch_folder = folder
+        with contextlib.suppress(OSError):
+            self._service.remember_export_dir(folder)
         self._render(busy=False)
 
     def _spec(
@@ -1346,7 +1369,7 @@ class ExportStatusBar:
                 ui.button(
                     i18n.t("common.dismiss"), on_click=lambda _=None: on_dismiss(), color=None
                 )
-                .props("flat dense no-caps size=sm")
+                .props("flat dense no-caps size=sm " + focus_key("export-dismiss"))
                 .mark("export-dismiss")
             )
 
@@ -1387,7 +1410,7 @@ class ExportStatusBar:
             if failure.retryable:
                 retry = (
                     ui.button(i18n.t("common.retry"), on_click=lambda _=None: on_retry())
-                    .props("unelevated dense no-caps size=sm")
+                    .props("unelevated dense no-caps size=sm " + focus_key("export-retry"))
                     .mark("export-retry")
                 )
                 retry.set_enabled(not busy)
@@ -1401,7 +1424,7 @@ class ExportStatusBar:
                         on_click=lambda _=None: on_choose_folder(),
                         color=None,
                     )
-                    .props("flat dense no-caps size=sm")
+                    .props("flat dense no-caps size=sm " + focus_key("export-choose-folder"))
                     .mark("export-choose-folder")
                 )
                 choose.set_enabled(not busy)
@@ -1409,7 +1432,7 @@ class ExportStatusBar:
                 ui.button(
                     i18n.t("common.dismiss"), on_click=lambda _=None: on_dismiss(), color=None
                 )
-                .props("flat dense no-caps size=sm")
+                .props("flat dense no-caps size=sm " + focus_key("export-dismiss"))
                 .mark("export-dismiss")
             )
 
@@ -1466,7 +1489,7 @@ class SaveOriginalStatusBar:
                 ui.button(
                     i18n.t("common.dismiss"), on_click=lambda _=None: on_dismiss(), color=None
                 )
-                .props("flat dense no-caps size=sm")
+                .props("flat dense no-caps size=sm " + focus_key("save-original-dismiss"))
                 .mark("save-original-dismiss")
             )
 
@@ -1507,7 +1530,7 @@ class SaveOriginalStatusBar:
             if failure.retryable:
                 retry = (
                     ui.button(i18n.t("common.retry"), on_click=lambda _=None: on_retry())
-                    .props("unelevated dense no-caps size=sm")
+                    .props("unelevated dense no-caps size=sm " + focus_key("save-original-retry"))
                     .mark("save-original-retry")
                 )
                 retry.set_enabled(not busy)
@@ -1518,7 +1541,9 @@ class SaveOriginalStatusBar:
                         on_click=lambda _=None: on_choose_location(),
                         color=None,
                     )
-                    .props("flat dense no-caps size=sm")
+                    .props(
+                        "flat dense no-caps size=sm " + focus_key("save-original-choose-location")
+                    )
                     .mark("save-original-choose-location")
                 )
                 choose.set_enabled(not busy)
@@ -1526,7 +1551,7 @@ class SaveOriginalStatusBar:
                 ui.button(
                     i18n.t("common.dismiss"), on_click=lambda _=None: on_dismiss(), color=None
                 )
-                .props("flat dense no-caps size=sm")
+                .props("flat dense no-caps size=sm " + focus_key("save-original-dismiss"))
                 .mark("save-original-dismiss")
             )
 
@@ -1584,7 +1609,9 @@ class ExportBatchStatusBar:
                             on_click=on_choose_folder,
                             color=None,
                         )
-                        .props("flat dense no-caps size=sm")
+                        .props(
+                            "flat dense no-caps size=sm " + focus_key("export-batch-choose-folder")
+                        )
                         .mark("export-batch-choose-folder")
                     )
                     choose.set_enabled(not busy)
@@ -1595,20 +1622,25 @@ class ExportBatchStatusBar:
                             on_click=on_remaining,
                             color=None,
                         )
-                        .props("unelevated dense no-caps size=sm")
+                        .props(
+                            "unelevated dense no-caps size=sm "
+                            + focus_key("export-batch-remaining")
+                        )
                         .mark("export-batch-remaining")
                     )
                     remaining.set_enabled(not busy)
                 elif result.retry_keys:
                     retry = (
                         ui.button(i18n.t("common.retry"), on_click=on_retry)
-                        .props("unelevated dense no-caps size=sm")
+                        .props(
+                            "unelevated dense no-caps size=sm " + focus_key("export-batch-retry")
+                        )
                         .mark("export-batch-retry")
                     )
                     retry.set_enabled(not busy)
                 (
                     ui.button(i18n.t("common.dismiss"), on_click=on_dismiss, color=None)
-                    .props("flat dense no-caps size=sm")
+                    .props("flat dense no-caps size=sm " + focus_key("export-batch-dismiss"))
                     .mark("export-batch-dismiss")
                 )
             with ui.element("div").classes("sf-exportbar-items"):

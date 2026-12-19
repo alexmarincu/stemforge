@@ -33,7 +33,7 @@ FORBIDDEN = (
 LICENCE_MARKER = re.compile(r"\b(?:A?GPL|LGPL)\b")
 
 SCANNED_SUFFIXES = frozenset(
-    {".py", ".spec", ".sh", ".ps1", ".yml", ".toml", ".json", ".iss", ".md"}
+    {".py", ".js", ".spec", ".sh", ".ps1", ".yml", ".toml", ".json", ".iss", ".md"}
 )
 SCANNED_DIRECTORIES = ("src", "tests", "scripts", "packaging", ".github", "docs", "LICENSES")
 # README and GLOSSARY are the public prose; a work item there is worse than in a

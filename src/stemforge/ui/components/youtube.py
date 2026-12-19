@@ -26,9 +26,17 @@ from stemforge.ui.components.diagnostics import (
     DiagnosticsProvider,
     error_details,
 )
-from stemforge.ui.semantics import aria_label, dialog_heading, titled_dialog
+from stemforge.ui.semantics import (
+    aria_label,
+    dialog_heading,
+    focus_key,
+    restore_focus,
+    titled_dialog,
+)
 
 if TYPE_CHECKING:
+    from nicegui.client import Client
+
     from stemforge.application import WorkspaceService
 
 
@@ -41,6 +49,7 @@ class YouTubeRow:
         *,
         busy: bool = False,
         declined: bool = False,
+        focus_prefix: str = "youtube",
         on_submitted: Callable[[str, str], None] | None = None,
         on_declined: Callable[[], None] | None = None,
         diagnostics: DiagnosticsProvider | None = None,
@@ -48,6 +57,7 @@ class YouTubeRow:
         open_path: PathOpener | None = None,
     ) -> None:
         self._service = service
+        self._client: Client | None = None
         self._busy = busy
         self._on_submitted = on_submitted
         self._on_declined = on_declined
@@ -62,6 +72,11 @@ class YouTubeRow:
         self._error: ui.label | None = None
         self._error_details: ui.column | None = None
         self._status: ui.label | None = None
+        self._focus_prefix = focus_prefix
+        self._dialog_opener: str | None = None
+
+    def _focus_key(self, name: str) -> str:
+        return focus_key(f"{self._focus_prefix}-{name}")
 
     def build(self) -> None:
         if not self._service.youtube_enabled():
@@ -70,14 +85,23 @@ class YouTubeRow:
             with ui.element("div").classes("sf-yt-row"):
                 self._input = (
                     ui.input(placeholder=i18n.t("youtube.url_placeholder"))
-                    .props("dense outlined " + aria_label(i18n.t("youtube.url_label")))
+                    .props(
+                        "dense outlined "
+                        + aria_label(i18n.t("youtube.url_label"))
+                        + " "
+                        + self._focus_key("url")
+                    )
                     .classes("sf-yt-input")
                     .mark("youtube-url")
                 )
-                self._input.on("keydown.enter", lambda _=None: self.handle_submit())
+                self._client = self._input.client
+                self._input.on("keydown.enter", lambda _=None: self.handle_submit("url"))
                 self._button = (
-                    ui.button(i18n.t("youtube.import"), on_click=self.handle_submit)
-                    .props("unelevated no-caps")
+                    ui.button(
+                        i18n.t("youtube.import"),
+                        on_click=lambda _=None: self.handle_submit("import"),
+                    )
+                    .props("unelevated no-caps " + self._focus_key("import"))
                     .classes("sf-yt-button")
                     .mark("youtube-import")
                 )
@@ -126,7 +150,7 @@ class YouTubeRow:
             self._status.set_text(i18n.t("youtube.declined"))
             self._status.set_visibility(True)
 
-    def handle_submit(self) -> None:
+    def handle_submit(self, opener: str = "import") -> None:
         """Validate at submit, then either ask for consent or call the seam."""
         if self._declined or self._input is None:
             return
@@ -144,7 +168,7 @@ class YouTubeRow:
         self._clear_field_error()
         if not self._service.youtube_notice_acknowledged():
             self._pending_url = raw
-            self._open_consent()
+            self._open_consent(opener)
             return
         self._submit(raw)
 
@@ -164,9 +188,10 @@ class YouTubeRow:
         if self._on_submitted is not None:
             self._on_submitted(job_id, raw)
 
-    def _open_consent(self) -> None:
+    def _open_consent(self, opener: str) -> None:
         if self._dialog is not None:
             return
+        self._dialog_opener = f"{self._focus_prefix}-{opener}"
         title = i18n.t("page.youtube_modal_title")
         dialog = titled_dialog(title)
         self._dialog = dialog
@@ -177,12 +202,12 @@ class YouTubeRow:
             with ui.row().classes("w-full justify-end gap-2"):
                 (
                     ui.button(i18n.t("common.cancel"), on_click=self._decline, color=None)
-                    .props("flat no-caps")
+                    .props("flat no-caps " + self._focus_key("consent-cancel"))
                     .mark("youtube-consent-cancel")
                 )
                 (
                     ui.button(i18n.t("youtube.accept"), on_click=self._accept)
-                    .props("unelevated no-caps")
+                    .props("unelevated no-caps " + self._focus_key("consent-accept"))
                     .mark("youtube-consent-accept")
                 )
         dialog.open()
@@ -216,6 +241,9 @@ class YouTubeRow:
         if dialog is not None:
             dialog.close()
             dialog.delete()
+        opener = self._dialog_opener or f"{self._focus_prefix}-import"
+        self._dialog_opener = None
+        restore_focus(opener, client=self._client)
 
     def _show_field_error(self, error: StemForgeError) -> None:
         copy = formatting.copy_for(error.code, formatting.reason_from_detail(error.detail))

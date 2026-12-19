@@ -169,7 +169,12 @@ class MixerCard:
                         on_click=lambda _=None: on_repair(),
                         color=None,
                     )
-                    .props("flat dense no-caps size=sm " + aria_label(repair_action))
+                    .props(
+                        "flat dense no-caps size=sm "
+                        + aria_label(repair_action)
+                        + " "
+                        + focus_key("mixer-repair")
+                    )
                     .mark("mixer-repair")
                 )
 
@@ -189,7 +194,12 @@ class MixerCard:
                         on_click=lambda _=None: self._retry_error(track_id, on_retry),
                         color=None,
                     )
-                    .props("flat dense no-caps " + aria_label(i18n.t("common.retry")))
+                    .props(
+                        "flat dense no-caps "
+                        + aria_label(i18n.t("common.retry"))
+                        + " "
+                        + focus_key("mixer-retry")
+                    )
                     .classes("sf-control sf-mixer-retry")
                     .mark("mixer-retry")
                 )
