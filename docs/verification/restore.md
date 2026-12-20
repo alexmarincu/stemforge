@@ -4,8 +4,9 @@ This is the in-tree verification record for Restore, specified in
 [#138](https://github.com/alexmarincu/stemforge/issues/138), decided in
 [ADR-0028](../adr/0028-restore-offers-the-last-open-tracks.md), amended into
 [ADR-0006](../adr/0006-cache-outlives-workspace.md), and described in
-[DESIGN.md](../../DESIGN.md) under **Restore offer** and **Settings, format, and
-YouTube rows**. It answers seven questions about the shipped code:
+[Toasts and dialogs](../design/04.12-toasts-and-dialogs.md) and
+[Settings, format, and YouTube rows](../design/04.13-settings-format-and-youtube-rows.md).
+It answers seven questions about the shipped code:
 
 1. What does the launch offer cost on a real committed cache at ten and fifty Sources?
 2. Does the real WebKitGTK window open the modal, own focus, and accept a checkbox

@@ -3,7 +3,7 @@
 This is the in-tree verification record for the Keyboard shortcut layer specified in
 [#135](https://github.com/alexmarincu/stemforge/issues/135), decided in
 [ADR-0027](../adr/0027-keyboard-shortcuts-claim-keys-before-browser-defaults.md), and
-described in [DESIGN.md](../../DESIGN.md) under **Keyboard shortcuts**. The headless UI
+described in [Keyboard shortcuts](../design/04.08-keyboard-shortcuts.md). The headless UI
 suite sends the same dispatcher payloads the listener produces, but it cannot deliver real
 key events, so it cannot show that the document listener claims Space before the workspace
 scrolls, that a focused button still sends Space to the transport while Enter activates

@@ -3,8 +3,9 @@
 This is the in-tree verification record for the Export filename template specified in
 [#139](https://github.com/alexmarincu/stemforge/issues/139), decided in
 [ADR-0029](../adr/0029-export-filenames-come-from-one-token-template.md), and described in
-[DESIGN.md](../../DESIGN.md) under **Settings, format, and YouTube rows** and
-**Export sheet**. The copy contract is in
+[Settings, format, and YouTube rows](../design/04.13-settings-format-and-youtube-rows.md)
+and the Export sheet in [Toasts and dialogs](../design/04.12-toasts-and-dialogs.md). The copy
+contract is in
 [`docs/i18n/ro/terms.md`](../i18n/ro/terms.md). It answers seven questions about the
 shipped code:
 
@@ -220,8 +221,8 @@ own `Song.flac`.
 | --- | --- | --- |
 | [ADR-0029](../adr/0029-export-filenames-come-from-one-token-template.md) | Token set, empty-token rules, default string, optional groups and escapes, no `{ext}`, additive settings field, preview, freeze, Save original, caps, and the ADR 0016 dependency. | Matches the shipped behaviour. The Consequences sentence names ADRs 0016, 0017, 0018, 0025, and 0029. |
 | [`GLOSSARY.md`](../../GLOSSARY.md) | **Export filename template** definition and its `_Avoid:_` line. | Matches. The term applies to every Export and never to Save original; the avoided synonyms are naming convention, filename preset, naming pattern, and filename scheme. |
-| [`ARCHITECTURE.md`](../../ARCHITECTURE.md) | The `domain/export_template.py` seam, the application edit/preview collaborator, the settings field, and the Export job's template input. | Matches. |
-| [`DESIGN.md`](../../DESIGN.md) | The Settings Export section, the five preview rows, the invalid-field state, and the Batch Files row. | Matches. |
+| [6.7 Export](../architecture/06.07-export.md) | The `domain/export_template.py` seam, the application edit/preview collaborator, the settings field, and the Export job's template input. | Matches. |
+| [Settings, format, and YouTube rows](../design/04.13-settings-format-and-youtube-rows.md) and [Toasts and dialogs](../design/04.12-toasts-and-dialogs.md) | The Settings Export section, the five preview rows, the invalid-field state, and the Batch Files row. | Matches. |
 | [`docs/i18n/ro/terms.md`](../i18n/ro/terms.md) | **Șablon nume fișier export** and the avoided Romanian renderings. | Matches. |
 
 No inconsistency was found, so no domain document was changed by this ticket.

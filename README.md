@@ -308,7 +308,7 @@ tests exercise torch and Demucs. Bundle and installer builds live in
 |---|---|
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | Entry index to the chapter pages under [`docs/architecture/`](docs/architecture/) covering packages, Jobs, the worker boundary, deployment, and crosscutting rules. |
 | [`GLOSSARY.md`](GLOSSARY.md) | The shared vocabulary: Track, Stem, Instrumental, Separation, Separation model, Mixer, Pitch shift, Speed, Waveform, Section, Mixdown, Render, Render set, Artifact, Export. |
-| [`DESIGN.md`](DESIGN.md) | The app shell's visual language: palette, typography, component patterns, layout, and the agent checklist. |
+| [`DESIGN.md`](DESIGN.md) | The app shell's visual language entry point, linking the chapter and component-pattern pages under [`docs/design/`](docs/design/): palette, typography, component patterns, layout, and the agent checklist. |
 | [`docs/adr/`](docs/adr/) | Accepted architecture decisions and their consequences. |
 | [`scripts/check.sh`](scripts/check.sh) | The local CI gate. |
 | [`packaging/linux/README.md`](packaging/linux/README.md) and [`packaging/windows/README.txt`](packaging/windows/README.txt) | Frozen Bundle, AppImage, and Windows installer builds. |

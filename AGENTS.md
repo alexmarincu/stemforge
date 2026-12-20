@@ -44,8 +44,9 @@ Tooling-enforced rules stay in `pyproject.toml`.
 
 ### Design
 
-Read `DESIGN.md` before changing `src/stemforge/ui/`. `src/stemforge/ui/theme.py`
-is canonical; `tests/unit/test_design_doc.py` keeps the document's token table in
+Start at `DESIGN.md`, the entry index, before changing `src/stemforge/ui/`, and read
+the chapter and pattern pages for the area you are changing. `src/stemforge/ui/theme.py`
+is canonical; `tests/unit/test_design_doc.py` keeps the design pages' token table in
 sync.
 
 ### Comments
