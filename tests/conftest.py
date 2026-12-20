@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import os
 import socket
+import sys
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
+from tests.nicegui_isolation import reset_nicegui_state
 
 _SESSION_TMP = tempfile.TemporaryDirectory(prefix="stemforge-tests-")
 SESSION_HOME = Path(_SESSION_TMP.name)
@@ -87,6 +89,21 @@ def _block_network_in_unit_tests(
 def no_external_network(monkeypatch: pytest.MonkeyPatch) -> None:
     """Opt-in guard for non-unit layers (UI tests that must stay offline)."""
     _install_network_guard(monkeypatch)
+
+
+@pytest.fixture(autouse=True)
+def _reset_nicegui_between_tests() -> Iterator[None]:
+    """Clear NiceGUI globals a test leaves behind so test order cannot decide the outcome.
+
+    The user simulation leaves its client registered on exit, and NiceGUI only
+    creates a script-mode pseudo client when no clients remain; a later unit test
+    building a bare element therefore sees an empty slot stack. Clearing the
+    per-test registries restores the same neutral state without the full global
+    reset's per-test garbage collection.
+    """
+    yield
+    if "nicegui" in sys.modules:
+        reset_nicegui_state()
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:

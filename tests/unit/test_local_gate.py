@@ -55,6 +55,19 @@ def test_the_gate_keeps_the_ci_marker_split() -> None:
     assert not any("unit or ui or licensing" in command for command in commands)
 
 
+def test_the_gate_runs_a_small_mixed_marker_smoke_check() -> None:
+    text = _text(CHECK)
+    mixed_marker_smoke = re.search(
+        r"uv run pytest -q \\\s*"
+        r"tests/ui/[^\s\\]+\.py::\S+ \\\s*"
+        r"tests/unit/[^\s\\]+\.py::\S+",
+        text,
+    )
+    assert mixed_marker_smoke is not None, "the gate lost its UI-then-unit mixed-marker smoke check"
+    assert text.index("if (( fast ))") < mixed_marker_smoke.start()
+    assert text.index("uv run pytest -m ui") < mixed_marker_smoke.start()
+
+
 def test_fast_mode_skips_the_lock_check_and_the_tests() -> None:
     text = _text(CHECK)
     guard_start = text.index("if (( ! fast ))")

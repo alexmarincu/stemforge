@@ -59,6 +59,12 @@ uv run pytest -m licensing
 uv run pytest -m unit
 uv run pytest -m ui
 
+# A mixed UI-then-unit process catches NiceGUI state that leaks between tests
+# even though the split runs above isolate each marker in its own process.
+uv run pytest -q \
+  tests/ui/test_accessibility.py::test_the_empty_page_has_one_h1_and_named_landmarks \
+  tests/unit/test_semantics.py::test_dialog_headings_are_programmatically_focusable_and_marked
+
 self_test_home="$(mktemp -d "${TMPDIR:-/tmp}/stemforge-selftest.XXXXXX")"
 trap 'rm -rf "$self_test_home"' EXIT
 STEMFORGE_HOME="$self_test_home" uv run stemforge --self-test
