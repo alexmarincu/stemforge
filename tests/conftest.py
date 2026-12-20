@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import os
 import socket
+import sys
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -87,6 +88,37 @@ def _block_network_in_unit_tests(
 def no_external_network(monkeypatch: pytest.MonkeyPatch) -> None:
     """Opt-in guard for non-unit layers (UI tests that must stay offline)."""
     _install_network_guard(monkeypatch)
+
+
+@pytest.fixture(autouse=True)
+def _reset_nicegui_between_tests() -> Iterator[None]:
+    """Clear NiceGUI globals a test leaves behind so test order cannot decide the outcome.
+
+    The user simulation leaves its client registered on exit, and NiceGUI only
+    creates a script-mode pseudo client when no clients remain; a later unit test
+    building a bare element therefore sees an empty slot stack. Clearing the
+    per-test registries restores the same neutral state without the full global
+    reset's per-test garbage collection.
+    """
+    yield
+    if "nicegui" not in sys.modules:
+        return
+    from nicegui import background_tasks, binding, core, event
+    from nicegui.client import Client
+    from nicegui.slot import Slot
+
+    Slot.stacks.clear()
+    try:
+        for client in list(Client.instances.values()):
+            client.delete_handlers.clear()
+            client.delete()
+    finally:
+        Client.instances.clear()
+    Client.page_routes.clear()
+    binding.reset()
+    background_tasks.reset()
+    event.reset()
+    core.reset()
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:

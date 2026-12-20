@@ -295,12 +295,13 @@ Without the native stack, `STEMFORGE_BROWSER=1 uv run stemforge` serves the UI a
 
 `scripts/check.sh` runs the checks CI can make on one machine: the lockfile,
 formatting, lint, strict typing, the import contracts, ShellCheck and the
-PowerShell parser, the notice and licensing checks, and the unit, UI, and
-licensing tests in CI's marker split, followed by a self-test of the installed
-app. Integration tests run when `ffmpeg` and `ffprobe` are available; the slow
-tests exercise torch and Demucs. Bundle and installer builds live in
-[`packaging/`](packaging/), with per-platform instructions for
-[Linux](packaging/linux/README.md) and [Windows](packaging/windows/README.txt).
+PowerShell parser, the notice and licensing checks, the unit, UI, and licensing
+tests in CI's marker split plus a small mixed-marker smoke check, followed by a
+self-test of the installed app. Integration tests run when `ffmpeg` and
+`ffprobe` are available; the slow tests exercise torch and Demucs. Bundle and
+installer builds live in [`packaging/`](packaging/), with per-platform
+instructions for [Linux](packaging/linux/README.md) and
+[Windows](packaging/windows/README.txt).
 
 ## Project and docs
 
