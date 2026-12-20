@@ -4,8 +4,9 @@ This is the in-tree verification record for the Peak normalize choice in
 [#140](https://github.com/alexmarincu/stemforge/issues/140), decided in
 [ADR-0002](../adr/0002-static-safety-gain.md) and
 [ADR-0025](../adr/0025-export-may-derive-a-copy-at-export-time.md), described in
-[ARCHITECTURE.md](../../ARCHITECTURE.md) section 6.7 and [DESIGN.md](../../DESIGN.md) under
-**Toasts and dialogs**, and named in [`GLOSSARY.md`](../../GLOSSARY.md) under
+[6.7 Export](../architecture/06.07-export.md) and
+[Toasts and dialogs](../design/04.12-toasts-and-dialogs.md), and named in
+[`GLOSSARY.md`](../../GLOSSARY.md) under
 **Peak normalize**. It answers six questions about the shipped code:
 
 1. Does the −1 dBFS target mean sample peak or true peak, and how far apart are they on

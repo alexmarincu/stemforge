@@ -3,7 +3,7 @@
 This is the in-tree verification record for the page-wide Accessibility verification
 in [#222](https://github.com/alexmarincu/stemforge/issues/222), under
 [#136](https://github.com/alexmarincu/stemforge/issues/136). The scenarios come from
-the Accessibility checklist in [DESIGN.md](../../DESIGN.md); the vocabulary is
+the [Accessibility checklist](../design/10-accessibility-checklist.md); the vocabulary is
 [GLOSSARY.md](../../GLOSSARY.md) (**Accessibility**, **Bundle**, **Track**, **Stem**,
 **Separation**, **Preview**, **Section**, **Mixer**, **Render**, **Export**, **Job**,
 **Restore**, **Diagnostics report**, **Interface language**, **Keyboard shortcut**).
