@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from tests.nicegui_isolation import reset_nicegui_state
 
 _SESSION_TMP = tempfile.TemporaryDirectory(prefix="stemforge-tests-")
 SESSION_HOME = Path(_SESSION_TMP.name)
@@ -101,24 +102,8 @@ def _reset_nicegui_between_tests() -> Iterator[None]:
     reset's per-test garbage collection.
     """
     yield
-    if "nicegui" not in sys.modules:
-        return
-    from nicegui import background_tasks, binding, core, event
-    from nicegui.client import Client
-    from nicegui.slot import Slot
-
-    Slot.stacks.clear()
-    try:
-        for client in list(Client.instances.values()):
-            client.delete_handlers.clear()
-            client.delete()
-    finally:
-        Client.instances.clear()
-    Client.page_routes.clear()
-    binding.reset()
-    background_tasks.reset()
-    event.reset()
-    core.reset()
+    if "nicegui" in sys.modules:
+        reset_nicegui_state()
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
