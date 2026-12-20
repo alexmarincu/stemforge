@@ -306,7 +306,7 @@ tests exercise torch and Demucs. Bundle and installer builds live in
 
 | Path | What it covers |
 |---|---|
-| [`ARCHITECTURE.md`](ARCHITECTURE.md) | How the system is put together: packages, Jobs, the worker boundary, deployment, and crosscutting rules. |
+| [`ARCHITECTURE.md`](ARCHITECTURE.md) | Entry index to the chapter pages under [`docs/architecture/`](docs/architecture/) covering packages, Jobs, the worker boundary, deployment, and crosscutting rules. |
 | [`GLOSSARY.md`](GLOSSARY.md) | The shared vocabulary: Track, Stem, Instrumental, Separation, Separation model, Mixer, Pitch shift, Speed, Waveform, Section, Mixdown, Render, Render set, Artifact, Export. |
 | [`DESIGN.md`](DESIGN.md) | The app shell's visual language: palette, typography, component patterns, layout, and the agent checklist. |
 | [`docs/adr/`](docs/adr/) | Accepted architecture decisions and their consequences. |
