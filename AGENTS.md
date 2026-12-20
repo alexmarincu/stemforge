@@ -30,9 +30,10 @@ Single-context: root `GLOSSARY.md` + `docs/adr/`. See `docs/agents/domain.md`.
 
 ## Architecture
 
-[`ARCHITECTURE.md`](ARCHITECTURE.md) describes the current system: the package graph, the
-Job pipeline, the parent/worker boundary, deployment shapes, and crosscutting rules. The
-ADRs in `docs/adr/` record why each decision was made.
+[`ARCHITECTURE.md`](ARCHITECTURE.md) is the entry index for the current system: it links
+the chapter pages under [`docs/architecture/`](docs/architecture/) covering the package
+graph, Job pipeline, parent/worker boundary, deployment shapes, and crosscutting rules.
+The ADRs in `docs/adr/` record why each decision was made.
 
 ## Coding standards
 
