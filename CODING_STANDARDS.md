@@ -46,6 +46,12 @@ Judgement calls only. Formatting, typing, and import direction are enforced by
 
 - Commands, paths, and option names match the source and packaging docs.
 - Prose uses British spelling.
+- Commit a screenshot only when a file in the repository references it. Put it in an
+  `assets/` folder inside the folder of the file that owns it — for example root `assets/`
+  for `README.md` and `docs/verification/assets/` for a verification record. When files in
+  another folder reference the same screenshot, link to that one copy instead of
+  duplicating it. A screenshot that appears only in an issue or pull-request body is
+  uploaded to GitHub and is not committed.
 
 ## Comments
 
