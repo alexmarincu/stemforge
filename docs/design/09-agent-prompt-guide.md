@@ -16,6 +16,9 @@ Before adding or changing UI, work through this list:
 5. Add or update a UI test under `tests/ui/` that pins the visible behaviour or the marker, not the
    CSS string.
 6. Run `scripts/check.sh`; the design-doc test must pass.
-7. If the change is visual, capture a screenshot for the pull request description only; never commit
-   it as an asset.
+7. If the change is visual, capture a screenshot for the pull-request description and upload it to
+   GitHub; a screenshot that appears only in a pull request or issue is never committed. Commit a
+   screenshot only when a repository file references it, in an `assets/` folder inside the owning
+   file's folder; root `assets/` holds the README product screenshots, which are updated when a
+   shipped UI change makes them stale. Keep one copy of a shared screenshot and link to it.
 8. Walk the [accessibility checklist](10-accessibility-checklist.md) for every control you touched.

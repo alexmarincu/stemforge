@@ -58,21 +58,21 @@ Settings → Separation models downloads or removes each model's weights.
 ## Screenshots
 
 <p align="center">
-  <img src="docs/screenshots/workspace.png" width="900" alt="The StemForge Workspace at v0.4.0 with the demo Track after a Separation: the transport's Waveform strip and Section row sit above the Mixer card's four Stem rows at 0.0 dB, the Pitch &amp; Speed card is at 100%, and Outputs lists the Original, Vocals, and Instrumental.">
+  <img src="assets/workspace.png" width="900" alt="The StemForge Workspace at v0.4.0 with the demo Track after a Separation: the transport's Waveform strip and Section row sit above the Mixer card's four Stem rows at 0.0 dB, the Pitch &amp; Speed card is at 100%, and Outputs lists the Original, Vocals, and Instrumental.">
 </p>
 <p align="center">
   <sub>The Workspace after a Separation: the Waveform strip fills the transport above its Section row, the Mixer card lists the four Stems at neutral gain, the Pitch &amp; Speed card sits at 100%, and the primary outputs come first.</sub>
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/pitch.png" width="900" alt="The Pitch &amp; Speed card set to plus 3 semitones and 90% Speed, the +3 · 90% version selected in Outputs with the rendered Vocals and Instrumental listed at 0:22, and the transport's Waveform strip above.">
+  <img src="assets/pitch.png" width="900" alt="The Pitch &amp; Speed card set to plus 3 semitones and 90% Speed, the +3 · 90% version selected in Outputs with the rendered Vocals and Instrumental listed at 0:22, and the transport's Waveform strip above.">
 </p>
 <p align="center">
   <sub>A +3 semitone / 90% Speed Render, with the +3 · 90% version active; the Waveform strip shows that version's structure and Outputs marks it level-adjusted −2.9 dB. A/B needs a Render set at 100% Speed, so neither side is lit here.</sub>
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/mixer.png" width="900" alt="The Mixer on the +3 · 90% Render: the Mixer toggle is active, now-playing reads Mixer · +3 · 90%, Vocals is soloed in amber at +3.0 dB, Drums sits at −2.0 dB, Bass at +1.5 dB, Other at 0.0 dB, and the Waveform strip is dimmed for the Mixer source.">
+  <img src="assets/mixer.png" width="900" alt="The Mixer on the +3 · 90% Render: the Mixer toggle is active, now-playing reads Mixer · +3 · 90%, Vocals is soloed in amber at +3.0 dB, Drums sits at −2.0 dB, Bass at +1.5 dB, Other at 0.0 dB, and the Waveform strip is dimmed for the Mixer source.">
 </p>
 <p align="center">
   <sub>The Mixer on the +3 · 90% Render: solo Vocals and shape Drums and Bass with per-Stem Mixer gain. The Waveform strip dims because the temporary mix has no envelope of its own. The Mixer is session-only and per Track; it shapes Preview and a Mixdown and never rewrites an Artifact.</sub><br>

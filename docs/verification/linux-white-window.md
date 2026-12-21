@@ -456,9 +456,9 @@ presence rather than by value, `=0` would have kept the forced shared-memory
 path and rendered exactly like `default`. It did not; it took the GBM path and
 blanked, so zero really does switch the renderer off.
 
-![The native window with the workaround removed: the whole web view is white.](../screenshots/linux-white-screen.png)
+![The native window with the workaround removed: the whole web view is white.](assets/linux-white-screen.png)
 
-![The same build with the shipped default: the window renders, with the eight seeded tracks in the rail.](../screenshots/linux-window-populated.png)
+![The same build with the shipped default: the window renders, with the eight seeded tracks in the rail.](assets/linux-window-populated.png)
 
 ## Conclusion
 

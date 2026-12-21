@@ -36,6 +36,10 @@ roles, states, focus behaviour, and announcements; this list is a review gate, n
   feedback remain, and the playhead, played edge, progress, and dialogs still update.
 - [ ] **Tests.** A UI test pins the visible behaviour or marker; a unit test pins any catalogue key,
   token pair, or stylesheet rule the control depends on. `scripts/check.sh` passes.
-- [ ] **No asset.** A screenshot belongs in the pull-request description only; never commit one.
+- [ ] **No unreferenced asset.** A screenshot that appears only in a pull-request or issue body is
+  uploaded to GitHub, never committed. Commit a screenshot only when a repository file references
+  it, in an `assets/` folder inside the owning file's folder; root `assets/` holds the README
+  product screenshots, which are product assets rather than change evidence. Keep one copy of a
+  shared screenshot and link to it.
 
 The page-wide pass and its evidence live in [the Accessibility verification record](../verification/accessibility.md).

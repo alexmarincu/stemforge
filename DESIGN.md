@@ -10,7 +10,11 @@ and this document disagree, the code is right and this document is stale. The to
 `tests/unit/test_design_doc.py` keeps the palette and geometry that a test can check from drifting.
 
 Scope is the app shell. The README and any future marketing page have their own visual language and
-are out of scope.
+are out of scope. The screenshot layout rule in `CODING_STANDARDS.md` still applies: commit a
+screenshot only when a repository file references it, place it in an `assets/` folder inside the
+owning file's folder, and upload images used only in an issue or pull request to GitHub instead.
+README product screenshots in root `assets/` are committed product assets; update them when a
+shipped UI change makes them stale.
 
 ## Chapters
 
