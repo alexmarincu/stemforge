@@ -8,7 +8,6 @@ report builder (covered in ``tests/unit/test_diagnostics.py``).
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -16,6 +15,7 @@ from pathlib import Path
 
 import pytest
 from nicegui.testing.user_simulation import user_simulation
+from waits import SEE_RETRIES, poll_page, wait_until
 
 from stemforge import i18n
 from stemforge.application import ServiceEngines, WorkspaceService
@@ -160,14 +160,12 @@ async def _open_page(harness: Harness):
 
 async def _run_failing_import(user, workspace_page, harness: Harness) -> None:
     user.find(marker="add-audio").click()
-    await asyncio.sleep(0.1)
-    for _ in range(400):
-        with user:
-            workspace_page.poll()
-        if any(job.finished for job in harness.runner.jobs()):
-            break
-        await asyncio.sleep(0.01)
-    await user.should_see(marker="import-error")
+    await wait_until(
+        lambda: any(job.finished for job in harness.runner.jobs()),
+        message="the failing import Job never finished",
+    )
+    await poll_page(user, workspace_page)
+    await user.should_see(marker="import-error", retries=SEE_RETRIES)
 
 
 async def test_settings_has_copy_diagnostics_and_a_read_only_modal(
@@ -182,11 +180,13 @@ async def test_settings_has_copy_diagnostics_and_a_read_only_modal(
         await user.should_see(marker="diagnostics-text")
 
         user.find(marker="diagnostics-copy").click()
-        await asyncio.sleep(0.05)
+        await wait_until(
+            lambda: harness.clipboard.texts == [REPORT],
+            message="the report copy did not reach the clipboard",
+        )
 
-        assert harness.clipboard.texts == [REPORT]
         assert harness.job_ids == [None]
-        await user.should_see("Copied.")
+        await user.should_see("Copied.", retries=SEE_RETRIES)
         status = next(iter(user.find(marker="diagnostics-status").elements))
         assert status.props.get("role") == "status"
         assert status.props.get("aria-live") == "polite"
@@ -204,9 +204,14 @@ async def test_copy_failure_keeps_the_text_selectable_and_says_so(
         user.find(marker="settings-copy-diagnostics").click()
         await user.should_see(marker="diagnostics-dialog")
         user.find(marker="diagnostics-copy").click()
-        await asyncio.sleep(0.05)
+        await wait_until(
+            lambda: harness.clipboard.texts == [REPORT],
+            message="the failed copy attempt did not reach the clipboard",
+        )
 
-        await user.should_see("Copy failed. Select the text and copy it manually.")
+        await user.should_see(
+            "Copy failed. Select the text and copy it manually.", retries=SEE_RETRIES
+        )
         assert spoken == [(i18n.t("diagnostics.copy_failed"), False)]
         await user.should_see(marker="diagnostics-text")
 
@@ -226,16 +231,19 @@ async def test_import_failure_details_show_the_job_log_and_copy_the_report(
         assert log_path.parent == harness.paths.logs / "jobs"
 
         user.find(marker="open-log").click()
-        await asyncio.sleep(0.05)
-        assert harness.opener.calls == [log_path]
+        await wait_until(
+            lambda log_path=log_path: harness.opener.calls == [log_path],
+            message="the log opener did not run",
+        )
 
         user.find(marker="copy-diagnostics").click()
-        await asyncio.sleep(0.05)
-        await user.should_see(marker="diagnostics-dialog")
+        await user.should_see(marker="diagnostics-dialog", retries=SEE_RETRIES)
         user.find(marker="diagnostics-copy").click()
-        await asyncio.sleep(0.05)
+        await wait_until(
+            lambda: harness.clipboard.texts == [REPORT],
+            message="the report copy did not reach the clipboard",
+        )
 
-        assert harness.clipboard.texts == [REPORT]
         assert harness.job_ids
         assert harness.job_ids[0] is not None
         assert not (harness.root / "diagnostics.txt").exists()

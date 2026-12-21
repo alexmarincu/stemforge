@@ -8,10 +8,8 @@ and returns to the dry row. Every write stays under ``tmp_path``.
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import json
-import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -22,6 +20,7 @@ from media_fake import FakeMedia
 from nicegui.elements.button import Button
 from nicegui.elements.slider import Slider
 from nicegui.testing.user_simulation import user_simulation
+from waits import SEE_RETRIES, poll_page, settle_ui, wait_for_mix, wait_for_new_mix, wait_until
 
 from stemforge import errors, i18n
 from stemforge.application import ServiceEngines, WorkspaceService
@@ -312,32 +311,16 @@ async def _open_page(harness: Harness):
 
 
 async def _select_track(user, track_id: str = TRACK_ID) -> None:
-    await user.should_see(marker=f"track-row-{track_id}")
+    await user.should_see(marker=f"track-row-{track_id}", retries=SEE_RETRIES)
     user.find(marker=f"track-row-{track_id}").click()
-    await asyncio.sleep(0)
-    await user.should_see(marker="track-detail")
+    await settle_ui()
+    await user.should_see(marker="track-detail", retries=SEE_RETRIES)
 
 
 async def _refresh(user, track_id: str = TRACK_ID) -> None:
     user.find(marker=f"track-row-{track_id}").click()
-    await asyncio.sleep(0)
-    await user.should_see(marker="track-detail")
-
-
-async def _poll(user, workspace_page: page.WorkspacePage) -> None:
-    with user:
-        workspace_page.poll()
-    await asyncio.sleep(0)
-
-
-async def _wait_mix(harness: Harness, track_id: str = TRACK_ID, timeout: float = 5.0):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        target = harness.service.mix_preview_target(track_id)
-        if target.status != "rendering":
-            return target
-        await asyncio.sleep(0.01)
-    raise AssertionError("the Mixer render did not settle")
+    await settle_ui()
+    await user.should_see(marker="track-detail", retries=SEE_RETRIES)
 
 
 def _snapshot(
@@ -387,22 +370,7 @@ def _temp_path(harness: Harness, url: str) -> Path:
 
 async def _set_gain(user, role: str, value: float) -> None:
     _only(user, f"mixer-gain-{role}").set_value(value)
-    await asyncio.sleep(0)
-
-
-async def _wait_new_mix(
-    harness: Harness,
-    previous_key: str,
-    track_id: str = TRACK_ID,
-    timeout: float = 5.0,
-):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        target = harness.service.mix_preview_target(track_id)
-        if target.status not in ("idle", "rendering") and target.key != previous_key:
-            return target
-        await asyncio.sleep(0.01)
-    raise AssertionError("the Mixer re-render did not settle with a new target")
+    await settle_ui()
 
 
 async def test_the_card_and_toggle_appear_only_for_a_stem_bearing_version(
@@ -429,7 +397,7 @@ async def test_the_card_and_toggle_appear_only_for_a_stem_bearing_version(
         master = harness.add_master_render()
         await _refresh(user)
         user.find(marker=f"output-tab-{master}").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert _count(user, "mixer-card") == 0
         assert _count(user, "mixer-toggle") == 0
@@ -437,7 +405,7 @@ async def test_the_card_and_toggle_appear_only_for_a_stem_bearing_version(
         stems = harness.add_stems_render()
         await _refresh(user)
         user.find(marker=f"output-tab-{stems}").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert _count(user, "mixer-card") == 1
         assert _count(user, "mixer-toggle") == 1
@@ -452,8 +420,8 @@ async def test_turning_the_mixer_on_plays_the_temporary_file_in_the_one_player(
         player = _only(user, "player")
 
         user.find(marker="mixer-toggle").click()
-        target = await _wait_mix(harness)
-        await _poll(user, workspace_page)
+        target = await wait_for_mix(harness, TRACK_ID)
+        await poll_page(user, workspace_page)
 
         assert target.status == "ready"
         assert target.url.startswith("/media/tmp/mix-")
@@ -477,11 +445,11 @@ async def test_enabling_the_mixer_keeps_the_dry_rows_position_and_play_state(
 
         user.find(marker="output-play-original").click()
         user.find(marker="player").trigger("timeupdate", 18.0)
-        await asyncio.sleep(0)
+        await settle_ui()
 
         user.find(marker="mixer-toggle").click()
-        target = await _wait_mix(harness)
-        await _poll(user, workspace_page)
+        target = await wait_for_mix(harness, TRACK_ID)
+        await poll_page(user, workspace_page)
 
         assert target.status == "ready"
         assert target.url != original.url
@@ -498,8 +466,8 @@ async def test_a_row_play_turns_the_mixer_off_and_stays_dry(harness: Harness) ->
         await _set_gain(user, "vocals", -6)
 
         user.find(marker="mixer-toggle").click()
-        target = await _wait_mix(harness)
-        await _poll(user, workspace_page)
+        target = await wait_for_mix(harness, TRACK_ID)
+        await poll_page(user, workspace_page)
         assert target.status == "ready"
         temp = _temp_path(harness, target.url)
         assert temp.is_file()
@@ -507,7 +475,7 @@ async def test_a_row_play_turns_the_mixer_off_and_stays_dry(harness: Harness) ->
 
         original = harness.service.preview_targets(TRACK_ID)[0]
         user.find(marker="output-play-original").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert TRACK_ID not in workspace_page._mixer_on
         assert _only(user, "player").props["src"] == original.url
@@ -518,7 +486,7 @@ async def test_a_row_play_turns_the_mixer_off_and_stays_dry(harness: Harness) ->
         assert float(_only(user, "mixer-gain-vocals").value) == -6
         await user.should_see(marker="now-playing", content="Original")
 
-        await _poll(user, workspace_page)
+        await poll_page(user, workspace_page)
         assert TRACK_ID not in workspace_page._mixer_on
         assert _only(user, "player").props["src"] == original.url
 
@@ -534,15 +502,15 @@ async def test_turning_the_mixer_off_deletes_the_file_and_returns_to_the_dry_row
         user.find(marker="player").trigger("timeupdate", 8.0)
 
         user.find(marker="mixer-toggle").click()
-        target = await _wait_mix(harness)
-        await _poll(user, workspace_page)
+        target = await wait_for_mix(harness, TRACK_ID)
+        await poll_page(user, workspace_page)
         assert target.status == "ready"
         path = _temp_path(harness, target.url)
         assert path.is_file()
 
         user.find(marker="player").trigger("timeupdate", 21.0)
         user.find(marker="mixer-toggle").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         player = _only(user, "player")
         assert player.props["src"] == original.url
@@ -563,19 +531,19 @@ async def test_a_paused_version_switch_keeps_the_new_mix_paused_at_the_reset_pos
         await _select_track(user)
 
         user.find(marker="mixer-toggle").click()
-        first = await _wait_mix(harness)
-        await _poll(user, workspace_page)
+        first = await wait_for_mix(harness, TRACK_ID)
+        await poll_page(user, workspace_page)
         assert first.status == "ready"
 
         user.find(marker="player").trigger("timeupdate", 12.0)
         user.find(marker="transport-play").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         assert workspace_page._is_playing is False
 
         user.find(marker=f"output-tab-{stems}").click()
-        await asyncio.sleep(0)
-        second = await _wait_new_mix(harness, first.key)
-        await _poll(user, workspace_page)
+        await settle_ui()
+        second = await wait_for_new_mix(harness, TRACK_ID, first.key)
+        await poll_page(user, workspace_page)
 
         assert second.status == "ready"
         assert second.url != first.url
@@ -595,21 +563,21 @@ async def test_a_switch_between_stem_bearing_versions_keeps_the_source_and_gains
         await _set_gain(user, "drums", 3)
 
         user.find(marker="mixer-toggle").click()
-        first = await _wait_mix(harness)
-        await _poll(user, workspace_page)
+        first = await wait_for_mix(harness, TRACK_ID)
+        await poll_page(user, workspace_page)
         assert first.status == "ready"
         user.find(marker="player").trigger("timeupdate", 12.0)
 
         user.find(marker=f"output-tab-{stems}").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert _count(user, "mixer-card") == 1
         assert "is-active" in _classes(user, "mixer-toggle")
         assert float(_only(user, "mixer-gain-vocals").value) == -6
         assert float(_only(user, "mixer-gain-drums").value) == 3
 
-        second = await _wait_new_mix(harness, first.key)
-        await _poll(user, workspace_page)
+        second = await wait_for_new_mix(harness, TRACK_ID, first.key)
+        await poll_page(user, workspace_page)
 
         assert second.status == "ready"
         assert second.url != first.url
@@ -636,14 +604,14 @@ async def test_a_version_without_stems_turns_the_mixer_off_but_keeps_the_gains(
         await _set_gain(user, "drums", 3)
 
         user.find(marker="mixer-toggle").click()
-        target = await _wait_mix(harness)
-        await _poll(user, workspace_page)
+        target = await wait_for_mix(harness, TRACK_ID)
+        await poll_page(user, workspace_page)
         assert target.status == "ready"
         temp = _temp_path(harness, target.url)
         assert temp.is_file()
 
         user.find(marker=f"output-tab-{master}").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert _count(user, "mixer-card") == 0
         assert _count(user, "mixer-toggle") == 0
@@ -654,7 +622,7 @@ async def test_a_version_without_stems_turns_the_mixer_off_but_keeps_the_gains(
         assert player.props["src"] == f"/media/renders/{master}/original_preview.mp3"
 
         user.find(marker="output-tab-original").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert _count(user, "mixer-card") == 1
         assert _count(user, "mixer-toggle") == 1
@@ -663,8 +631,8 @@ async def test_a_version_without_stems_turns_the_mixer_off_but_keeps_the_gains(
         assert float(_only(user, "mixer-gain-drums").value) == 3
 
         user.find(marker="mixer-toggle").click()
-        restored = await _wait_mix(harness)
-        await _poll(user, workspace_page)
+        restored = await wait_for_mix(harness, TRACK_ID)
+        await poll_page(user, workspace_page)
         assert restored.status == "ready"
         assert {stem.role: stem.gain_db for stem in harness.media.last_mix or ()} == {
             "vocals": -6,
@@ -685,12 +653,12 @@ async def test_ab_turns_the_mixer_off_and_the_next_enable_restores_the_gains(
         await _set_gain(user, "drums", 3)
 
         user.find(marker="mixer-toggle").click()
-        target = await _wait_mix(harness)
-        await _poll(user, workspace_page)
+        target = await wait_for_mix(harness, TRACK_ID)
+        await poll_page(user, workspace_page)
         assert target.status == "ready"
 
         user.find(marker="ab-preview").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert workspace_page._active_key[TRACK_ID] == stems
         assert _count(user, "mixer-card") == 1
@@ -700,8 +668,8 @@ async def test_ab_turns_the_mixer_off_and_the_next_enable_restores_the_gains(
         assert float(_only(user, "mixer-gain-drums").value) == 3
 
         user.find(marker="mixer-toggle").click()
-        restored = await _wait_mix(harness)
-        await _poll(user, workspace_page)
+        restored = await wait_for_mix(harness, TRACK_ID)
+        await poll_page(user, workspace_page)
 
         assert restored.status == "ready"
         assert _only(user, "player").props["src"] == restored.url
@@ -723,15 +691,15 @@ async def test_a_successful_separation_resets_the_gains_and_turns_the_source_off
         await _set_gain(user, "drums", 3)
 
         user.find(marker="mixer-toggle").click()
-        target = await _wait_mix(harness)
-        await _poll(user, workspace_page)
+        target = await wait_for_mix(harness, TRACK_ID)
+        await poll_page(user, workspace_page)
         assert target.status == "ready"
 
         harness.add_separation(stems=SIX_STEMS, version="v6")
         with user:
             workspace_page._separation_job_started("job-separation", "separate", TRACK_ID)
             workspace_page._finish_separation_job(_snapshot("job-separation", "succeeded"))
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert _count(user, "mixer-card") == 1
         assert "is-active" not in _classes(user, "mixer-toggle")
@@ -753,8 +721,8 @@ async def test_a_failed_or_cancelled_separation_keeps_the_mixer_state(
         await _set_gain(user, "drums", 3)
 
         user.find(marker="mixer-toggle").click()
-        target = await _wait_mix(harness)
-        await _poll(user, workspace_page)
+        target = await wait_for_mix(harness, TRACK_ID)
+        await poll_page(user, workspace_page)
         assert target.status == "ready"
 
         with user:
@@ -768,7 +736,7 @@ async def test_a_failed_or_cancelled_separation_keeps_the_mixer_state(
                     retryable=True,
                 )
             )
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert "is-active" in _classes(user, "mixer-toggle")
         assert float(_only(user, "mixer-gain-vocals").value) == -6
@@ -787,14 +755,14 @@ async def test_a_track_switch_suspends_and_reselecting_restores_the_mix(
         await _set_gain(user, "vocals", -6)
 
         user.find(marker="mixer-toggle").click()
-        target = await _wait_mix(harness)
-        await _poll(user, workspace_page)
+        target = await wait_for_mix(harness, TRACK_ID)
+        await poll_page(user, workspace_page)
         assert target.status == "ready"
         temp = _temp_path(harness, target.url)
         assert temp.is_file()
 
         await _select_track(user, SECOND_TRACK_ID)
-        await _poll(user, workspace_page)
+        await poll_page(user, workspace_page)
 
         assert harness.service.mix_preview_target(TRACK_ID).status == "idle"
         assert not temp.exists()
@@ -804,8 +772,8 @@ async def test_a_track_switch_suspends_and_reselecting_restores_the_mix(
             assert float(_only(user, f"mixer-gain-{role}").value) == 0
 
         await _select_track(user, TRACK_ID)
-        restored = await _wait_mix(harness)
-        await _poll(user, workspace_page)
+        restored = await wait_for_mix(harness, TRACK_ID)
+        await poll_page(user, workspace_page)
 
         assert restored.status == "ready"
         assert "is-active" in _classes(user, "mixer-toggle")
@@ -827,7 +795,7 @@ async def test_six_to_four_to_six_shares_roles_and_defaults_absent_ones_to_neutr
         await _set_gain(user, "guitar", -9)
 
         user.find(marker=f"output-tab-{four}").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         for role in FOUR_STEMS:
             assert _count(user, f"mixer-row-{role}") == 1
@@ -837,7 +805,7 @@ async def test_six_to_four_to_six_shares_roles_and_defaults_absent_ones_to_neutr
         assert float(_only(user, "mixer-gain-drums").value) == 3
 
         user.find(marker="output-tab-original").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         for role in SIX_STEMS:
             assert _count(user, f"mixer-row-{role}") == 1
@@ -846,7 +814,7 @@ async def test_six_to_four_to_six_shares_roles_and_defaults_absent_ones_to_neutr
         assert float(_only(user, "mixer-gain-piano").value) == 0
 
         user.find(marker=f"output-tab-{four}").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         assert _count(user, "mixer-row-guitar") == 0
         assert float(_only(user, "mixer-gain-vocals").value) == -6
 
@@ -859,7 +827,7 @@ async def test_roles_added_by_a_six_stem_version_start_neutral(harness: Harness)
         await _set_gain(user, "vocals", -6)
 
         user.find(marker=f"output-tab-{six}").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         for role in SIX_STEMS:
             assert _count(user, f"mixer-row-{role}") == 1
@@ -868,7 +836,7 @@ async def test_roles_added_by_a_six_stem_version_start_neutral(harness: Harness)
         assert float(_only(user, "mixer-gain-piano").value) == 0
 
         user.find(marker="output-tab-original").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert _count(user, "mixer-row-guitar") == 0
         assert float(_only(user, "mixer-gain-vocals").value) == -6
@@ -962,7 +930,7 @@ async def test_a_missing_master_disables_the_mixer_and_shows_the_separation_repa
             lambda track, calls=requested: calls.append(track.track_id),
         )
         user.find(marker="mixer-repair").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert requested == [TRACK_ID]
 
@@ -977,7 +945,7 @@ async def test_a_stems_render_missing_a_master_shows_the_render_repair(
     async for user, workspace_page in _open_page(harness):
         await _select_track(user)
         user.find(marker=f"output-tab-{stems}").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert _count(user, "mixer-card") == 1
         assert _count(user, "mixer-toggle") == 1
@@ -999,7 +967,7 @@ async def test_a_stems_render_missing_a_master_shows_the_render_repair(
             lambda track, version, calls=rendered: calls.append((track.track_id, version.key)),
         )
         user.find(marker="mixer-repair").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert rendered == [(TRACK_ID, stems)]
 
@@ -1011,8 +979,8 @@ async def test_a_master_that_disappears_while_playing_stops_the_mix(
     async for user, workspace_page in _open_page(harness):
         await _select_track(user)
         user.find(marker="mixer-toggle").click()
-        target = await _wait_mix(harness)
-        await _poll(user, workspace_page)
+        target = await wait_for_mix(harness, TRACK_ID)
+        await poll_page(user, workspace_page)
         assert target.status == "ready"
         temp = _temp_path(harness, target.url)
         assert temp.is_file()
@@ -1023,7 +991,7 @@ async def test_a_master_that_disappears_while_playing_stops_the_mix(
         assert vocals is not None
         vocals.unlink()
 
-        await _poll(user, workspace_page)
+        await poll_page(user, workspace_page)
 
         assert harness.service.mix_preview_target(TRACK_ID).status == "idle"
         assert not temp.exists()
@@ -1039,14 +1007,14 @@ async def test_a_player_error_on_a_mixer_source_stops_the_mixer(harness: Harness
         await _set_gain(user, "vocals", -6)
 
         user.find(marker="mixer-toggle").click()
-        target = await _wait_mix(harness)
-        await _poll(user, workspace_page)
+        target = await wait_for_mix(harness, TRACK_ID)
+        await poll_page(user, workspace_page)
         assert target.status == "ready"
         temp = _temp_path(harness, target.url)
         assert temp.is_file()
 
         user.find(marker="player").trigger("error")
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert TRACK_ID not in workspace_page._mixer_on
         assert harness.service.mix_preview_target(TRACK_ID).status == "idle"
@@ -1056,7 +1024,7 @@ async def test_a_player_error_on_a_mixer_source_stops_the_mixer(harness: Harness
         assert float(_only(user, "mixer-gain-vocals").value) == -6
         await user.should_see(marker="now-playing", content="Original")
 
-        await _poll(user, workspace_page)
+        await poll_page(user, workspace_page)
         assert TRACK_ID not in workspace_page._mixer_on
         assert _only(user, "player").props["src"] != target.url
 
@@ -1104,8 +1072,8 @@ async def test_editing_while_off_updates_the_state_without_playback_or_a_render(
 
         # Turning the source on later renders the gains already chosen.
         user.find(marker="mixer-toggle").click()
-        target = await _wait_mix(harness)
-        await _poll(user, workspace_page)
+        target = await wait_for_mix(harness, TRACK_ID)
+        await poll_page(user, workspace_page)
         assert target.status == "ready"
         assert {stem.role: stem.gain_db for stem in harness.media.last_mix or ()}["vocals"] == -6
         assert _only(user, "player").props["src"] == target.url
@@ -1119,14 +1087,14 @@ async def test_reset_returns_every_gain_to_neutral_and_rerenders_when_on(
         await _select_track(user)
 
         user.find(marker="mixer-toggle").click()
-        first = await _wait_mix(harness)
-        await _poll(user, workspace_page)
+        first = await wait_for_mix(harness, TRACK_ID)
+        await poll_page(user, workspace_page)
         assert first.status == "ready"
 
         await _set_gain(user, "vocals", -6)
         await _set_gain(user, "drums", 3)
-        shaped = await _wait_new_mix(harness, first.key)
-        await _poll(user, workspace_page)
+        shaped = await wait_for_new_mix(harness, TRACK_ID, first.key)
+        await poll_page(user, workspace_page)
         assert shaped.status == "ready"
         assert {stem.role: stem.gain_db for stem in harness.media.last_mix or ()} == {
             "vocals": -6,
@@ -1136,9 +1104,9 @@ async def test_reset_returns_every_gain_to_neutral_and_rerenders_when_on(
         }
 
         user.find(marker="mixer-reset").click()
-        await asyncio.sleep(0)
-        reset = await _wait_new_mix(harness, shaped.key)
-        await _poll(user, workspace_page)
+        await settle_ui()
+        reset = await wait_for_new_mix(harness, TRACK_ID, shaped.key)
+        await poll_page(user, workspace_page)
 
         assert reset.status == "ready"
         for role in FOUR_STEMS:
@@ -1157,19 +1125,20 @@ async def test_a_gain_change_while_on_keeps_the_old_mix_audible_until_the_new_on
         await _select_track(user)
 
         user.find(marker="mixer-toggle").click()
-        first = await _wait_mix(harness)
-        await _poll(user, workspace_page)
+        first = await wait_for_mix(harness, TRACK_ID)
+        await poll_page(user, workspace_page)
         assert first.status == "ready"
 
         user.find(marker="player").trigger("timeupdate", 12.0)
         gate = harness.media.block_mixing()
         calls_before = harness.media.mix_calls
         await _set_gain(user, "vocals", -6)
-        deadline = time.monotonic() + 5.0
-        while harness.media.mix_calls == calls_before and time.monotonic() < deadline:
-            await asyncio.sleep(0.01)
+        await wait_until(
+            lambda calls_before=calls_before: harness.media.mix_calls > calls_before,
+            message="the Mixer did not start a rerender",
+        )
         assert harness.media.mix_calls > calls_before
-        await _poll(user, workspace_page)
+        await poll_page(user, workspace_page)
 
         assert _only(user, "player").props["src"] == first.url
         assert workspace_page._position_s == 12.0
@@ -1180,8 +1149,8 @@ async def test_a_gain_change_while_on_keeps_the_old_mix_audible_until_the_new_on
         assert _count(user, "job-bar") == 0
 
         gate.set()
-        second = await _wait_new_mix(harness, first.key)
-        await _poll(user, workspace_page)
+        second = await wait_for_new_mix(harness, TRACK_ID, first.key)
+        await poll_page(user, workspace_page)
 
         assert second.status == "ready"
         assert second.url != first.url
@@ -1202,18 +1171,19 @@ async def test_rapid_changes_coalesce_and_only_the_latest_target_is_applied(
         await _select_track(user)
 
         user.find(marker="mixer-toggle").click()
-        first = await _wait_mix(harness)
-        await _poll(user, workspace_page)
+        first = await wait_for_mix(harness, TRACK_ID)
+        await poll_page(user, workspace_page)
         assert first.status == "ready"
         user.find(marker="player").trigger("timeupdate", 20.0)
 
         gate = harness.media.block_mixing()
         calls_before = harness.media.mix_calls
         await _set_gain(user, "vocals", -6)
-        deadline = time.monotonic() + 5.0
-        while harness.media.mix_calls == calls_before and time.monotonic() < deadline:
-            await asyncio.sleep(0.01)
-        await _poll(user, workspace_page)
+        await wait_until(
+            lambda calls_before=calls_before: harness.media.mix_calls > calls_before,
+            message="the Mixer did not start a rerender",
+        )
+        await poll_page(user, workspace_page)
 
         in_flight = harness.service.mix_preview_target(TRACK_ID)
         assert in_flight.status == "rendering"
@@ -1223,8 +1193,8 @@ async def test_rapid_changes_coalesce_and_only_the_latest_target_is_applied(
         await _set_gain(user, "drums", 3)
         await _set_gain(user, "bass", -3)
         gate.set()
-        final = await _wait_new_mix(harness, first.key)
-        await _poll(user, workspace_page)
+        final = await wait_for_new_mix(harness, TRACK_ID, first.key)
+        await poll_page(user, workspace_page)
 
         assert final.status == "ready"
         assert final.key != first.key
@@ -1251,20 +1221,21 @@ async def test_a_paused_player_does_not_start_playing_for_a_gain_rerender(
         await _select_track(user)
 
         user.find(marker="mixer-toggle").click()
-        first = await _wait_mix(harness)
-        await _poll(user, workspace_page)
+        first = await wait_for_mix(harness, TRACK_ID)
+        await poll_page(user, workspace_page)
         user.find(marker="player").trigger("timeupdate", 9.0)
         user.find(marker="transport-play").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         assert workspace_page._is_playing is False
 
         gate = harness.media.block_mixing()
         calls_before = harness.media.mix_calls
         await _set_gain(user, "bass", 3)
-        deadline = time.monotonic() + 5.0
-        while harness.media.mix_calls == calls_before and time.monotonic() < deadline:
-            await asyncio.sleep(0.01)
-        await _poll(user, workspace_page)
+        await wait_until(
+            lambda calls_before=calls_before: harness.media.mix_calls > calls_before,
+            message="the Mixer did not start a rerender",
+        )
+        await poll_page(user, workspace_page)
 
         assert _only(user, "player").props["src"] == first.url
         assert workspace_page._position_s == 9.0
@@ -1272,8 +1243,8 @@ async def test_a_paused_player_does_not_start_playing_for_a_gain_rerender(
         assert _count(user, "mixer-badge-updating") == 1
 
         gate.set()
-        second = await _wait_new_mix(harness, first.key)
-        await _poll(user, workspace_page)
+        second = await wait_for_new_mix(harness, TRACK_ID, first.key)
+        await poll_page(user, workspace_page)
 
         assert _only(user, "player").props["src"] == second.url
         assert workspace_page._position_s == 9.0
@@ -1289,8 +1260,8 @@ async def test_a_failed_render_keeps_the_old_mix_playable_and_retry_recovers(
         await _select_track(user)
 
         user.find(marker="mixer-toggle").click()
-        first = await _wait_mix(harness)
-        await _poll(user, workspace_page)
+        first = await wait_for_mix(harness, TRACK_ID)
+        await poll_page(user, workspace_page)
         assert first.status == "ready"
         user.find(marker="player").trigger("timeupdate", 15.0)
 
@@ -1300,8 +1271,8 @@ async def test_a_failed_render_keeps_the_old_mix_playable_and_retry_recovers(
             retryable=True,
         )
         await _set_gain(user, "vocals", -6)
-        failed = await _wait_mix(harness)
-        await _poll(user, workspace_page)
+        failed = await wait_for_mix(harness, TRACK_ID)
+        await poll_page(user, workspace_page)
 
         assert failed.status == "failed"
         assert failed.error_code == errors.MEDIA_ENCODE_FAILED
@@ -1321,9 +1292,9 @@ async def test_a_failed_render_keeps_the_old_mix_playable_and_retry_recovers(
 
         harness.media.fail_mix = None
         user.find(marker="mixer-retry").click()
-        await asyncio.sleep(0)
-        recovered = await _wait_new_mix(harness, first.key)
-        await _poll(user, workspace_page)
+        await settle_ui()
+        recovered = await wait_for_new_mix(harness, TRACK_ID, first.key)
+        await poll_page(user, workspace_page)
 
         assert recovered.status == "ready"
         assert recovered.error_code is None
@@ -1346,8 +1317,8 @@ async def test_a_failed_first_render_shows_the_error_and_does_not_play_nothing(
         await _select_track(user)
 
         user.find(marker="mixer-toggle").click()
-        failed = await _wait_mix(harness)
-        await _poll(user, workspace_page)
+        failed = await wait_for_mix(harness, TRACK_ID)
+        await poll_page(user, workspace_page)
 
         assert failed.status == "failed"
         assert failed.error_code == errors.MEDIA_ENCODE_FAILED
@@ -1364,8 +1335,8 @@ async def test_a_failed_first_render_shows_the_error_and_does_not_play_nothing(
 
         harness.media.fail_mix = None
         user.find(marker="mixer-retry").click()
-        ready = await _wait_mix(harness)
-        await _poll(user, workspace_page)
+        ready = await wait_for_mix(harness, TRACK_ID)
+        await poll_page(user, workspace_page)
 
         assert ready.status == "ready"
         assert _count(user, "mixer-error") == 0
@@ -1383,8 +1354,8 @@ async def test_a_failed_render_after_a_version_switch_does_not_restore_the_old_m
         await _select_track(user)
 
         user.find(marker="mixer-toggle").click()
-        first = await _wait_mix(harness)
-        await _poll(user, workspace_page)
+        first = await wait_for_mix(harness, TRACK_ID)
+        await poll_page(user, workspace_page)
         assert first.status == "ready"
         old_temp = _temp_path(harness, first.url)
         assert old_temp.is_file()
@@ -1395,9 +1366,9 @@ async def test_a_failed_render_after_a_version_switch_does_not_restore_the_old_m
             retryable=True,
         )
         user.find(marker=f"output-tab-{stems}").click()
-        await asyncio.sleep(0)
-        failed = await _wait_mix(harness)
-        await _poll(user, workspace_page)
+        await settle_ui()
+        failed = await wait_for_mix(harness, TRACK_ID)
+        await poll_page(user, workspace_page)
 
         assert failed.status == "failed"
         assert failed.error_code == errors.MEDIA_ENCODE_FAILED
@@ -1422,13 +1393,13 @@ async def test_gains_survive_a_switch_between_two_stem_bearing_versions(
         await _set_gain(user, "drums", 3)
 
         user.find(marker=f"output-tab-{stems}").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         assert float(_only(user, "mixer-gain-vocals").value) == -6
         assert float(_only(user, "mixer-gain-drums").value) == 3
         assert _only(user, "mixer-db-vocals").text == "\u22126.0 dB"
 
         user.find(marker="output-tab-original").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         assert float(_only(user, "mixer-gain-vocals").value) == -6
         assert float(_only(user, "mixer-gain-drums").value) == 3
         assert harness.media.mix_calls == 0
@@ -1489,8 +1460,8 @@ async def test_every_mixer_and_transport_control_has_an_accessible_name(
         assert toggle.props["aria-pressed"] == "false"
 
         user.find(marker="mixer-toggle").click()
-        await _wait_mix(harness)
-        await _poll(user, workspace_page)
+        await wait_for_mix(harness, TRACK_ID)
+        await poll_page(user, workspace_page)
 
         assert _only(user, "mixer-toggle").props["aria-pressed"] == "true"
 
@@ -1536,7 +1507,7 @@ async def test_the_mixer_rows_keep_presentation_order_and_standard_controls(
 
 async def _click_toggle(user, marker: str) -> None:
     user.find(marker=marker).click()
-    await asyncio.sleep(0)
+    await settle_ui()
 
 
 async def test_mute_and_solo_are_mutually_exclusive_and_multiple_solos_are_allowed(
@@ -1586,13 +1557,13 @@ async def test_mute_and_solo_changes_rerender_with_the_filtering_flags(
         await _select_track(user)
 
         user.find(marker="mixer-toggle").click()
-        first = await _wait_mix(harness)
-        await _poll(user, workspace_page)
+        first = await wait_for_mix(harness, TRACK_ID)
+        await poll_page(user, workspace_page)
         assert first.status == "ready"
 
         await _click_toggle(user, "mixer-mute-vocals")
-        muted = await _wait_new_mix(harness, first.key)
-        await _poll(user, workspace_page)
+        muted = await wait_for_new_mix(harness, TRACK_ID, first.key)
+        await poll_page(user, workspace_page)
         assert muted.status == "ready"
         assert {stem.role: (stem.muted, stem.soloed) for stem in harness.media.last_mix or ()} == {
             "vocals": (True, False),
@@ -1602,14 +1573,14 @@ async def test_mute_and_solo_changes_rerender_with_the_filtering_flags(
         }
 
         await _click_toggle(user, "mixer-mute-vocals")
-        unmuted = await _wait_new_mix(harness, muted.key)
-        await _poll(user, workspace_page)
+        unmuted = await wait_for_new_mix(harness, TRACK_ID, muted.key)
+        await poll_page(user, workspace_page)
         assert unmuted.status == "ready"
         assert not any(stem.muted or stem.soloed for stem in harness.media.last_mix or ())
 
         await _click_toggle(user, "mixer-solo-drums")
-        one_solo = await _wait_new_mix(harness, unmuted.key)
-        await _poll(user, workspace_page)
+        one_solo = await wait_for_new_mix(harness, TRACK_ID, unmuted.key)
+        await poll_page(user, workspace_page)
         assert one_solo.status == "ready"
         assert {stem.role: (stem.muted, stem.soloed) for stem in harness.media.last_mix or ()} == {
             "vocals": (False, False),
@@ -1619,8 +1590,8 @@ async def test_mute_and_solo_changes_rerender_with_the_filtering_flags(
         }
 
         await _click_toggle(user, "mixer-solo-bass")
-        two_solos = await _wait_new_mix(harness, one_solo.key)
-        await _poll(user, workspace_page)
+        two_solos = await wait_for_new_mix(harness, TRACK_ID, one_solo.key)
+        await poll_page(user, workspace_page)
         assert two_solos.status == "ready"
         assert {stem.role: (stem.muted, stem.soloed) for stem in harness.media.last_mix or ()} == {
             "vocals": (False, False),
@@ -1645,8 +1616,8 @@ async def test_the_clipping_badge_follows_the_post_gain_peak(
         await _select_track(user)
 
         user.find(marker="mixer-toggle").click()
-        target = await _wait_mix(harness)
-        await _poll(user, workspace_page)
+        target = await wait_for_mix(harness, TRACK_ID)
+        await poll_page(user, workspace_page)
 
         assert target.status == "ready"
         assert target.clip_peak_dbfs == peak_dbfs
@@ -1666,8 +1637,8 @@ async def test_a_neutral_mix_can_clip_and_a_quiet_replacement_clears_the_badge(
         await _select_track(user)
 
         user.find(marker="mixer-toggle").click()
-        loud = await _wait_mix(harness)
-        await _poll(user, workspace_page)
+        loud = await wait_for_mix(harness, TRACK_ID)
+        await poll_page(user, workspace_page)
 
         assert loud.status == "ready"
         assert {stem.role: stem.gain_db for stem in harness.media.last_mix or ()} == {
@@ -1682,8 +1653,8 @@ async def test_a_neutral_mix_can_clip_and_a_quiet_replacement_clears_the_badge(
 
         harness.media.mix_peak_dbfs = -3.0
         await _click_toggle(user, "mixer-mute-vocals")
-        quiet = await _wait_new_mix(harness, loud.key)
-        await _poll(user, workspace_page)
+        quiet = await wait_for_new_mix(harness, TRACK_ID, loud.key)
+        await poll_page(user, workspace_page)
 
         assert quiet.status == "ready"
         assert _count(user, "mixer-badge-clipping") == 0
@@ -1702,8 +1673,8 @@ async def test_a_pending_replacement_hides_the_badge_in_the_same_turn_and_restor
         await _select_track(user)
 
         user.find(marker="mixer-toggle").click()
-        first = await _wait_mix(harness)
-        await _poll(user, workspace_page)
+        first = await wait_for_mix(harness, TRACK_ID)
+        await poll_page(user, workspace_page)
         assert first.status == "ready"
         assert _only(user, "mixer-badge-clipping").text == "Clipping"
 
@@ -1719,8 +1690,8 @@ async def test_a_pending_replacement_hides_the_badge_in_the_same_turn_and_restor
         assert _only(user, "mixer-card") is card
 
         gate.set()
-        second = await _wait_new_mix(harness, first.key)
-        await _poll(user, workspace_page)
+        second = await wait_for_new_mix(harness, TRACK_ID, first.key)
+        await poll_page(user, workspace_page)
 
         assert second.status == "ready"
         assert _only(user, "mixer-badge-clipping").text == "Clipping"
@@ -1749,8 +1720,8 @@ async def test_muting_and_soloing_while_off_update_state_without_a_render(
         assert harness.media.mix_calls == 0
 
         user.find(marker="mixer-toggle").click()
-        target = await _wait_mix(harness)
-        await _poll(user, workspace_page)
+        target = await wait_for_mix(harness, TRACK_ID)
+        await poll_page(user, workspace_page)
 
         assert target.status == "ready"
         assert {stem.role: (stem.muted, stem.soloed) for stem in harness.media.last_mix or ()} == {

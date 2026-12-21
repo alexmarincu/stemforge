@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 from media_fake import FakeMedia, MediaProfile
 from nicegui.testing.user_simulation import user_simulation
+from waits import SEE_RETRIES, finish_jobs, poll_page, wait_until
 
 from stemforge import errors, i18n
 from stemforge.application import ServiceEngines, WorkspaceService
@@ -137,24 +138,15 @@ async def _wait_for_job_stage(user, stage: str) -> None:
         label=i18n.t("page.job.importing"),
         stage=stage,
     )
-    for _ in range(300):
-        if any(label.text == expected for label in user.find(marker="job-stage").elements):
-            return
-        await asyncio.sleep(0.01)
-    pytest.fail(f"the Job bar never showed {expected!r}")
 
+    def shown() -> bool:
+        try:
+            elements = user.find(marker="job-stage").elements
+        except AssertionError:
+            return False
+        return any(label.text == expected for label in elements)
 
-async def _finish_jobs(
-    harness: Harness, user, workspace_page: page.WorkspacePage, *, expected_jobs: int | None = None
-) -> None:
-    for _ in range(300):
-        jobs = harness.runner.jobs()
-        if jobs and (expected_jobs is None or len(jobs) >= expected_jobs):
-            break
-        await asyncio.sleep(0.01)
-    assert await asyncio.to_thread(harness.runner.wait_idle, 10) is True
-    with user:
-        workspace_page.poll()
+    await wait_until(shown, message=f"the Job bar never showed {expected!r}")
 
 
 async def test_empty_state_explains_the_way_in(harness: Harness) -> None:
@@ -198,7 +190,7 @@ async def test_a_multichannel_import_shows_the_downmix_note(
 
     async for user, workspace_page in _open_page(harness):
         user.find(marker="add-audio").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=1)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=1)
 
         track = harness.service.snapshot().tracks[0]
         assert track.source.downmixed is True
@@ -218,7 +210,7 @@ async def test_a_selected_file_becomes_a_track_with_audio_facts(harness: Harness
 
     async for user, workspace_page in _open_page(harness):
         user.find(marker="add-audio").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=1)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=1)
 
         await user.should_see("My Song")
         await user.should_see("3:07")
@@ -256,7 +248,7 @@ async def test_an_empty_metadata_title_falls_back_to_the_file_name(tmp_path: Pat
     try:
         async for user, workspace_page in _open_page(harness):
             user.find(marker="add-audio").click()
-            await _finish_jobs(harness, user, workspace_page, expected_jobs=1)
+            await finish_jobs(harness, user, workspace_page, expected_jobs=1)
 
             await user.should_see("Untitled Take")
             assert harness.service.snapshot().tracks[0].title == "Untitled Take"
@@ -278,7 +270,7 @@ async def test_an_embedded_cover_is_cached_with_the_imported_source(tmp_path: Pa
     try:
         async for user, workspace_page in _open_page(harness):
             user.find(marker="add-audio").click()
-            await _finish_jobs(harness, user, workspace_page, expected_jobs=1)
+            await finish_jobs(harness, user, workspace_page, expected_jobs=1)
 
             await user.should_see("With Art")
             cover = harness.service.snapshot().tracks[0].source.cover_path
@@ -309,7 +301,7 @@ async def test_a_flac_source_is_probed_with_its_native_format(tmp_path: Path) ->
     try:
         async for user, workspace_page in _open_page(harness):
             user.find(marker="add-audio").click()
-            await _finish_jobs(harness, user, workspace_page, expected_jobs=1)
+            await finish_jobs(harness, user, workspace_page, expected_jobs=1)
 
             await user.should_see("Lossless")
             track = harness.service.snapshot().tracks[0]
@@ -332,7 +324,7 @@ async def test_outputs_placeholder_is_visible_before_the_model_is_installed(
 
     async for user, workspace_page in _open_page(harness):
         user.find(marker="add-audio").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=1)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=1)
         await user.should_see(marker="track-row")
 
         user.find(marker="track-row").click()
@@ -355,7 +347,7 @@ async def test_window_title_follows_the_selected_track_and_clears_on_remove(
         assert titles == ["StemForge"]
 
         user.find(marker="add-audio").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=1)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=1)
         assert titles[-1] == i18n.t("app.window_title", app=i18n.t("app.name"), track="My Song")
         await user.should_see(marker="track-detail")
 
@@ -377,7 +369,7 @@ async def test_signal_path_starts_at_source_only(harness: Harness) -> None:
 
     async for user, workspace_page in _open_page(harness):
         user.find(marker="add-audio").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=1)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=1)
         await user.should_see(marker="signal-path")
 
         with user.scope(marker="signal-path"):
@@ -399,17 +391,16 @@ async def test_the_job_bar_reports_stage_progress_and_cancel(harness: Harness) -
     async for user, workspace_page in _open_page(harness):
         user.find(marker="add-audio").click()
         assert await asyncio.to_thread(harness.media.decode_started.wait, 5)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
 
-        await user.should_see(marker="job-bar")
+        await user.should_see(marker="job-bar", retries=SEE_RETRIES)
         await _wait_for_job_stage(user, "Decoding")
         await user.should_see("Cancel")
         await user.should_not_see("My Song")
 
         user.find(marker="cancel-job").click()
         gate.set()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=1)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=1)
 
         await user.should_not_see(marker="job-bar")
         await user.should_see("Import cancelled.")
@@ -433,10 +424,9 @@ async def test_the_job_bar_and_cancel_follow_the_running_job_not_a_queued_one(
         # A second submitted import waits behind the blocked one, exactly as a
         # multi-file selection does. The bar must keep showing the running Job.
         harness.service.import_local(second)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
 
-        await user.should_see(marker="job-bar")
+        await user.should_see(marker="job-bar", retries=SEE_RETRIES)
         await _wait_for_job_stage(user, "Decoding")
         assert _only(user, "job-stage").text.endswith("Decoding")
 
@@ -448,7 +438,7 @@ async def test_the_job_bar_and_cancel_follow_the_running_job_not_a_queued_one(
         assert queued.cancel_requested is False
 
         gate.set()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
 
 async def test_import_failure_shows_the_coded_headline_and_keeps_the_app_usable(
@@ -460,7 +450,7 @@ async def test_import_failure_shows_the_coded_headline_and_keeps_the_app_usable(
 
     async for user, workspace_page in _open_page(harness):
         user.find(marker="add-audio").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=1)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=1)
 
         await user.should_see(marker="import-error")
         await user.should_see(
@@ -474,7 +464,7 @@ async def test_import_failure_shows_the_coded_headline_and_keeps_the_app_usable(
         harness.media.fail_probe = False
         harness.dialog._selections = [(str(harness.source_file("good.mp3")),)]
         user.find(marker="add-audio").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
         await user.should_see("good")
         await user.should_not_see(marker="import-error")
 
@@ -498,7 +488,7 @@ async def test_a_disk_full_import_reports_sizes_and_offers_the_cache_action(
 
     async for user, workspace_page in _open_page(harness):
         user.find(marker="add-audio").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=1)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=1)
 
         await user.should_see(
             "Not enough disk space. This import needs about 114.4 MB and only 10.0 MB is free."
@@ -522,7 +512,7 @@ async def test_a_retryable_local_import_failure_resubmits_the_same_file(
 
     async for user, workspace_page in _open_page(harness):
         user.find(marker="add-audio").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=1)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=1)
 
         await user.should_see(marker="import-error")
         await user.should_see("StemForge couldn't decode this file.")
@@ -531,7 +521,7 @@ async def test_a_retryable_local_import_failure_resubmits_the_same_file(
 
         harness.media.fail_decode = None
         user.find(marker="import-retry").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         await user.should_not_see(marker="import-error")
         await user.should_see("retry")
@@ -570,7 +560,7 @@ async def test_a_retryable_synchronous_import_error_offers_retry(
         assert harness.runner.jobs() == []
 
         user.find(marker="import-retry").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=1)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=1)
 
         await user.should_not_see(marker="import-error")
         await user.should_see("sync")
@@ -586,7 +576,7 @@ async def test_remove_confirms_cache_deletion_and_never_touches_the_source(
 
     async for user, workspace_page in _open_page(harness):
         user.find(marker="add-audio").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=1)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=1)
         await user.should_see("My Song")
 
         source_id = harness.service.snapshot().tracks[0].source_id
@@ -616,7 +606,7 @@ async def test_recent_reopens_a_file_and_reports_a_missing_source(harness: Harne
 
     async for user, workspace_page in _open_page(harness):
         user.find(marker="add-audio").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=1)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=1)
         await user.should_see(marker="track-row")
         user.find(marker="remove-track").click()
         user.find(marker="confirm-remove").click()
@@ -625,7 +615,7 @@ async def test_recent_reopens_a_file_and_reports_a_missing_source(harness: Harne
 
         # A cache miss for a source that still exists re-imports it.
         user.find(marker="recent-row").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
         await user.should_see(marker="track-row")
         assert len(harness.service.snapshot().tracks) == 1
 
@@ -634,7 +624,7 @@ async def test_recent_reopens_a_file_and_reports_a_missing_source(harness: Harne
         user.find(marker="confirm-remove").click()
         await user.should_not_see(marker="track-row")
         source.unlink()
-        await user.should_see("missing", retries=10)
+        await user.should_see("missing", retries=SEE_RETRIES)
 
         user.find(marker="recent-row").click()
         await user.should_see(marker="import-error")
@@ -654,7 +644,7 @@ async def test_track_rows_are_selectable_and_the_detail_follows_the_selection(
 
     async for user, workspace_page in _open_page(harness):
         user.find(marker="add-audio").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         await user.should_see("First")
         await user.should_see("Second")
@@ -716,7 +706,7 @@ async def test_drop_accepts_real_paths_and_quietly_ignores_fake_ones(harness: Ha
         source = harness.source_file("Dropped.wav")
         with user:
             workspace_page.handle_drop([str(source)])
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=1)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=1)
         await user.should_see("Dropped")
 
 

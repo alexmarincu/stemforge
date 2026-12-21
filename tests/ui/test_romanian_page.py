@@ -13,6 +13,7 @@ import pytest
 from media_fake import FakeMedia
 from nicegui import app
 from nicegui.testing.user_simulation import user_simulation
+from waits import NOT_SEE_RETRIES, SEE_RETRIES, finish_jobs, poll_page, settle_ui
 
 from stemforge import i18n
 from stemforge.application import ServiceEngines, WorkspaceService
@@ -181,16 +182,6 @@ def _only(user, marker: str):
     return elements[0]
 
 
-async def _finish_jobs(harness: Harness, user, workspace_page: page.WorkspacePage) -> None:
-    for _ in range(300):
-        if harness.runner.jobs():
-            break
-        await asyncio.sleep(0.01)
-    assert await asyncio.to_thread(harness.runner.wait_idle, 10) is True
-    with user:
-        workspace_page.poll()
-
-
 async def test_the_resource_warning_keeps_the_english_report_body_in_romanian(
     harness: Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -267,7 +258,7 @@ async def test_the_romanian_page_covers_the_main_screen_about_and_export(
         harness.media.fail_probe = True
         harness.dialog._selections = [(str(harness.source_file("Broken.wav")),)]
         user.find(marker="add-audio").click()
-        await _finish_jobs(harness, user, workspace_page)
+        await finish_jobs(harness, user, workspace_page)
         await user.should_see(marker="import-error")
         await user.should_see(
             "StemForge nu poate citi fișierul. Este deteriorat sau într-un format neacceptat."
@@ -278,12 +269,11 @@ async def test_the_romanian_page_covers_the_main_screen_about_and_export(
         harness.dialog._selections = [(str(harness.source_file("Song.wav")),)]
         user.find(marker="add-audio").click()
         assert await asyncio.to_thread(harness.media.decode_started.wait, 5) is True
-        with user:
-            workspace_page.poll()
-        await user.should_see(marker="job-bar")
+        await poll_page(user, workspace_page)
+        await user.should_see(marker="job-bar", retries=SEE_RETRIES)
         assert _only(user, "job-stage").text.startswith("Se importă")
         gate.set()
-        await _finish_jobs(harness, user, workspace_page)
+        await finish_jobs(harness, user, workspace_page)
 
         track = harness.service.snapshot().tracks[0]
         await user.should_see(marker=f"track-row-{track.track_id}")
@@ -300,9 +290,9 @@ async def test_the_romanian_page_covers_the_main_screen_about_and_export(
             "Mâner pentru începutul secțiunii"
         )
         user.find(marker="section-in").trigger("change", "0:10.000")
-        await asyncio.sleep(0)
+        await settle_ui()
         user.find(marker="section-out").trigger("change", "0:20.000")
-        await asyncio.sleep(0)
+        await settle_ui()
         user.find(marker="section-export").click()
         await user.should_see(marker="export-sheet")
         await user.should_see("Export secțiune")
@@ -315,11 +305,11 @@ async def test_the_romanian_page_covers_the_main_screen_about_and_export(
         assert _only(user, "pitch-speed-value").text == "100%"
         await user.should_see("Setează transpunerea sau viteza pentru a randa un set nou.")
         user.find(marker="pitch-speed-preset-90").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         assert _only(user, "pitch-speed-value").text == "90%"
         assert _only(user, "pitch-primary").text == "Randează 90%"
         user.find(marker="pitch-speed-preset-100").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         user.find(marker="export-action").click()
 
         await user.should_see(marker="export-sheet")
@@ -344,22 +334,21 @@ async def test_the_romanian_render_versions_compose_their_pair_labels(
     async for user, workspace_page in _open_page(harness):
         harness.dialog._selections = [(str(harness.source_file("Song.wav")),)]
         user.find(marker="add-audio").click()
-        await _finish_jobs(harness, user, workspace_page)
+        await finish_jobs(harness, user, workspace_page)
         track = harness.service.snapshot().tracks[0]
 
         pitched = harness.add_render(track.source_id, semitones=3, speed_percent=90)
         slowed = harness.add_render(track.source_id, semitones=0, speed_percent=90)
-        with user:
-            workspace_page.poll()
-        await user.should_see(marker=f"track-row-{track.track_id}")
+        await poll_page(user, workspace_page)
+        await user.should_see(marker=f"track-row-{track.track_id}", retries=SEE_RETRIES)
         user.find(marker=f"track-row-{track.track_id}").click()
-        await user.should_see(marker=f"output-tab-{slowed}")
+        await user.should_see(marker=f"output-tab-{slowed}", retries=SEE_RETRIES)
 
         assert _only(user, f"output-tab-{pitched}").text == "+3 · 90%"
         assert _only(user, f"output-tab-{slowed}").text == "90%"
 
         user.find(marker=f"output-tab-{pitched}").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         assert _only(user, "now-playing").text == "Master · +3 · 90%"
         assert _only(user, "output-label-master").text == "Master"
         assert {item.text for item in user.find(marker="output-badge-master").elements} == {
@@ -368,7 +357,7 @@ async def test_the_romanian_render_versions_compose_their_pair_labels(
         }
 
         user.find(marker=f"output-tab-{slowed}").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         assert _only(user, "now-playing").text == "Master · 90%"
         assert {item.text for item in user.find(marker="output-badge-master").elements} == {"90%"}
 
@@ -383,7 +372,7 @@ async def test_the_romanian_mixer_renders_its_terms_and_accessible_names(
     async for user, workspace_page in _open_page(harness):
         harness.dialog._selections = [(str(harness.source_file("Song.wav")),)]
         user.find(marker="add-audio").click()
-        await _finish_jobs(harness, user, workspace_page)
+        await finish_jobs(harness, user, workspace_page)
         track = harness.service.snapshot().tracks[0]
         harness.add_separation(track.source_id)
 
@@ -430,11 +419,11 @@ async def test_the_romanian_mixer_renders_its_terms_and_accessible_names(
         assert _only(user, "export-confirm").props["aria-label"] == "Exportă"
 
         user.find(marker="export-cancel").click()
-        await user.should_not_see(marker="export-sheet", retries=20)
+        await user.should_not_see(marker="export-sheet", retries=NOT_SEE_RETRIES)
         for role in FOUR_STEMS:
             user.find(marker=f"mixer-mute-{role}").click()
-            await asyncio.sleep(0)
+            await settle_ui()
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         assert _only(user, "export-mixdown-nothing-audible").text == "Nimic nu este audibil"
         assert _only(user, "export-confirm").enabled is False

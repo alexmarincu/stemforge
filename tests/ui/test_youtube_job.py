@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 from media_fake import FakeMedia
 from nicegui.testing.user_simulation import user_simulation
+from waits import SEE_RETRIES, finish_jobs, poll_page, wait_until
 
 from stemforge import errors
 from stemforge.application import ServiceEngines, WorkspaceService
@@ -173,23 +174,6 @@ async def _open_page(harness: Harness):
         await simulation.__aexit__(None, None, None)
 
 
-async def _finish_jobs(
-    harness: Harness,
-    user,
-    workspace_page: page.WorkspacePage,
-    *,
-    expected_jobs: int | None = None,
-) -> None:
-    for _ in range(300):
-        jobs = harness.runner.jobs()
-        if jobs and (expected_jobs is None or len(jobs) >= expected_jobs):
-            break
-        await asyncio.sleep(0.01)
-    assert await asyncio.to_thread(harness.runner.wait_idle, 10) is True
-    with user:
-        workspace_page.poll()
-
-
 async def test_a_valid_url_submits_and_reports_in_the_job_bar(harness: Harness) -> None:
     harness.service.accept_youtube_notice()
     gate = harness.youtube.block_resolve()
@@ -199,16 +183,15 @@ async def test_a_valid_url_submits_and_reports_in_the_job_bar(harness: Harness) 
         user.find(marker="youtube-import").click()
         assert await asyncio.to_thread(harness.youtube.resolve_started.wait, 5) is True
 
-        with user:
-            workspace_page.poll()
-        await user.should_see(marker="job-bar")
-        await user.should_see("Importing")
-        await user.should_see("Checking video")
+        await poll_page(user, workspace_page)
+        await user.should_see(marker="job-bar", retries=SEE_RETRIES)
+        await user.should_see("Importing", retries=SEE_RETRIES)
+        await user.should_see("Checking video", retries=SEE_RETRIES)
         assert next(iter(user.find(marker="youtube-url").elements)).enabled is False
         assert [job.kind.value for job in harness.runner.jobs()] == ["import_youtube"]
 
         gate.set()
-        await _finish_jobs(harness, user, workspace_page)
+        await finish_jobs(harness, user, workspace_page)
 
         await user.should_not_see(marker="job-bar")
         await user.should_see(marker="track-detail")
@@ -259,14 +242,13 @@ async def test_the_politeness_wait_is_injected_and_visible_in_the_job_bar(
             user.find(marker="youtube-import").click()
             assert await asyncio.to_thread(wait_started.wait, 5) is True
 
-            with user:
-                workspace_page.poll()
-            await user.should_see(marker="job-bar")
-            await user.should_see("Checking video")
-            await user.should_see("Waiting for YouTube · 5 s")
+            await poll_page(user, workspace_page)
+            await user.should_see(marker="job-bar", retries=SEE_RETRIES)
+            await user.should_see("Checking video", retries=SEE_RETRIES)
+            await user.should_see("Waiting for YouTube · 5 s", retries=SEE_RETRIES)
 
             release.set()
-            await _finish_jobs(harness, user, workspace_page)
+            await finish_jobs(harness, user, workspace_page)
             await user.should_not_see(marker="job-bar")
             await user.should_see(marker="track-detail")
     finally:
@@ -284,7 +266,7 @@ async def test_a_failed_import_shows_the_coded_copy(harness: Harness) -> None:
     async for user, workspace_page in _open_page(harness):
         user.find(marker="youtube-url").type(VALID_URL)
         user.find(marker="youtube-import").click()
-        await _finish_jobs(harness, user, workspace_page)
+        await finish_jobs(harness, user, workspace_page)
 
         await user.should_see(marker="import-error")
         await user.should_see(AGE_HEADLINE)
@@ -310,7 +292,7 @@ async def test_a_retryable_failure_resubmits_the_same_url(harness: Harness) -> N
     async for user, workspace_page in _open_page(harness):
         user.find(marker="youtube-url").type(VALID_URL)
         user.find(marker="youtube-import").click()
-        await _finish_jobs(harness, user, workspace_page)
+        await finish_jobs(harness, user, workspace_page)
 
         await user.should_see(marker="import-error")
         await user.should_see("No connection.")
@@ -319,7 +301,7 @@ async def test_a_retryable_failure_resubmits_the_same_url(harness: Harness) -> N
 
         harness.youtube.fail = None
         user.find(marker="import-retry").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         await user.should_not_see(marker="import-error")
         await user.should_see(marker="track-detail")
@@ -338,7 +320,7 @@ async def test_the_toggle_hides_the_row_but_local_import_still_works(harness: Ha
         await user.should_see(marker="dropzone")
 
         user.find(marker="add-audio").click()
-        await _finish_jobs(harness, user, workspace_page)
+        await finish_jobs(harness, user, workspace_page)
 
         await user.should_see("Local Song")
         await user.should_see(marker="track-detail")
@@ -359,8 +341,8 @@ async def test_clear_youtube_cache_is_a_settings_action(harness: Harness) -> Non
         await user.should_see("2.0 MB")
 
         user.find(marker="clear-youtube-cache").click()
-        await asyncio.sleep(0.1)
+        await wait_until(lambda: not cache.exists(), message="the YouTube cache was not cleared")
 
         assert not cache.exists()
-        await user.should_see("0.0 MB")
-        await user.should_see("YouTube cache cleared (2.0 MB).")
+        await user.should_see("0.0 MB", retries=SEE_RETRIES)
+        await user.should_see("YouTube cache cleared (2.0 MB).", retries=SEE_RETRIES)

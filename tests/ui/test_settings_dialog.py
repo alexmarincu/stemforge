@@ -13,6 +13,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from element_queries import is_enabled_if_present
 from settings_about_harness import (
     FailingOpener,
     Harness,
@@ -22,6 +23,7 @@ from settings_about_harness import (
     open_page,
     open_settings,
 )
+from waits import settle_ui, wait_until
 
 from stemforge import errors, i18n
 from stemforge.domain.export_template import DEFAULT_EXPORT_FILENAME_TEMPLATE
@@ -47,11 +49,10 @@ def harness(tmp_path: Path) -> Iterator[Harness]:
 
 async def _wait_until_enabled(user, marker: str) -> None:
     """The modal re-enables storage controls on its own poll; wait for that state."""
-    for _ in range(50):
-        if is_enabled(user, marker):
-            return
-        await asyncio.sleep(0.02)
-    raise AssertionError(f"{marker} stayed disabled")
+    await wait_until(
+        lambda: is_enabled_if_present(user, marker) is True,
+        message=f"{marker} stayed disabled",
+    )
 
 
 def _storage_row_labels(user) -> list[str]:
@@ -262,7 +263,7 @@ async def test_typing_a_valid_template_persists_it_and_updates_the_preview(
         await open_settings(user)
 
         user.find(marker="export-template-input").clear().type("{track}[ ({output})]")
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert harness.settings.export_filename_template == "{track}[ ({output})]"
         assert SettingsStore(harness.paths).export_filename_template == "{track}[ ({output})]"
@@ -271,7 +272,7 @@ async def test_typing_a_valid_template_persists_it_and_updates_the_preview(
         await user.should_not_see(marker="export-template-error")
 
         user.find(marker="settings-close").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         await open_settings(user)
         assert only_element(user, "export-template-input").value == "{track}[ ({output})]"
         assert only_element(user, "export-template-preview-shifted_speed_stem").text == (
@@ -285,10 +286,10 @@ async def test_an_invalid_template_shows_the_error_and_keeps_the_last_valid_valu
     async for user, _workspace_page in open_page(harness):
         await open_settings(user)
         user.find(marker="export-template-input").clear().type("{track}[ ({output})]")
-        await asyncio.sleep(0)
+        await settle_ui()
 
         user.find(marker="export-template-input").clear().type("{artist}")
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert harness.settings.export_filename_template == "{track}[ ({output})]"
         error = only_element(user, "export-template-error")
@@ -299,7 +300,7 @@ async def test_an_invalid_template_shows_the_error_and_keeps_the_last_valid_valu
         assert only_element(user, "export-template-preview-stem").text == ("Example Track (Vocals)")
 
         user.find(marker="settings-close").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         await open_settings(user)
         assert only_element(user, "export-template-input").value == "{track}[ ({output})]"
         await user.should_not_see(marker="export-template-error")
@@ -309,11 +310,11 @@ async def test_reset_restores_and_persists_the_shipped_default(harness: Harness)
     async for user, _workspace_page in open_page(harness):
         await open_settings(user)
         user.find(marker="export-template-input").clear().type("{output} - {track}")
-        await asyncio.sleep(0)
+        await settle_ui()
         assert harness.settings.export_filename_template == "{output} - {track}"
 
         user.find(marker="export-template-reset").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert harness.settings.export_filename_template == DEFAULT_EXPORT_FILENAME_TEMPLATE
         assert only_element(user, "export-template-input").value == (
@@ -321,7 +322,7 @@ async def test_reset_restores_and_persists_the_shipped_default(harness: Harness)
         )
         assert only_element(user, "export-template-preview-stem").text == ("Example Track - Vocals")
         user.find(marker="settings-close").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         await open_settings(user)
         assert only_element(user, "export-template-input").value == (
             DEFAULT_EXPORT_FILENAME_TEMPLATE
@@ -354,7 +355,7 @@ async def test_the_preview_section_uses_the_selected_tracks_committed_boundaries
         assert _preview_rows(user)["section"] == ("Local Song [0m00.000s-0m01.000s]")
 
         user.find(marker="export-template-input").clear().type("{track}[ {section}]")
-        await asyncio.sleep(0)
+        await settle_ui()
         assert only_element(user, "export-template-preview-section").text == (
             "Local Song [0m00.000s-0m01.000s]"
         )
@@ -405,7 +406,7 @@ async def test_the_export_copy_renders_in_romanian(harness: Harness) -> None:
             "Stem transpus și încetinit"
         )
         user.find(marker="export-template-input").clear().type("{artist}")
-        await asyncio.sleep(0)
+        await settle_ui()
         assert only_element(user, "export-template-error").text == ("Token necunoscut: {artist}.")
 
 
@@ -618,7 +619,7 @@ async def test_the_keyboard_shortcuts_switch_defaults_on_and_persists_off(
         assert only_element(user, "shortcut-state").props["data-enabled"] == "false"
 
         user.find(marker="settings-close").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         user.find(marker="open-settings").click()
         await user.should_see(marker="settings-dialog")
         assert only_element(user, "shortcuts-toggle").value is False

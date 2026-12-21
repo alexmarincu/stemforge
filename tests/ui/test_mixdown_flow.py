@@ -11,15 +11,29 @@ import asyncio
 import hashlib
 import json
 import threading
-import time
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from element_queries import (
+    default_name,
+    format_is_active,
+    normalize_state,
+    section_values,
+)
 from media_fake import FakeMedia
 from nicegui.testing.user_simulation import user_simulation
+from waits import (
+    NOT_SEE_RETRIES,
+    SEE_RETRIES,
+    finish_jobs,
+    poll_page,
+    settle_ui,
+    wait_for_mix,
+    wait_until,
+)
 
 from stemforge import errors, i18n
 from stemforge.application import ServiceEngines, WorkspaceService
@@ -268,25 +282,6 @@ async def _open_page(harness: Harness):
         await simulation.__aexit__(None, None, None)
 
 
-async def _finish_jobs(
-    harness: Harness,
-    user,
-    workspace_page: page.WorkspacePage,
-    *,
-    expected_jobs: int | None = None,
-) -> None:
-    for _ in range(400):
-        jobs = harness.runner.jobs()
-        if jobs and (expected_jobs is None or len(jobs) >= expected_jobs):
-            break
-        await asyncio.sleep(0)
-    else:
-        raise AssertionError(f"no Job reached the runner (expected {expected_jobs})")
-    assert await asyncio.to_thread(harness.runner.wait_idle, 15) is True
-    with user:
-        workspace_page.poll()
-
-
 async def _import(
     harness: Harness,
     user,
@@ -295,11 +290,11 @@ async def _import(
 ) -> str:
     harness.open_dialog._selections = [(str(harness.source_file(name)),)]
     user.find(marker="add-audio").click()
-    await _finish_jobs(harness, user, workspace_page, expected_jobs=1)
+    await finish_jobs(harness, user, workspace_page, expected_jobs=1)
     track = harness.service.snapshot().tracks[0]
-    await user.should_see(marker=f"track-row-{track.track_id}")
+    await user.should_see(marker=f"track-row-{track.track_id}", retries=SEE_RETRIES)
     user.find(marker=f"track-row-{track.track_id}").click()
-    await user.should_see(marker="track-detail")
+    await user.should_see(marker="track-detail", retries=SEE_RETRIES)
     return track.track_id
 
 
@@ -334,37 +329,19 @@ async def _set_section(
     end: str = "0:20.000",
 ) -> None:
     user.find(marker="section-in").trigger("change", start)
-    await asyncio.sleep(0)
+    await settle_ui()
     user.find(marker="section-out").trigger("change", end)
-    await asyncio.sleep(0)
-
-
-def _section_state(user) -> tuple[str, str, str]:
-    return (
-        str(_only(user, "section-in").props.get("value", "")),
-        str(_only(user, "section-out").props.get("value", "")),
-        _only(user, "section-length").text,
-    )
-
-
-async def _wait_mix(harness: Harness, timeout: float = 5.0):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        target = harness.service.mix_preview_target(harness.service.snapshot().tracks[0].track_id)
-        if target.status != "rendering":
-            return target
-        await asyncio.sleep(0.01)
-    raise AssertionError("the Mixer render did not settle")
+    await settle_ui()
 
 
 async def _set_gain(user, role: str, value: float) -> None:
     _only(user, f"mixer-gain-{role}").set_value(value)
-    await asyncio.sleep(0)
+    await settle_ui()
 
 
 async def _click_toggle(user, marker: str) -> None:
     user.find(marker=marker).click()
-    await asyncio.sleep(0)
+    await settle_ui()
 
 
 def _export_job(harness: Harness):
@@ -377,12 +354,11 @@ def _active_formats(user, formats: Sequence[ExportFormat]) -> set[ExportFormat]:
     }
 
 
-async def _with_separation(harness: Harness, user, workspace_page, track_id: str) -> str:
+async def _with_separation(harness: Harness, user, track_id: str) -> str:
     source_id = harness.service.snapshot().tracks[0].source_id
     harness.add_separation(source_id)
-    with user:
-        workspace_page.poll()
-    await user.should_see(marker="mixer-export")
+    user.find(marker=f"track-row-{track_id}").click()
+    await user.should_see(marker="mixer-export", retries=SEE_RETRIES)
     return source_id
 
 
@@ -391,11 +367,11 @@ async def test_a_section_mixdown_shows_its_facts_and_writes_that_span(
 ) -> None:
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
-        await _with_separation(harness, user, workspace_page, track_id)
+        await _with_separation(harness, user, track_id)
         await _set_section(user)
 
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         assert _only(user, "export-section-in").text == "0:10.000"
         assert _only(user, "export-section-out").text == "0:20.000"
         assert _only(user, "export-section-length").text == "0:10.000"
@@ -409,8 +385,8 @@ async def test_a_section_mixdown_shows_its_facts_and_writes_that_span(
         destination.mkdir()
         harness.save_backend.results = [str(destination / "Span.wav")]
         user.find(marker="export-confirm").click()
-        await user.should_not_see(marker="export-sheet", retries=20)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await user.should_not_see(marker="export-sheet", retries=NOT_SEE_RETRIES)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         manifest = json.loads(_export_job(harness).result_keys["manifest"])
         assert manifest["section"] == {
@@ -425,7 +401,7 @@ async def test_the_section_is_frozen_at_confirm_and_editing_it_cannot_move_the_j
 ) -> None:
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
-        await _with_separation(harness, user, workspace_page, track_id)
+        await _with_separation(harness, user, track_id)
         await _set_section(user)
         gate = harness.media.block_mixing()
         harness.media.mix_started.clear()
@@ -435,18 +411,20 @@ async def test_the_section_is_frozen_at_confirm_and_editing_it_cannot_move_the_j
         harness.save_backend.results = [str(destination / suggested)]
 
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         assert _only(user, "export-default-name").text == suggested
         user.find(marker="export-confirm").click()
-        await user.should_not_see(marker="export-sheet", retries=20)
+        await user.should_not_see(marker="export-sheet", retries=NOT_SEE_RETRIES)
         # Stage one is held open, so the queued Job has not read the Section.
         assert await asyncio.to_thread(harness.media.mix_started.wait, 5)
         await _set_section(user, start="0:30.000", end="0:40.000")
         user.find(marker="section-clear").click()
-        await asyncio.sleep(0)
-        assert _section_state(user) == ("", "", "—")
+        await wait_until(
+            lambda user=user: section_values(user) == ("", "", "—"),
+            message="the Section did not clear",
+        )
         gate.set()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         final = destination / suggested
         assert final.is_file()
@@ -465,7 +443,7 @@ async def test_retry_after_a_section_failure_reuses_the_frozen_span(
 ) -> None:
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
-        await _with_separation(harness, user, workspace_page, track_id)
+        await _with_separation(harness, user, track_id)
         await _set_section(user)
         destination = harness.root / "exports"
         destination.mkdir()
@@ -478,22 +456,24 @@ async def test_retry_after_a_section_failure_reuses_the_frozen_span(
         harness.save_backend.results = [str(destination / suggested)]
 
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         user.find(marker="export-confirm").click()
-        await user.should_not_see(marker="export-sheet", retries=20)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await user.should_not_see(marker="export-sheet", retries=NOT_SEE_RETRIES)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
-        await user.should_see(marker="export-failure", retries=20)
+        await user.should_see(marker="export-failure", retries=SEE_RETRIES)
         assert not (destination / suggested).exists()
         assert len(harness.save_backend.calls) == 1
 
         harness.media.encode_error = None
         await _set_section(user, start="0:30.000", end="0:40.000")
         user.find(marker="section-clear").click()
-        await asyncio.sleep(0)
-        assert _section_state(user) == ("", "", "—")
+        await wait_until(
+            lambda user=user: section_values(user) == ("", "", "—"),
+            message="the Section did not clear",
+        )
         user.find(marker="export-retry").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=3)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=3)
 
         final = destination / suggested
         assert final.is_file()
@@ -516,7 +496,7 @@ async def test_a_version_without_stems_has_no_mixdown_action(harness: Harness) -
         assert _count(user, "mixer-card") == 0
         assert _count(user, "mixer-export") == 0
 
-        await _with_separation(harness, user, workspace_page, track_id)
+        await _with_separation(harness, user, track_id)
         action = _only(user, "mixer-export")
         assert action.props["aria-label"] == i18n.t("page.mixer_export_mixdown")
         assert "sf-control" in action.classes
@@ -531,28 +511,34 @@ async def test_the_per_track_format_is_shared_with_the_export_sheet(
 
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
-        await _with_separation(harness, user, workspace_page, track_id)
+        await _with_separation(harness, user, track_id)
 
         user.find(marker="export-action").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         user.find(marker="export-format-flac24").click()
-        await asyncio.sleep(0)
+        await wait_until(
+            lambda user=user: format_is_active(user, ExportFormat.FLAC24),
+            message="the export format did not switch to FLAC",
+        )
         assert _active_formats(user, formats) == {ExportFormat.FLAC24}
         user.find(marker="export-cancel").click()
-        await user.should_not_see(marker="export-sheet", retries=20)
+        await user.should_not_see(marker="export-sheet", retries=NOT_SEE_RETRIES)
 
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         assert _active_formats(user, formats) == {ExportFormat.FLAC24}
         assert _only(user, "export-default-name").text == "Song - Mixdown.flac"
         user.find(marker="export-format-mp3_320").click()
-        await asyncio.sleep(0)
+        await wait_until(
+            lambda user=user: format_is_active(user, ExportFormat.MP3_320),
+            message="the export format did not switch to MP3",
+        )
         assert _active_formats(user, formats) == {ExportFormat.MP3_320}
         user.find(marker="export-cancel").click()
-        await user.should_not_see(marker="export-sheet", retries=20)
+        await user.should_not_see(marker="export-sheet", retries=NOT_SEE_RETRIES)
 
         user.find(marker="export-action").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         assert _active_formats(user, formats) == {ExportFormat.MP3_320}
         assert _only(user, "export-default-name").text == "Song.mp3"
 
@@ -562,7 +548,7 @@ async def test_retry_after_a_failure_reuses_the_frozen_snapshot(
 ) -> None:
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
-        await _with_separation(harness, user, workspace_page, track_id)
+        await _with_separation(harness, user, track_id)
         await _set_gain(user, "vocals", 3.0)
         destination = harness.root / "exports"
         destination.mkdir()
@@ -574,24 +560,27 @@ async def test_retry_after_a_failure_reuses_the_frozen_snapshot(
         harness.save_backend.results = [str(destination / "Frozen.flac")]
 
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         user.find(marker="export-format-flac24").click()
-        await asyncio.sleep(0)
+        await wait_until(
+            lambda user=user: format_is_active(user, ExportFormat.FLAC24),
+            message="the export format did not switch to FLAC",
+        )
         user.find(marker="export-confirm").click()
-        await user.should_not_see(marker="export-sheet", retries=20)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await user.should_not_see(marker="export-sheet", retries=NOT_SEE_RETRIES)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
-        await user.should_see(marker="export-failure", retries=20)
+        await user.should_see(marker="export-failure", retries=SEE_RETRIES)
         assert not (destination / "Frozen.flac").exists()
 
         harness.media.encode_error = None
         await _set_gain(user, "vocals", -6.0)
         user.find(marker="export-retry").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=3)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=3)
 
         final = destination / "Frozen.flac"
         assert final.is_file()
-        await user.should_see(marker="export-success", retries=20)
+        await user.should_see(marker="export-success", retries=SEE_RETRIES)
         exports = [job for job in harness.runner.jobs() if job.kind.value == "export"]
         assert len(exports) == 2
         assert {job.state.value for job in exports} == {"failed", "succeeded"}
@@ -613,7 +602,7 @@ async def test_choosing_another_location_reopens_with_the_same_snapshot(
 ) -> None:
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
-        await _with_separation(harness, user, workspace_page, track_id)
+        await _with_separation(harness, user, track_id)
         await _set_gain(user, "vocals", 3.0)
         blocked = harness.root / "blocked"
         blocked.mkdir()
@@ -625,11 +614,11 @@ async def test_choosing_another_location_reopens_with_the_same_snapshot(
         harness.save_backend.results = [str(blocked / "Locked.wav")]
 
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         user.find(marker="export-confirm").click()
-        await user.should_not_see(marker="export-sheet", retries=20)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
-        await user.should_see(marker="export-choose-folder", retries=20)
+        await user.should_not_see(marker="export-sheet", retries=NOT_SEE_RETRIES)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await user.should_see(marker="export-choose-folder", retries=SEE_RETRIES)
         assert not (blocked / "Locked.wav").exists()
 
         harness.media.encode_error = None
@@ -642,8 +631,8 @@ async def test_choosing_another_location_reopens_with_the_same_snapshot(
         free.mkdir()
         harness.save_backend.results = [str(free / "Free.wav")]
         user.find(marker="export-confirm").click()
-        await user.should_not_see(marker="export-sheet", retries=20)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=3)
+        await user.should_not_see(marker="export-sheet", retries=NOT_SEE_RETRIES)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=3)
 
         assert (free / "Free.wav").is_file()
         exports = [job for job in harness.runner.jobs() if job.kind.value == "export"]
@@ -655,12 +644,12 @@ async def test_choosing_another_location_reopens_with_the_same_snapshot(
 async def test_cancelling_the_native_dialog_starts_no_job(harness: Harness) -> None:
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
-        await _with_separation(harness, user, workspace_page, track_id)
+        await _with_separation(harness, user, track_id)
         harness.save_backend.results = [None]
         harness.save_backend.requested.clear()
 
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         user.find(marker="export-confirm").click()
         assert await asyncio.to_thread(harness.save_backend.requested.wait, 5)
 
@@ -668,19 +657,19 @@ async def test_cancelling_the_native_dialog_starts_no_job(harness: Harness) -> N
         await user.should_see(marker="export-sheet")
         assert _enabled(user, "export-confirm") is True
         user.find(marker="export-cancel").click()
-        await user.should_not_see(marker="export-sheet", retries=20)
+        await user.should_not_see(marker="export-sheet", retries=NOT_SEE_RETRIES)
 
 
 async def test_a_mixdown_name_with_no_base_is_refused(harness: Harness) -> None:
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
-        await _with_separation(harness, user, workspace_page, track_id)
+        await _with_separation(harness, user, track_id)
         destination = harness.root / "exports"
         destination.mkdir()
         harness.save_backend.results = [str(destination / ".flac")]
 
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         user.find(marker="export-confirm").click()
         await user.should_see(i18n.t("common.file_name_required"))
 
@@ -695,7 +684,7 @@ async def test_cancelling_the_mixdown_job_leaves_no_file_or_partial(
 ) -> None:
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
-        await _with_separation(harness, user, workspace_page, track_id)
+        await _with_separation(harness, user, track_id)
         gate = threading.Event()
         harness.media.encode_gate = gate
         harness.media.encode_started.clear()
@@ -704,50 +693,54 @@ async def test_cancelling_the_mixdown_job_leaves_no_file_or_partial(
         harness.save_backend.results = [str(destination / "Song - Mixdown.wav")]
 
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         user.find(marker="export-confirm").click()
-        await user.should_not_see(marker="export-sheet", retries=20)
+        await user.should_not_see(marker="export-sheet", retries=NOT_SEE_RETRIES)
         assert await asyncio.to_thread(harness.media.encode_started.wait, 5)
-        with user:
-            workspace_page.poll()
-        await user.should_see(marker="job-bar", retries=20)
+        await poll_page(user, workspace_page)
+        await user.should_see(marker="job-bar", retries=SEE_RETRIES)
         user.find(marker="cancel-job").click()
         gate.set()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         export_jobs = [job for job in harness.runner.jobs() if job.kind.value == "export"]
         assert [job.state.value for job in export_jobs] == ["cancelled"]
         assert list(destination.iterdir()) == []
         _assert_no_partial(destination)
         assert list(harness.artifacts.staging_dir.iterdir()) == []
-        await user.should_see(i18n.t("page.export_cancelled"), retries=20)
+        await user.should_see(i18n.t("page.export_cancelled"), retries=SEE_RETRIES)
 
 
 async def test_two_formats_for_one_balance_write_two_files(harness: Harness) -> None:
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
-        await _with_separation(harness, user, workspace_page, track_id)
+        await _with_separation(harness, user, track_id)
         destination = harness.root / "exports"
         destination.mkdir()
 
         harness.save_backend.results = [str(destination / "Take.wav")]
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         assert _only(user, "export-default-name").text == "Song - Mixdown.wav"
         assert _count(user, "export-mixdown-clipping") == 0
         user.find(marker="export-confirm").click()
-        await user.should_not_see(marker="export-sheet", retries=20)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await user.should_not_see(marker="export-sheet", retries=NOT_SEE_RETRIES)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         harness.save_backend.results = [str(destination / "Take.flac")]
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         user.find(marker="export-format-flac24").click()
-        await asyncio.sleep(0)
-        assert _only(user, "export-default-name").text == "Song - Mixdown.flac"
+        await wait_until(
+            lambda user=user: (
+                format_is_active(user, ExportFormat.FLAC24)
+                and default_name(user) == "Song - Mixdown.flac"
+            ),
+            message="the Mixdown export name did not follow the format rerender",
+        )
         user.find(marker="export-confirm").click()
-        await user.should_not_see(marker="export-sheet", retries=20)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=3)
+        await user.should_not_see(marker="export-sheet", retries=NOT_SEE_RETRIES)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=3)
 
         assert (destination / "Take.wav").is_file()
         assert (destination / "Take.flac").is_file()
@@ -759,7 +752,7 @@ async def test_an_existing_name_gets_a_suffix_and_is_never_overwritten(
 ) -> None:
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
-        await _with_separation(harness, user, workspace_page, track_id)
+        await _with_separation(harness, user, track_id)
         destination = harness.root / "exports"
         destination.mkdir()
         existing = destination / "Take.wav"
@@ -767,10 +760,10 @@ async def test_an_existing_name_gets_a_suffix_and_is_never_overwritten(
 
         harness.save_backend.results = [str(existing)]
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         user.find(marker="export-confirm").click()
-        await user.should_not_see(marker="export-sheet", retries=20)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await user.should_not_see(marker="export-sheet", retries=NOT_SEE_RETRIES)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         assert existing.read_bytes() == b"keep me"
         written = destination / "Take (2).wav"
@@ -784,17 +777,16 @@ async def test_a_positive_post_gain_peak_warns_and_never_blocks(
 ) -> None:
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
-        await _with_separation(harness, user, workspace_page, track_id)
+        await _with_separation(harness, user, track_id)
         harness.media.mix_peak_dbfs = 3.0
         user.find(marker="mixer-toggle").click()
-        target = await _wait_mix(harness)
+        target = await wait_for_mix(harness, track_id)
         assert target.clip_peak_dbfs == 3.0
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
 
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
-        await user.should_see(marker="export-mixdown-clipping")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
+        await user.should_see(marker="export-mixdown-clipping", retries=SEE_RETRIES)
         await user.should_see(i18n.t("export.mixdown.clipping"))
         assert _only(user, "export-normalize").value is False
         assert _count(user, "export-mixdown-normalize-note") == 0
@@ -804,8 +796,8 @@ async def test_a_positive_post_gain_peak_warns_and_never_blocks(
         destination.mkdir()
         harness.save_backend.results = [str(destination / "Clipped.wav")]
         user.find(marker="export-confirm").click()
-        await user.should_not_see(marker="export-sheet", retries=20)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await user.should_not_see(marker="export-sheet", retries=NOT_SEE_RETRIES)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
         assert (destination / "Clipped.wav").is_file()
 
 
@@ -814,14 +806,13 @@ async def test_a_sheet_opened_during_a_pending_replacement_shows_no_stale_warnin
 ) -> None:
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
-        await _with_separation(harness, user, workspace_page, track_id)
+        await _with_separation(harness, user, track_id)
         harness.media.mix_peak_dbfs = 3.0
         user.find(marker="mixer-toggle").click()
-        target = await _wait_mix(harness)
+        target = await wait_for_mix(harness, track_id)
         assert target.clip_peak_dbfs == 3.0
-        with user:
-            workspace_page.poll()
-        await user.should_see(marker="mixer-badge-clipping")
+        await poll_page(user, workspace_page)
+        await user.should_see(marker="mixer-badge-clipping", retries=SEE_RETRIES)
 
         gate = harness.media.block_mixing()
         await _set_gain(user, "vocals", -6)
@@ -830,11 +821,11 @@ async def test_a_sheet_opened_during_a_pending_replacement_shows_no_stale_warnin
         assert _count(user, "mixer-badge-clipping") == 0
 
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         assert _count(user, "export-mixdown-clipping") == 0
         assert _only(user, "export-mixdown-gain-vocals").text == formatting.format_gain_db(-6.0)
         gate.set()
-        await _wait_mix(harness)
+        await wait_for_mix(harness, track_id)
 
 
 async def test_a_failed_replacement_shows_no_warning_for_the_new_balance(
@@ -842,27 +833,27 @@ async def test_a_failed_replacement_shows_no_warning_for_the_new_balance(
 ) -> None:
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
-        await _with_separation(harness, user, workspace_page, track_id)
+        await _with_separation(harness, user, track_id)
         harness.media.mix_peak_dbfs = 3.0
         user.find(marker="mixer-toggle").click()
-        target = await _wait_mix(harness)
+        target = await wait_for_mix(harness, track_id)
         assert target.clip_peak_dbfs == 3.0
-        with user:
-            workspace_page.poll()
-        await user.should_see(marker="mixer-badge-clipping")
+        await poll_page(user, workspace_page)
+        await user.should_see(marker="mixer-badge-clipping", retries=SEE_RETRIES)
 
         harness.media.fail_mix = StemForgeError(errors.MEDIA_ENCODE_FAILED, "forced mix failure")
         user.find(marker="mixer-mute-vocals").click()
-        await asyncio.sleep(0)
-        failed = await _wait_mix(harness)
-
-        assert failed.status == "failed"
-        with user:
-            workspace_page.poll()
+        await wait_until(
+            lambda track_id=track_id: (
+                harness.service.mix_preview_target(track_id).status == "failed"
+            ),
+            message="the replacement Mixer render did not fail",
+        )
+        await poll_page(user, workspace_page)
         assert _count(user, "mixer-badge-clipping") == 0
 
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         assert _count(user, "export-mixdown-clipping") == 0
 
 
@@ -871,13 +862,12 @@ async def test_choosing_another_location_keeps_the_frozen_identity_for_the_warni
 ) -> None:
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
-        await _with_separation(harness, user, workspace_page, track_id)
+        await _with_separation(harness, user, track_id)
         harness.media.mix_peak_dbfs = 3.0
         user.find(marker="mixer-toggle").click()
-        target = await _wait_mix(harness)
+        target = await wait_for_mix(harness, track_id)
         assert target.clip_peak_dbfs == 3.0
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
 
         destination = harness.root / "exports"
         destination.mkdir()
@@ -888,12 +878,12 @@ async def test_choosing_another_location_keeps_the_frozen_identity_for_the_warni
             retryable=True,
         )
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
-        await user.should_see(marker="export-mixdown-clipping")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
+        await user.should_see(marker="export-mixdown-clipping", retries=SEE_RETRIES)
         user.find(marker="export-confirm").click()
-        await user.should_not_see(marker="export-sheet", retries=20)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
-        await user.should_see(marker="export-failure", retries=20)
+        await user.should_not_see(marker="export-sheet", retries=NOT_SEE_RETRIES)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await user.should_see(marker="export-failure", retries=SEE_RETRIES)
 
         gate = harness.media.block_mixing()
         await _set_gain(user, "vocals", -6)
@@ -901,10 +891,10 @@ async def test_choosing_another_location_keeps_the_frozen_identity_for_the_warni
 
         user.find(marker="export-choose-folder").click()
         await user.should_see(marker="export-sheet")
-        await user.should_see(marker="export-mixdown-clipping")
+        await user.should_see(marker="export-mixdown-clipping", retries=SEE_RETRIES)
         assert _only(user, "export-mixdown-gain-vocals").text == formatting.format_gain_db(0.0)
         gate.set()
-        await _wait_mix(harness)
+        await wait_for_mix(harness, track_id)
 
 
 async def test_turning_the_mixer_off_and_quieting_the_balance_shows_no_warning(
@@ -912,23 +902,22 @@ async def test_turning_the_mixer_off_and_quieting_the_balance_shows_no_warning(
 ) -> None:
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
-        await _with_separation(harness, user, workspace_page, track_id)
+        await _with_separation(harness, user, track_id)
         harness.media.mix_peak_dbfs = 3.0
         user.find(marker="mixer-toggle").click()
-        target = await _wait_mix(harness)
+        target = await wait_for_mix(harness, track_id)
         assert target.clip_peak_dbfs == 3.0
-        with user:
-            workspace_page.poll()
-        await user.should_see(marker="mixer-badge-clipping")
+        await poll_page(user, workspace_page)
+        await user.should_see(marker="mixer-badge-clipping", retries=SEE_RETRIES)
 
         user.find(marker="mixer-toggle").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         user.find(marker="mixer-mute-vocals").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert _count(user, "mixer-badge-clipping") == 0
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         assert _count(user, "export-mixdown-clipping") == 0
 
 
@@ -937,10 +926,10 @@ async def test_the_mixdown_sheet_offers_peak_normalize_off_by_default(
 ) -> None:
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
-        await _with_separation(harness, user, workspace_page, track_id)
+        await _with_separation(harness, user, track_id)
 
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
 
         checkbox = _only(user, "export-normalize")
         assert checkbox.value is False
@@ -949,15 +938,25 @@ async def test_the_mixdown_sheet_offers_peak_normalize_off_by_default(
         assert _count(user, "export-mixdown-normalize-note") == 0
 
         user.find(marker="export-format-flac24").click()
-        await asyncio.sleep(0)
-        assert _only(user, "export-normalize").value is False
+        await wait_until(
+            lambda user=user: format_is_active(user, ExportFormat.FLAC24),
+            message="the Mixdown format did not switch to FLAC",
+        )
+        assert normalize_state(user) == (False, i18n.t("export.normalize.label"))
 
         user.find(marker="export-normalize").click()
-        await asyncio.sleep(0)
-        assert _only(user, "export-normalize").value is True
+        await wait_until(
+            lambda user=user: normalize_state(user) == (True, i18n.t("export.normalize.label")),
+            message="peak normalize did not turn on",
+        )
         user.find(marker="export-format-mp3_320").click()
-        await asyncio.sleep(0)
-        assert _only(user, "export-normalize").value is True
+        await wait_until(
+            lambda user=user: (
+                format_is_active(user, ExportFormat.MP3_320)
+                and normalize_state(user) == (True, i18n.t("export.normalize.label"))
+            ),
+            message="peak normalize did not follow the format rerender",
+        )
 
 
 async def test_a_quiet_mixdown_with_normalization_shows_the_note(
@@ -965,12 +964,12 @@ async def test_a_quiet_mixdown_with_normalization_shows_the_note(
 ) -> None:
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
-        await _with_separation(harness, user, workspace_page, track_id)
+        await _with_separation(harness, user, track_id)
 
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         user.find(marker="export-normalize").click()
-        await asyncio.sleep(0)
+        await user.should_see(marker="export-mixdown-normalize-note", retries=SEE_RETRIES)
 
         note = _only(user, "export-mixdown-normalize-note")
         assert note.text == i18n.t("export.normalize.mixdown_note")
@@ -984,23 +983,21 @@ async def test_a_hot_mixdown_with_normalization_shows_the_note_instead_of_the_wa
 ) -> None:
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
-        await _with_separation(harness, user, workspace_page, track_id)
+        await _with_separation(harness, user, track_id)
         harness.media.mix_peak_dbfs = 3.0
         user.find(marker="mixer-toggle").click()
-        target = await _wait_mix(harness)
+        target = await wait_for_mix(harness, track_id)
         assert target.clip_peak_dbfs == 3.0
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
 
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
-        await user.should_see(marker="export-mixdown-clipping")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
+        await user.should_see(marker="export-mixdown-clipping", retries=SEE_RETRIES)
         assert _count(user, "export-mixdown-normalize-note") == 0
 
         user.find(marker="export-normalize").click()
-        await asyncio.sleep(0)
-        await user.should_see(marker="export-mixdown-normalize-note")
-        await user.should_not_see(marker="export-mixdown-clipping", retries=20)
+        await user.should_see(marker="export-mixdown-normalize-note", retries=SEE_RETRIES)
+        await user.should_not_see(marker="export-mixdown-clipping", retries=NOT_SEE_RETRIES)
         assert _only(user, "export-mixdown-normalize-note").text == i18n.t(
             "export.normalize.mixdown_note"
         )
@@ -1012,7 +1009,7 @@ async def test_the_mixdown_normalization_choice_reaches_the_job_and_retry(
 ) -> None:
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
-        await _with_separation(harness, user, workspace_page, track_id)
+        await _with_separation(harness, user, track_id)
         destination = harness.root / "exports"
         destination.mkdir()
         harness.save_backend.results = [str(destination / "Normalized.wav")]
@@ -1023,20 +1020,23 @@ async def test_the_mixdown_normalization_choice_reaches_the_job_and_retry(
         )
 
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         user.find(marker="export-normalize").click()
-        await asyncio.sleep(0)
+        await wait_until(
+            lambda user=user: normalize_state(user) == (True, i18n.t("export.normalize.label")),
+            message="peak normalize did not turn on before submit",
+        )
         user.find(marker="export-confirm").click()
-        await user.should_not_see(marker="export-sheet", retries=20)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
-        await user.should_see(marker="export-failure", retries=20)
+        await user.should_not_see(marker="export-sheet", retries=NOT_SEE_RETRIES)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await user.should_see(marker="export-failure", retries=SEE_RETRIES)
 
         assert len(harness.save_backend.calls) == 1
         assert [gain for _, _, gain, _ in harness.media.export_calls] == [pytest.approx(2.0)]
 
         harness.media.encode_error = None
         user.find(marker="export-retry").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=3)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=3)
 
         assert len(harness.save_backend.calls) == 1
         assert [gain for _, _, gain, _ in harness.media.export_calls] == [
@@ -1054,20 +1054,22 @@ async def test_the_mixdown_normalization_choice_reaches_the_job_and_retry(
         assert manifest["applied_gain_db"] == pytest.approx(2.0)
         assert manifest["mixdown"]["peak_dbfs"] == pytest.approx(-3.0)
         assert (destination / "Normalized.wav").is_file()
-        await user.should_see(marker="export-success", retries=20)
+        await user.should_see(marker="export-success", retries=SEE_RETRIES)
 
 
 async def test_mixdown_peak_normalize_is_remembered_per_track(harness: Harness) -> None:
     async for user, workspace_page in _open_page(harness):
         first_id = await _import(harness, user, workspace_page, "First.wav")
-        await _with_separation(harness, user, workspace_page, first_id)
+        await _with_separation(harness, user, first_id)
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         user.find(marker="export-normalize").click()
-        await asyncio.sleep(0)
-        assert _only(user, "export-normalize").value is True
+        await wait_until(
+            lambda user=user: normalize_state(user) == (True, i18n.t("export.normalize.label")),
+            message="peak normalize did not turn on for the first track",
+        )
         user.find(marker="export-cancel").click()
-        await user.should_not_see(marker="export-sheet", retries=20)
+        await user.should_not_see(marker="export-sheet", retries=NOT_SEE_RETRIES)
 
         await _import(harness, user, workspace_page, "Second.wav")
         second_id = next(
@@ -1081,23 +1083,31 @@ async def test_mixdown_peak_normalize_is_remembered_per_track(harness: Harness) 
             if track.track_id == second_id
         )
         user.find(marker=f"track-row-{second_id}").click()
-        await user.should_see("Local file · Second.wav")
+        await user.should_see("Local file · Second.wav", retries=SEE_RETRIES)
         harness.add_separation(second_source)
         user.find(marker=f"track-row-{second_id}").click()
-        await user.should_see(marker="mixer-export")
+        await user.should_see(marker="mixer-export", retries=SEE_RETRIES)
 
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
-        assert _only(user, "export-normalize").value is False
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
+        await wait_until(
+            lambda user=user: default_name(user) == "Second - Mixdown.wav",
+            message="the Mixdown sheet did not switch to the second track",
+        )
+        assert normalize_state(user) == (False, i18n.t("export.normalize.label"))
         user.find(marker="export-cancel").click()
-        await user.should_not_see(marker="export-sheet", retries=20)
+        await user.should_not_see(marker="export-sheet", retries=NOT_SEE_RETRIES)
 
         user.find(marker=f"track-row-{first_id}").click()
-        await user.should_see("Local file · First.wav")
-        await user.should_see(marker="mixer-export")
+        await user.should_see("Local file · First.wav", retries=SEE_RETRIES)
+        await user.should_see(marker="mixer-export", retries=SEE_RETRIES)
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
-        assert _only(user, "export-normalize").value is True
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
+        await wait_until(
+            lambda user=user: default_name(user) == "First - Mixdown.wav",
+            message="the Mixdown sheet did not switch back to the first track",
+        )
+        assert normalize_state(user) == (True, i18n.t("export.normalize.label"))
 
 
 async def test_mixdown_peak_normalize_is_disabled_while_the_save_dialog_is_open(
@@ -1105,14 +1115,14 @@ async def test_mixdown_peak_normalize_is_disabled_while_the_save_dialog_is_open(
 ) -> None:
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
-        await _with_separation(harness, user, workspace_page, track_id)
+        await _with_separation(harness, user, track_id)
         destination = harness.root / "exports"
         destination.mkdir()
         harness.save_backend.results = [str(destination / "Song - Mixdown.wav")]
         harness.save_backend.gate = threading.Event()
 
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         assert _enabled(user, "export-normalize") is True
 
         user.find(marker="export-confirm").click()
@@ -1123,20 +1133,20 @@ async def test_mixdown_peak_normalize_is_disabled_while_the_save_dialog_is_open(
         assert gate is not None
         harness.save_backend.gate = None
         gate.set()
-        await user.should_not_see(marker="export-sheet", retries=20)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await user.should_not_see(marker="export-sheet", retries=NOT_SEE_RETRIES)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
         assert (destination / "Song - Mixdown.wav").is_file()
 
 
 async def test_an_empty_audible_set_is_refused_before_a_job(harness: Harness) -> None:
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
-        await _with_separation(harness, user, workspace_page, track_id)
+        await _with_separation(harness, user, track_id)
         for role in STEMS:
             await _click_toggle(user, f"mixer-mute-{role}")
 
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         await user.should_see(i18n.t("export.mixdown.nothing_audible"))
         assert _enabled(user, "export-confirm") is False
         assert _enabled(user, "export-cancel") is True
@@ -1145,9 +1155,9 @@ async def test_an_empty_audible_set_is_refused_before_a_job(harness: Harness) ->
 
         await _click_toggle(user, "mixer-mute-vocals")
         user.find(marker="export-cancel").click()
-        await user.should_not_see(marker="export-sheet", retries=20)
+        await user.should_not_see(marker="export-sheet", retries=NOT_SEE_RETRIES)
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         assert _count(user, "export-mixdown-nothing-audible") == 0
         assert _enabled(user, "export-confirm") is True
 
@@ -1155,13 +1165,13 @@ async def test_an_empty_audible_set_is_refused_before_a_job(harness: Harness) ->
 async def test_mute_solo_and_gain_reach_the_job_unchanged(harness: Harness) -> None:
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
-        await _with_separation(harness, user, workspace_page, track_id)
+        await _with_separation(harness, user, track_id)
         await _set_gain(user, "vocals", 3.0)
         await _click_toggle(user, "mixer-mute-drums")
         await _click_toggle(user, "mixer-solo-bass")
 
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         assert _only(user, "export-mixdown-gain-vocals").text == "+3.0 dB"
         assert _only(user, "export-mixdown-state-vocals").text == i18n.t(
             "export.mixdown.muted_by_solo"
@@ -1176,8 +1186,8 @@ async def test_mute_solo_and_gain_reach_the_job_unchanged(harness: Harness) -> N
         destination.mkdir()
         harness.save_backend.results = [str(destination / "Balance.wav")]
         user.find(marker="export-confirm").click()
-        await user.should_not_see(marker="export-sheet", retries=20)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await user.should_not_see(marker="export-sheet", retries=NOT_SEE_RETRIES)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         assert (destination / "Balance.wav").is_file()
         manifest = json.loads(_export_job(harness).result_keys["manifest"])
@@ -1194,10 +1204,10 @@ async def test_the_balance_rows_render_classed_neutral_muted_and_muted_by_solo(
 ) -> None:
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
-        await _with_separation(harness, user, workspace_page, track_id)
+        await _with_separation(harness, user, track_id)
 
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         assert "sf-mixdown-balance" in _only(user, "export-mixdown-balance").classes
         for role in STEMS:
             row = _only(user, f"export-mixdown-channel-{role}")
@@ -1207,12 +1217,12 @@ async def test_the_balance_rows_render_classed_neutral_muted_and_muted_by_solo(
             assert "sf-mixdown-db" in _only(user, f"export-mixdown-gain-{role}").classes
             assert "sf-mixdown-state" in _only(user, f"export-mixdown-state-{role}").classes
         user.find(marker="export-cancel").click()
-        await user.should_not_see(marker="export-sheet", retries=20)
+        await user.should_not_see(marker="export-sheet", retries=NOT_SEE_RETRIES)
 
         await _click_toggle(user, "mixer-mute-drums")
         await _click_toggle(user, "mixer-solo-bass")
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
 
         drums = _only(user, "export-mixdown-channel-drums")
         assert "is-muted" in drums.classes
@@ -1230,18 +1240,18 @@ async def test_the_balance_rows_render_classed_neutral_muted_and_muted_by_solo(
 async def test_a_neutral_original_mixdown_writes_one_file(harness: Harness) -> None:
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
-        await _with_separation(harness, user, workspace_page, track_id)
+        await _with_separation(harness, user, track_id)
         destination = harness.root / "exports"
         destination.mkdir()
         harness.save_backend.results = [str(destination / "Song - Mixdown.wav")]
 
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         assert _only(user, "export-default-name").text == "Song - Mixdown.wav"
         assert _count(user, "export-mixdown-clipping") == 0
         user.find(marker="export-confirm").click()
-        await user.should_not_see(marker="export-sheet", retries=20)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await user.should_not_see(marker="export-sheet", retries=NOT_SEE_RETRIES)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         final = destination / "Song - Mixdown.wav"
         assert harness.save_backend.calls[0][0] == "Song - Mixdown.wav"
@@ -1252,7 +1262,7 @@ async def test_a_neutral_original_mixdown_writes_one_file(harness: Harness) -> N
         manifest = json.loads(_export_job(harness).result_keys["manifest"])
         assert "section" not in manifest
         assert manifest["mixdown"]["version"] == "original"
-        await user.should_see(marker="export-success", retries=20)
+        await user.should_see(marker="export-success", retries=SEE_RETRIES)
         assert str(final) in _only(user, "export-destination").text
 
 
@@ -1261,18 +1271,18 @@ async def test_a_stored_template_drives_the_mixdown_name_seed_and_typed_name_win
 ) -> None:
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
-        await _with_separation(harness, user, workspace_page, track_id)
+        await _with_separation(harness, user, track_id)
         harness.settings.set_export_filename_template("{output} - {track}")
         destination = harness.root / "exports"
         destination.mkdir()
         harness.save_backend.results = [str(destination / "Typed Mixdown.wav")]
 
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         assert _only(user, "export-default-name").text == "Mixdown - Song.wav"
         user.find(marker="export-confirm").click()
-        await user.should_not_see(marker="export-sheet", retries=20)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await user.should_not_see(marker="export-sheet", retries=NOT_SEE_RETRIES)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         assert harness.save_backend.calls[0][0] == "Mixdown - Song.wav"
         assert (destination / "Typed Mixdown.wav").is_file()
@@ -1283,7 +1293,7 @@ async def test_a_failed_mixdown_keeps_the_frozen_template_for_every_retry_path(
 ) -> None:
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
-        await _with_separation(harness, user, workspace_page, track_id)
+        await _with_separation(harness, user, track_id)
         await _set_section(user)
         first_template = "{version} - {track}[ - {output}][ {section}]"
         second_template = "{output} - {track}"
@@ -1294,7 +1304,7 @@ async def test_a_failed_mixdown_keeps_the_frozen_template_for_every_retry_path(
         harness.save_backend.results = [str(destination / "Blocked Mixdown.wav")]
 
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         assert _only(user, "export-default-name").text == frozen_name
         harness.media.encode_error = StemForgeError(
             errors.EXPORT_WRITE_FAILED,
@@ -1302,9 +1312,9 @@ async def test_a_failed_mixdown_keeps_the_frozen_template_for_every_retry_path(
             retryable=True,
         )
         user.find(marker="export-confirm").click()
-        await user.should_not_see(marker="export-sheet", retries=20)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
-        await user.should_see(marker="export-failure", retries=20)
+        await user.should_not_see(marker="export-sheet", retries=NOT_SEE_RETRIES)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await user.should_see(marker="export-failure", retries=SEE_RETRIES)
 
         harness.media.encode_error = None
         harness.settings.set_export_filename_template(second_template)
@@ -1313,11 +1323,11 @@ async def test_a_failed_mixdown_keeps_the_frozen_template_for_every_retry_path(
         assert _only(user, "export-default-name").text == frozen_name
         assert str(destination) in _only(user, "export-destination-hint").text
         user.find(marker="export-cancel").click()
-        await user.should_not_see(marker="export-sheet", retries=20)
-        await user.should_see(marker="export-failure", retries=20)
+        await user.should_not_see(marker="export-sheet", retries=NOT_SEE_RETRIES)
+        await user.should_see(marker="export-failure", retries=SEE_RETRIES)
 
         user.find(marker="export-retry").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=3)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=3)
 
         assert (destination / "Blocked Mixdown.wav").is_file()
         assert len(harness.save_backend.calls) == 1
@@ -1335,27 +1345,30 @@ async def test_a_stems_render_mixdown_keeps_pitch_speed_and_source_tags(
             speed_percent=90,
             duration_s=DURATION_S * 100 / 90,
         )
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
-        await user.should_see(marker=f"output-tab-{render_key}")
+        await user.should_see(marker=f"output-tab-{render_key}", retries=SEE_RETRIES)
         user.find(marker=f"output-tab-{render_key}").click()
-        await asyncio.sleep(0)
-        await user.should_see(marker="mixer-export")
+        await user.should_see(marker="mixer-export", retries=SEE_RETRIES)
 
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         assert _only(user, "export-mixdown-version").text == "+3 · 90%"
         user.find(marker="export-format-flac24").click()
-        await asyncio.sleep(0)
-        assert _only(user, "export-default-name").text == ("Song - Mixdown +3st 90pct.flac")
+        await wait_until(
+            lambda user=user: (
+                format_is_active(user, ExportFormat.FLAC24)
+                and default_name(user) == "Song - Mixdown +3st 90pct.flac"
+            ),
+            message="the Mixdown export name did not follow the format rerender",
+        )
 
         destination = harness.root / "exports"
         destination.mkdir()
         harness.save_backend.results = [str(destination / "Song - Mixdown +3st 90pct.flac")]
         user.find(marker="export-confirm").click()
-        await user.should_not_see(marker="export-sheet", retries=20)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await user.should_not_see(marker="export-sheet", retries=NOT_SEE_RETRIES)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         final = destination / "Song - Mixdown +3st 90pct.flac"
         assert final.read_bytes().startswith(b"encoded:")
@@ -1381,33 +1394,35 @@ async def test_a_section_mixdown_on_a_stems_render_keeps_the_version_grammar(
             speed_percent=90,
             duration_s=DURATION_S * 100 / 90,
         )
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
-        await user.should_see(marker=f"output-tab-{render_key}")
+        await user.should_see(marker=f"output-tab-{render_key}", retries=SEE_RETRIES)
         user.find(marker=f"output-tab-{render_key}").click()
-        await asyncio.sleep(0)
-        await user.should_see(marker="mixer-export")
+        await user.should_see(marker="mixer-export", retries=SEE_RETRIES)
         await _set_section(user)
 
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         assert _only(user, "export-section-in").text == "0:10.000"
         assert _only(user, "export-section-out").text == "0:20.000"
         assert _only(user, "export-section-length").text == "0:10.000"
         assert _count(user, "export-section-scope") == 0
         assert _count(user, "save-original") == 0
         user.find(marker="export-format-flac24").click()
-        await asyncio.sleep(0)
         suggested = "Song - Mixdown +3st 90pct [0m10.000s-0m20.000s].flac"
-        assert _only(user, "export-default-name").text == suggested
+        await wait_until(
+            lambda user=user, suggested=suggested: (
+                format_is_active(user, ExportFormat.FLAC24) and default_name(user) == suggested
+            ),
+            message="the section Mixdown export name did not follow the format rerender",
+        )
 
         destination = harness.root / "exports"
         destination.mkdir()
         harness.save_backend.results = [str(destination / suggested)]
         user.find(marker="export-confirm").click()
-        await user.should_not_see(marker="export-sheet", retries=20)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await user.should_not_see(marker="export-sheet", retries=NOT_SEE_RETRIES)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         assert (destination / suggested).is_file()
         manifest = json.loads(_export_job(harness).result_keys["manifest"])
@@ -1425,17 +1440,17 @@ async def test_a_custom_section_destination_name_is_used_as_given(
 ) -> None:
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
-        await _with_separation(harness, user, workspace_page, track_id)
+        await _with_separation(harness, user, track_id)
         await _set_section(user)
         destination = harness.root / "exports"
         destination.mkdir()
         harness.save_backend.results = [str(destination / "My Own Take.wav")]
 
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         user.find(marker="export-confirm").click()
-        await user.should_not_see(marker="export-sheet", retries=20)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await user.should_not_see(marker="export-sheet", retries=NOT_SEE_RETRIES)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         final = destination / "My Own Take.wav"
         assert final.is_file()
@@ -1450,10 +1465,10 @@ async def test_the_mixer_action_opens_the_sheet_with_the_version_and_balance(
 ) -> None:
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
-        await _with_separation(harness, user, workspace_page, track_id)
+        await _with_separation(harness, user, track_id)
 
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
 
         await user.should_see(i18n.t("export.mixdown.title"))
         assert _only(user, "export-mixdown-version").text == i18n.t("common.original")
@@ -1502,7 +1517,7 @@ async def test_a_separation_in_flight_disables_the_action_until_it_finishes(
 
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
-        await _with_separation(harness, user, workspace_page, track_id)
+        await _with_separation(harness, user, track_id)
 
         job_id = harness.runner.submit(
             Job(kind=JobKind.SEPARATE, identity=("mixdown-active",), run=wait)
@@ -1510,19 +1525,16 @@ async def test_a_separation_in_flight_disables_the_action_until_it_finishes(
         assert await asyncio.to_thread(started.wait, 5)
         with user:
             workspace_page._separation_jobs[job_id] = track_id
-            workspace_page._detail.refresh()
-        await asyncio.sleep(0)
+        await poll_page(user, workspace_page)
 
         assert _enabled(user, "mixer-export") is False
         user.find(marker="mixer-export").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         assert _count(user, "export-sheet") == 0
 
         gate.set()
         assert await asyncio.to_thread(harness.runner.wait_idle, 15) is True
-        with user:
-            workspace_page._detail.refresh()
-        await asyncio.sleep(0)
+        await poll_page(user, workspace_page)
         assert _enabled(user, "mixer-export") is True
 
 
@@ -1536,17 +1548,15 @@ async def test_an_unrelated_job_does_not_disable_the_action(harness: Harness) ->
 
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
-        await _with_separation(harness, user, workspace_page, track_id)
+        await _with_separation(harness, user, track_id)
 
         harness.runner.submit(Job(kind=JobKind.EXPORT, identity=("unrelated",), run=wait))
         assert await asyncio.to_thread(started.wait, 5)
-        with user:
-            workspace_page.poll()
-        await asyncio.sleep(0)
+        await poll_page(user, workspace_page)
 
         assert _enabled(user, "mixer-export") is True
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
 
         gate.set()
         assert await asyncio.to_thread(harness.runner.wait_idle, 15) is True
@@ -1557,18 +1567,17 @@ async def test_a_failed_preview_render_leaves_the_action_enabled_and_exports(
 ) -> None:
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
-        await _with_separation(harness, user, workspace_page, track_id)
+        await _with_separation(harness, user, track_id)
 
         harness.media.fail_mix = StemForgeError(
             errors.MEDIA_ENCODE_FAILED,
             "fake mix failure",
         )
         user.find(marker="mixer-toggle").click()
-        failed = await _wait_mix(harness)
+        failed = await wait_for_mix(harness, track_id)
         assert failed.status == "failed"
-        with user:
-            workspace_page.poll()
-        await user.should_see(marker="mixer-error")
+        await poll_page(user, workspace_page)
+        await user.should_see(marker="mixer-error", retries=SEE_RETRIES)
         assert _count(user, "mixer-retry") == 1
         assert _enabled(user, "mixer-export") is True
 
@@ -1577,10 +1586,10 @@ async def test_a_failed_preview_render_leaves_the_action_enabled_and_exports(
         destination.mkdir()
         harness.save_backend.results = [str(destination / "AfterFailure.wav")]
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         user.find(marker="export-confirm").click()
-        await user.should_not_see(marker="export-sheet", retries=20)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await user.should_not_see(marker="export-sheet", retries=NOT_SEE_RETRIES)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         assert (destination / "AfterFailure.wav").is_file()
         _assert_no_partial(destination)
@@ -1593,25 +1602,24 @@ async def test_a_non_positive_peak_has_no_clipping_warning_and_still_exports(
 ) -> None:
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
-        await _with_separation(harness, user, workspace_page, track_id)
+        await _with_separation(harness, user, track_id)
         if peak is not None:
             harness.media.mix_peak_dbfs = peak
             user.find(marker="mixer-toggle").click()
-            target = await _wait_mix(harness)
+            target = await wait_for_mix(harness, track_id)
             assert target.clip_peak_dbfs == peak
-            with user:
-                workspace_page.poll()
+            await poll_page(user, workspace_page)
 
         destination = harness.root / "exports"
         destination.mkdir()
         harness.save_backend.results = [str(destination / "Unclipped.wav")]
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         assert _count(user, "export-mixdown-clipping") == 0
         assert _enabled(user, "export-confirm") is True
         user.find(marker="export-confirm").click()
-        await user.should_not_see(marker="export-sheet", retries=20)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await user.should_not_see(marker="export-sheet", retries=NOT_SEE_RETRIES)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         assert (destination / "Unclipped.wav").is_file()
 
@@ -1621,11 +1629,11 @@ async def test_a_stem_muted_by_another_stem_solo_is_legible_in_the_balance(
 ) -> None:
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
-        await _with_separation(harness, user, workspace_page, track_id)
+        await _with_separation(harness, user, track_id)
         await _click_toggle(user, "mixer-solo-vocals")
 
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
 
         assert _only(user, "export-mixdown-state-vocals").text == i18n.t("export.mixdown.soloed")
         for role in ("drums", "bass", "other"):
@@ -1640,14 +1648,14 @@ async def test_the_mixdown_action_and_sheet_controls_are_accessible(
 ) -> None:
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
-        await _with_separation(harness, user, workspace_page, track_id)
+        await _with_separation(harness, user, track_id)
 
         action = _only(user, "mixer-export")
         assert action.props["aria-label"] == i18n.t("page.mixer_export_mixdown")
         assert "disabled" not in action.props
 
         user.find(marker="mixer-export").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         for fmt in (ExportFormat.WAV24, ExportFormat.FLAC24, ExportFormat.MP3_320):
             row = _only(user, f"export-format-{fmt.value}")
             assert row.props["role"] == "radio"
@@ -1688,7 +1696,7 @@ async def test_a_degraded_preview_mode_still_exports_a_mixdown(
     try:
         async for user, workspace_page in _open_page(harness):
             track_id = await _import(harness, user, workspace_page)
-            await _with_separation(harness, user, workspace_page, track_id)
+            await _with_separation(harness, user, track_id)
 
             await user.should_see(marker="playback-banner")
             assert _count(user, "mixer-card") == 1
@@ -1704,8 +1712,8 @@ async def test_a_degraded_preview_mode_still_exports_a_mixdown(
             user.find(marker="mixer-export").click()
             await user.should_see(marker="export-sheet")
             user.find(marker="export-confirm").click()
-            await user.should_not_see(marker="export-sheet", retries=20)
-            await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+            await user.should_not_see(marker="export-sheet", retries=NOT_SEE_RETRIES)
+            await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
             assert (destination / "Degraded.wav").is_file()
             _assert_no_partial(destination)

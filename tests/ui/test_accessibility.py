@@ -7,7 +7,6 @@ Quasar turns into a focus trap and Escape handling.
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Iterator
 from dataclasses import replace
 
@@ -22,6 +21,7 @@ from settings_about_harness import (
     open_page,
     open_settings,
 )
+from waits import poll_page, settle_ui
 
 from stemforge import i18n
 from stemforge.domain.progress import CodedText
@@ -175,11 +175,11 @@ async def test_the_track_row_is_reachable_and_selectable_from_the_keyboard(
         assert row.props["tabindex"] == "0"
 
         user.find(marker=f"track-row-{mixer_flow.TRACK_ID}").trigger("keydown", " ")
-        await asyncio.sleep(0)
+        await settle_ui()
         await user.should_not_see(marker="track-detail")
 
         user.find(marker=f"track-row-{mixer_flow.TRACK_ID}").trigger("keydown", "Enter")
-        await asyncio.sleep(0)
+        await settle_ui()
         await user.should_see(marker="track-detail")
         assert only_element(user, f"track-row-{mixer_flow.TRACK_ID}").props["aria-current"] == (
             "true"
@@ -196,7 +196,7 @@ async def test_output_versions_and_ab_sides_announce_the_selection(
 
         with user:
             workspace_page._select_version(track_id, render_key)
-        await asyncio.sleep(0)
+        await settle_ui()
         await user.should_see(marker=f"output-tab-{render_key}")
 
         assert only_element(user, "output-tabs").props["role"] == "group"
@@ -210,7 +210,7 @@ async def test_output_versions_and_ab_sides_announce_the_selection(
 
         with user:
             workspace_page._select_version(track_id, "original")
-        await asyncio.sleep(0)
+        await settle_ui()
         assert only_element(user, "ab-preview").props["aria-pressed"] == "false"
         assert only_element(user, "ab-original").props["aria-pressed"] == "true"
 
@@ -260,7 +260,7 @@ async def test_settings_is_a_named_dismissible_dialog_with_nested_headings(
 
         with user:
             dialogs[0].value = False
-        await asyncio.sleep(0)
+        await settle_ui()
         assert _open_dialogs(user) == []
 
 
@@ -302,7 +302,7 @@ async def test_the_shortcuts_dialog_is_named_and_returns_on_escape(dialog_harnes
 
         with user:
             dialogs[0].value = False
-        await asyncio.sleep(0)
+        await settle_ui()
         assert _open_dialogs(user) == []
 
         user.find(marker="open-shortcuts").click()
@@ -400,16 +400,14 @@ async def test_the_job_status_region_speaks_start_and_each_stage_once(
             stage=CodedText("Probing", code="job.stage.import.probing"),
         )
         jobs.append(probing)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         start = i18n.t("page.job.announce_start_stage", label=label, stage="Probing")
         assert only_element(user, "job-status").text == start
         assert announcements == [(start, False)]
 
         # A percentage tick is not speech.
         jobs[:] = [replace(probing, progress=0.64)]
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         assert only_element(user, "job-status").text == start
         assert announcements == [(start, False)]
 
@@ -419,16 +417,14 @@ async def test_the_job_status_region_speaks_start_and_each_stage_once(
             stage=CodedText("Decoding", code="job.stage.import.decoding"),
         )
         jobs[:] = [decoding]
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         stage_line = i18n.t("page.job.stage", label=label, stage="Decoding")
         assert only_element(user, "job-status").text == stage_line
         assert announcements == [(start, False), (stage_line, False)]
 
         # The same stage again stays silent.
         jobs[:] = [replace(decoding, progress=0.9)]
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         assert only_element(user, "job-status").text == stage_line
         assert announcements == [(start, False), (stage_line, False)]
 
@@ -441,8 +437,7 @@ async def test_the_job_status_region_speaks_start_and_each_stage_once(
                 error_code="import.file_unavailable",
             )
         ]
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         assert only_element(user, "job-status").text == ""
         assert announcements == [(start, False), (stage_line, False)]
 
