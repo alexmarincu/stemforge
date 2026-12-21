@@ -11,8 +11,6 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-import shutil
-import subprocess
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -21,6 +19,7 @@ from types import SimpleNamespace
 import pytest
 from media_fake import FakeMedia
 from nicegui.testing.user_simulation import user_simulation
+from tests import js_runtime
 
 from stemforge.application import ServiceEngines, WorkspaceService
 from stemforge.artifacts import ArtifactStore
@@ -294,38 +293,18 @@ def _snapshot(job_id: str) -> SimpleNamespace:
 
 def test_the_section_field_keydown_handler_parses_as_javascript() -> None:
     """NiceGUI evals the handler in the browser; a stray brace blanks the detail."""
-    deno = shutil.which("deno")
-    if deno is None:
-        pytest.skip("the JavaScript syntax check needs Deno")
-    result = subprocess.run(
-        [
-            deno,
-            "eval",
-            f"const handler = ({section_component.FIELD_KEYDOWN_JS});"
-            'if (typeof handler !== "function") throw new Error("not a function");',
-        ],
-        capture_output=True,
-        text=True,
-        timeout=30,
+    result = js_runtime.run_source(
+        f"const handler = ({section_component.FIELD_KEYDOWN_JS});"
+        'if (typeof handler !== "function") throw new Error("not a function");'
     )
     assert result.returncode == 0, result.stderr
 
 
 def test_the_section_play_handler_parses_as_javascript() -> None:
     """The play guard runs on the media clock; a syntax error would kill playback."""
-    deno = shutil.which("deno")
-    if deno is None:
-        pytest.skip("the JavaScript syntax check needs Deno")
-    result = subprocess.run(
-        [
-            deno,
-            "eval",
-            f"const handler = ({page.SECTION_PLAY_JS});"
-            'if (typeof handler !== "function") throw new Error("not a function");',
-        ],
-        capture_output=True,
-        text=True,
-        timeout=30,
+    result = js_runtime.run_source(
+        f"const handler = ({page.SECTION_PLAY_JS});"
+        'if (typeof handler !== "function") throw new Error("not a function");'
     )
     assert result.returncode == 0, result.stderr
 

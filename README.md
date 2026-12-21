@@ -267,7 +267,12 @@ this, from the canonical audio format to the one-worker job queue.
 
 ## Build from source
 
-Requires [uv](https://docs.astral.sh/uv/) and Python 3.14.
+Requires [uv](https://docs.astral.sh/uv/) and Python 3.14. The full local gate
+also requires [ShellCheck](https://www.shellcheck.net/),
+[PowerShell 7](https://github.com/PowerShell/PowerShell) (`pwsh`), and
+[Node.js](https://nodejs.org/) or [Deno](https://deno.com/); install them with
+your package manager or their official installer. `scripts/check.sh --fast`
+needs only uv and Python.
 
 ```sh
 git clone https://github.com/alexmarincu/stemforge
@@ -297,10 +302,12 @@ Without the native stack, `STEMFORGE_BROWSER=1 uv run stemforge` serves the UI a
 formatting, lint, strict typing, the import contracts, ShellCheck and the
 PowerShell parser, the notice and licensing checks, the unit, UI, and licensing
 tests in CI's marker split plus a small mixed-marker smoke check, followed by a
-self-test of the installed app. Integration tests run when `ffmpeg` and
-`ffprobe` are available; the slow tests exercise torch and Demucs. Bundle and
-installer builds live in [`packaging/`](packaging/), with per-platform
-instructions for [Linux](packaging/linux/README.md) and
+self-test of the installed app. The full gate fails when ShellCheck, a usable
+PowerShell 7, or Node.js/Deno is missing instead of skipping those checks.
+Integration tests run when `ffmpeg` and `ffprobe` are available; the slow tests
+exercise torch and Demucs. Bundle and installer builds live in
+[`packaging/`](packaging/), with per-platform instructions for
+[Linux](packaging/linux/README.md) and
 [Windows](packaging/windows/README.txt).
 
 ## Project and docs
