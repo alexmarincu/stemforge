@@ -284,7 +284,8 @@ scripts/check.sh
 ```
 
 That command installs the pre-commit and pre-push hooks: a commit runs the fast
-checks and a push runs the full gate. Bypass either with `--no-verify`.
+checks and a push that updates a ref runs the full gate. Bypass either with
+`--no-verify`.
 `scripts/check.sh --fast` skips the tests and the full-environment checks.
 
 On Linux, the native window needs GTK 3, WebKitGTK 4.1, and GStreamer installed
