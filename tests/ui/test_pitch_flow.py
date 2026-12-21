@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 from media_fake import FakeMedia
 from nicegui.testing.user_simulation import user_simulation
+from waits import SEE_RETRIES, finish_jobs, settle_ui
 
 from stemforge import errors
 from stemforge.application import ServiceEngines, WorkspaceService
@@ -281,26 +282,6 @@ async def _open_page(harness: Harness):
         await simulation.__aexit__(None, None, None)
 
 
-async def _finish_jobs(
-    harness: Harness,
-    user,
-    workspace_page: page.WorkspacePage,
-    *,
-    expected_jobs: int | None = None,
-) -> None:
-    for _ in range(300):
-        jobs = harness.runner.jobs()
-        if jobs and (expected_jobs is None or len(jobs) >= expected_jobs):
-            break
-        await asyncio.sleep(0.01)
-    assert await asyncio.to_thread(harness.runner.wait_idle, 10) is True
-    with user:
-        workspace_page.poll()
-    # NiceGUI applies a refresh's element updates on the next loop turn; callers
-    # assert on the rebuilt rail and detail immediately afterwards.
-    await asyncio.sleep(0)
-
-
 async def _import(
     harness: Harness,
     user,
@@ -309,7 +290,7 @@ async def _import(
 ) -> str:
     harness.dialog._selections = [(str(harness.source_file(name)),)]
     user.find(marker="add-audio").click()
-    await _finish_jobs(harness, user, workspace_page, expected_jobs=1)
+    await finish_jobs(harness, user, workspace_page, expected_jobs=1)
     track = harness.service.snapshot().tracks[0]
     row = f"track-row-{track.track_id}"
     await user.should_see(marker=row)
@@ -338,19 +319,17 @@ def _count(user, marker: str) -> int:
 async def _step(user, times: int, *, up: bool = True) -> None:
     for _ in range(times):
         user.find(marker="pitch-up" if up else "pitch-down").click()
-        # NiceGUI applies the rebuilt stepper on the next loop turn; the next
-        # click must see the new control, not the one it replaced.
-        await asyncio.sleep(0)
+        await settle_ui()
 
 
 async def _refresh(harness: Harness, user, *, expect: str) -> None:
     """Re-select the Track through its rail row; the row click rebuilds the detail."""
     track = harness.service.snapshot().tracks[0]
     user.find(marker=f"track-row-{track.track_id}").click()
-    # NiceGUI applies the rebuilt detail on the next loop turn, so an element
-    # that survived the rebuild must be re-read before it is asserted.
-    await asyncio.sleep(0)
-    await user.should_see(marker=expect)
+    # The rebuilt detail arrives through a background refresh task, so wait
+    # for the expected control rather than asserting on the old tree.
+    await settle_ui()
+    await user.should_see(marker=expect, retries=SEE_RETRIES)
 
 
 # ---------------------------------------------------------------------------
@@ -437,7 +416,7 @@ async def test_a_zero_semitone_speed_render_becomes_a_speed_tab(
         assert _only(user, "pitch-primary").text == "Render 90%"
         assert _enabled(user, "pitch-render") is True
         user.find(marker="pitch-render").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         track = harness.service.snapshot().tracks[0]
         rendered = harness.service.pitch_sets(track)[0]
@@ -472,7 +451,7 @@ async def test_a_speed_only_render_with_a_separation_renders_stems_and_plays_row
         await asyncio.sleep(0)
 
         user.find(marker="pitch-render").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         track = harness.service.snapshot().tracks[0]
         rendered = harness.service.pitch_sets(track)[0]
@@ -524,7 +503,7 @@ async def test_stepper_does_not_change_the_view_until_render_succeeds(
         assert _enabled(user, "pitch-render") is False
 
         gate.set()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         assert _only(user, "now-playing").text == "Master · +3"
         track = harness.service.snapshot().tracks[0]
@@ -560,7 +539,7 @@ async def test_render_is_disabled_at_zero_and_while_a_job_runs(harness: Harness)
         await user.should_see("Rendering")
 
         gate.set()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         # The successful set is now the active view, so the action is passive.
         await user.should_see(marker="pitch-passive")
@@ -734,7 +713,7 @@ async def test_the_stems_scope_is_offered_only_after_a_separation_and_renders_st
         await _step(user, 3)
         assert _enabled(user, "pitch-render") is True
         user.find(marker="pitch-render").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         sets = harness.service.pitch_sets(harness.service.snapshot().tracks[0])
         assert [item.scope.value for item in sets] == ["stems"]
@@ -757,7 +736,7 @@ async def test_a_failed_render_is_inline_coded_and_retry_resubmits_the_request(
 
         harness.pitch.fail_next = True
         user.find(marker="pitch-render").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         await user.should_see(marker="pitch-error")
         assert _only(user, "pitch-notice").props["role"] == "alert"
@@ -771,7 +750,7 @@ async def test_a_failed_render_is_inline_coded_and_retry_resubmits_the_request(
         assert _enabled(user, "pitch-retry") is True
 
         user.find(marker="pitch-retry").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=3)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=3)
 
         await user.should_not_see(marker="pitch-error")
         assert _only(user, "now-playing").text == "Master · +3"
@@ -818,7 +797,7 @@ async def test_a_failed_speed_render_retries_the_same_pitch_and_speed_pair(
 
         harness.pitch.fail_next = True
         user.find(marker="pitch-render").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
         await user.should_see(marker="pitch-error")
         assert _only(user, "pitch-semitones").text == "+3"
         assert _only(user, "pitch-speed-value").text == "90%"
@@ -828,7 +807,7 @@ async def test_a_failed_speed_render_retries_the_same_pitch_and_speed_pair(
         )
 
         user.find(marker="pitch-retry").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=3)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=3)
 
         track = harness.service.snapshot().tracks[0]
         assert [
@@ -850,7 +829,7 @@ async def test_a_non_retryable_render_failure_has_no_retry(harness: Harness) -> 
         harness.pitch.fail_code = errors.PITCH_ENGINE_MISSING
         harness.pitch.fail_retryable = False
         user.find(marker="pitch-render").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         await user.should_see(marker="pitch-error")
         await user.should_see("The pitch-shift engine is missing.")
@@ -1012,7 +991,7 @@ async def test_degraded_preview_keeps_the_pitch_card_usable_but_silent(
             assert _enabled(user, "pitch-render") is True
 
             user.find(marker="pitch-render").click()
-            await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+            await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
             assert _only(user, "now-playing").text == "Master · +3"
             key = harness.service.pitch_sets(harness.service.snapshot().tracks[0])[0].render_key

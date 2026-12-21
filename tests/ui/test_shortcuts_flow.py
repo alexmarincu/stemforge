@@ -12,7 +12,6 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-import time
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -23,6 +22,7 @@ import pytest
 from media_fake import FakeMedia
 from nicegui import ui
 from nicegui.testing.user_simulation import user_simulation
+from waits import SEE_RETRIES, finish_jobs, poll_page, settle_ui, wait_until
 
 from stemforge import i18n
 from stemforge.application import ServiceEngines, WorkspaceService
@@ -275,14 +275,8 @@ async def _import(harness: Harness, user, workspace_page: page.WorkspacePage) ->
     path.write_bytes(b"fake source bytes for Song.wav")
     with user:
         workspace_page._submit_paths([path])
-    for _ in range(300):
-        if harness.runner.jobs():
-            break
-        await asyncio.sleep(0.01)
-    assert await asyncio.to_thread(harness.runner.wait_idle, 10) is True
-    with user:
-        workspace_page.poll()
-    await user.should_see(marker="track-detail")
+    await finish_jobs(harness, user, workspace_page)
+    await user.should_see(marker="track-detail", retries=SEE_RETRIES)
     return harness.service.snapshot().tracks[0].track_id
 
 
@@ -309,23 +303,17 @@ def _section_in(user) -> str:
 
 async def _set_section(user, text: str = "10") -> None:
     user.find(marker="section-in").trigger("change", text)
-    await asyncio.sleep(0)
+    await settle_ui()
 
 
 async def _set_section_out(user, text: str) -> None:
     user.find(marker="section-out").trigger("change", text)
-    await asyncio.sleep(0)
-
-
-async def _poll(user, workspace_page: page.WorkspacePage) -> None:
-    with user:
-        workspace_page.poll()
-    await asyncio.sleep(0)
+    await settle_ui()
 
 
 async def _refresh(user, track_id: str) -> None:
     user.find(marker=f"track-row-{track_id}").click()
-    await asyncio.sleep(0)
+    await settle_ui()
 
 
 def _classes(user, marker: str) -> str:
@@ -333,23 +321,31 @@ def _classes(user, marker: str) -> str:
 
 
 async def _wait_mix(harness: Harness, track_id: str, timeout: float = 5.0):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+    target = harness.service.mix_preview_target(track_id)
+
+    def settled() -> bool:
+        nonlocal target
         target = harness.service.mix_preview_target(track_id)
-        if target.status != "rendering":
-            return target
-        await asyncio.sleep(0.01)
-    raise AssertionError("the Mixer render did not settle")
+        return target.status != "rendering"
+
+    await wait_until(settled, timeout=timeout, message="the Mixer render did not settle")
+    return target
 
 
 async def _wait_new_mix(harness: Harness, track_id: str, previous_key: str, timeout: float = 5.0):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+    target = harness.service.mix_preview_target(track_id)
+
+    def settled() -> bool:
+        nonlocal target
         target = harness.service.mix_preview_target(track_id)
-        if target.status not in ("idle", "rendering") and target.key != previous_key:
-            return target
-        await asyncio.sleep(0.01)
-    raise AssertionError("the Mixer re-render did not settle with a new target")
+        return target.status not in ("idle", "rendering") and target.key != previous_key
+
+    await wait_until(
+        settled,
+        timeout=timeout,
+        message="the Mixer re-render did not settle with a new target",
+    )
+    return target
 
 
 def _visible_rows(workspace_page: page.WorkspacePage) -> list[str]:
@@ -576,7 +572,7 @@ async def test_an_unavailable_master_row_makes_space_and_seek_no_ops(
         source_id = harness.service.snapshot().tracks[0].source_id
         master = harness.add_render(source_id)
         harness.drop_master_preview(master)
-        await _poll(user, workspace_page)
+        await poll_page(user, workspace_page)
         await _refresh(user, track_id)
         user.find(marker=f"output-tab-{master}").click()
         await asyncio.sleep(0)
@@ -692,7 +688,7 @@ async def test_a_master_render_plays_its_master_from_position_one(harness: Harne
         track_id = await _import(harness, user, workspace_page)
         source_id = harness.service.snapshot().tracks[0].source_id
         master = harness.add_render(source_id)
-        await _poll(user, workspace_page)
+        await poll_page(user, workspace_page)
         await _refresh(user, track_id)
         user.find(marker=f"output-tab-{master}").click()
         await asyncio.sleep(0)
@@ -717,7 +713,7 @@ async def test_a_stems_render_names_its_first_stem_at_position_one(harness: Harn
         source_id = harness.service.snapshot().tracks[0].source_id
         harness.add_separation(source_id=source_id)
         stems = harness.add_stems_render(source_id=source_id)
-        await _poll(user, workspace_page)
+        await poll_page(user, workspace_page)
         await _refresh(user, track_id)
         user.find(marker=f"output-tab-{stems}").click()
         await asyncio.sleep(0)
@@ -744,7 +740,7 @@ async def test_digits_follow_the_rows_that_are_visible_collapsed_or_expanded(
         track_id = await _import(harness, user, workspace_page)
         source_id = harness.service.snapshot().tracks[0].source_id
         harness.add_separation(source_id=source_id)
-        await _poll(user, workspace_page)
+        await poll_page(user, workspace_page)
         await _refresh(user, track_id)
 
         assert _visible_rows(workspace_page) == ["original", "vocals", "instrumental"]
@@ -782,7 +778,7 @@ async def test_the_same_digit_is_a_no_op_playing_or_paused_and_never_pauses(
         track_id = await _import(harness, user, workspace_page)
         source_id = harness.service.snapshot().tracks[0].source_id
         harness.add_separation(source_id=source_id)
-        await _poll(user, workspace_page)
+        await poll_page(user, workspace_page)
         await _refresh(user, track_id)
 
         _dispatch(user, workspace_page, PLAY_OUTPUT, output_index=1)
@@ -815,7 +811,7 @@ async def test_a_digit_starts_at_the_section_in_and_arms_its_out(harness: Harnes
         track_id = await _import(harness, user, workspace_page)
         source_id = harness.service.snapshot().tracks[0].source_id
         harness.add_separation(source_id=source_id)
-        await _poll(user, workspace_page)
+        await poll_page(user, workspace_page)
         await _refresh(user, track_id)
         await _set_section(user, "10")
         await _set_section_out(user, "20")
@@ -838,7 +834,7 @@ async def test_an_unavailable_row_and_an_out_of_range_digit_are_no_ops(
         harness.add_separation(source_id=source_id)
         stems = harness.add_stems_render(source_id=source_id)
         harness.drop_output_files(stems, "vocals")
-        await _poll(user, workspace_page)
+        await poll_page(user, workspace_page)
         await _refresh(user, track_id)
         user.find(marker=f"output-tab-{stems}").click()
         await asyncio.sleep(0)
@@ -867,7 +863,7 @@ async def test_each_visible_output_play_control_names_its_own_digit(
         track_id = await _import(harness, user, workspace_page)
         source_id = harness.service.snapshot().tracks[0].source_id
         harness.add_separation(source_id=source_id)
-        await _poll(user, workspace_page)
+        await poll_page(user, workspace_page)
         await _refresh(user, track_id)
 
         for digit, key in enumerate(("original", "vocals", "instrumental"), start=1):
@@ -893,7 +889,7 @@ async def test_a_disabled_row_keeps_its_reason_beside_the_digit_hint(harness: Ha
         harness.add_separation(source_id=source_id)
         stems = harness.add_stems_render(source_id=source_id)
         harness.drop_output_files(stems, "vocals")
-        await _poll(user, workspace_page)
+        await poll_page(user, workspace_page)
         await _refresh(user, track_id)
         user.find(marker=f"output-tab-{stems}").click()
         await asyncio.sleep(0)
@@ -920,7 +916,7 @@ async def test_the_mixer_defaults_the_selected_stem_to_the_first_stem(
         track_id = await _import(harness, user, workspace_page)
         source_id = harness.service.snapshot().tracks[0].source_id
         harness.add_separation(source_id=source_id)
-        await _poll(user, workspace_page)
+        await poll_page(user, workspace_page)
         await _refresh(user, track_id)
 
         assert workspace_page._selected_stem[track_id] == "vocals"
@@ -937,7 +933,7 @@ async def test_clicking_or_focusing_a_mixer_row_selects_it_in_place(
         track_id = await _import(harness, user, workspace_page)
         source_id = harness.service.snapshot().tracks[0].source_id
         harness.add_separation(source_id=source_id)
-        await _poll(user, workspace_page)
+        await poll_page(user, workspace_page)
         await _refresh(user, track_id)
         drums = _only(user, "mixer-row-drums").html_id
 
@@ -964,7 +960,7 @@ async def test_playing_a_stem_output_selects_it_while_other_outputs_leave_it_alo
         track_id = await _import(harness, user, workspace_page)
         source_id = harness.service.snapshot().tracks[0].source_id
         harness.add_separation(source_id=source_id)
-        await _poll(user, workspace_page)
+        await poll_page(user, workspace_page)
         await _refresh(user, track_id)
 
         user.find(marker="mixer-row-drums").click()
@@ -991,7 +987,7 @@ async def test_the_selected_stem_survives_space_and_a_mute_refresh(
         track_id = await _import(harness, user, workspace_page)
         source_id = harness.service.snapshot().tracks[0].source_id
         harness.add_separation(source_id=source_id)
-        await _poll(user, workspace_page)
+        await poll_page(user, workspace_page)
         await _refresh(user, track_id)
 
         user.find(marker="mixer-row-drums").click()
@@ -1023,7 +1019,7 @@ async def test_a_version_change_keeps_a_present_role_and_falls_back_otherwise(
             key="shortcut-render-stems-drums",
             stems=("drums", "bass", "other"),
         )
-        await _poll(user, workspace_page)
+        await poll_page(user, workspace_page)
         await _refresh(user, track_id)
 
         user.find(marker="mixer-row-drums").click()
@@ -1051,7 +1047,7 @@ async def test_removing_a_track_drops_its_selected_stem(harness: Harness) -> Non
         track_id = await _import(harness, user, workspace_page)
         source_id = harness.service.snapshot().tracks[0].source_id
         harness.add_separation(source_id=source_id)
-        await _poll(user, workspace_page)
+        await poll_page(user, workspace_page)
         await _refresh(user, track_id)
         user.find(marker="mixer-row-drums").click()
         await asyncio.sleep(0)
@@ -1072,7 +1068,7 @@ async def test_m_and_s_edit_the_stored_mix_while_the_mixer_source_is_off(
         track_id = await _import(harness, user, workspace_page)
         source_id = harness.service.snapshot().tracks[0].source_id
         harness.add_separation(source_id=source_id)
-        await _poll(user, workspace_page)
+        await poll_page(user, workspace_page)
         await _refresh(user, track_id)
         assert track_id not in workspace_page._mixer_on
 
@@ -1113,12 +1109,12 @@ async def test_m_and_s_re_render_the_mix_while_the_source_is_on(harness: Harness
         track_id = await _import(harness, user, workspace_page)
         source_id = harness.service.snapshot().tracks[0].source_id
         harness.add_separation(source_id=source_id)
-        await _poll(user, workspace_page)
+        await poll_page(user, workspace_page)
         await _refresh(user, track_id)
 
         user.find(marker="mixer-toggle").click()
         first = await _wait_mix(harness, track_id)
-        await _poll(user, workspace_page)
+        await poll_page(user, workspace_page)
         assert first.status == "ready"
         calls_before = harness.media.mix_calls
 
@@ -1126,7 +1122,7 @@ async def test_m_and_s_re_render_the_mix_while_the_source_is_on(harness: Harness
         await asyncio.sleep(0)
 
         second = await _wait_new_mix(harness, track_id, first.key)
-        await _poll(user, workspace_page)
+        await poll_page(user, workspace_page)
 
         assert second.status == "ready"
         assert harness.media.mix_calls > calls_before
@@ -1160,7 +1156,7 @@ async def test_m_and_s_still_edit_the_mix_while_playback_is_degraded(
             track_id = await _import(harness, user, workspace_page)
             source_id = harness.service.snapshot().tracks[0].source_id
             harness.add_separation(source_id=source_id)
-            await _poll(user, workspace_page)
+            await poll_page(user, workspace_page)
             await _refresh(user, track_id)
 
             _dispatch(user, workspace_page, MUTE)
@@ -1204,7 +1200,7 @@ async def test_the_mixer_controls_carry_the_mixer_key_hints(harness: Harness) ->
         track_id = await _import(harness, user, workspace_page)
         source_id = harness.service.snapshot().tracks[0].source_id
         harness.add_separation(source_id=source_id)
-        await _poll(user, workspace_page)
+        await poll_page(user, workspace_page)
         await _refresh(user, track_id)
 
         for role in ("vocals", "drums", "bass", "other"):

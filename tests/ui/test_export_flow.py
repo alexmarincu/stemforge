@@ -22,6 +22,7 @@ from pathlib import Path
 import pytest
 from media_fake import FakeMedia
 from nicegui.testing.user_simulation import user_simulation
+from waits import NOT_SEE_RETRIES, SEE_RETRIES, finish_jobs, poll_page, settle_ui, wait_until
 
 from stemforge import errors, i18n
 from stemforge.application import (
@@ -279,25 +280,6 @@ async def _open_page(harness: Harness):
         await simulation.__aexit__(None, None, None)
 
 
-async def _finish_jobs(
-    harness: Harness,
-    user,
-    workspace_page: page.WorkspacePage,
-    *,
-    expected_jobs: int | None = None,
-) -> None:
-    for _ in range(400):
-        jobs = harness.runner.jobs()
-        if jobs and (expected_jobs is None or len(jobs) >= expected_jobs):
-            break
-        await asyncio.sleep(0)
-    else:
-        raise AssertionError(f"no Job reached the runner (expected {expected_jobs})")
-    assert await asyncio.to_thread(harness.runner.wait_idle, 15) is True
-    with user:
-        workspace_page.poll()
-
-
 async def _import(
     harness: Harness,
     user,
@@ -306,11 +288,11 @@ async def _import(
 ) -> str:
     harness.open_dialog._selections = [(str(harness.source_file(name)),)]
     user.find(marker="add-audio").click()
-    await _finish_jobs(harness, user, workspace_page, expected_jobs=1)
+    await finish_jobs(harness, user, workspace_page, expected_jobs=1)
     track = harness.service.snapshot().tracks[0]
-    await user.should_see(marker=f"track-row-{track.track_id}")
+    await user.should_see(marker=f"track-row-{track.track_id}", retries=SEE_RETRIES)
     user.find(marker=f"track-row-{track.track_id}").click()
-    await user.should_see(marker="track-detail")
+    await user.should_see(marker="track-detail", retries=SEE_RETRIES)
     return track.track_id
 
 
@@ -350,15 +332,15 @@ def _assert_active_format(user, fmt: ExportFormat) -> None:
 
 
 async def _open_sheet(user) -> None:
-    await user.should_see(marker="export-action")
+    await user.should_see(marker="export-action", retries=SEE_RETRIES)
     assert _enabled(user, "export-action") is True
     user.find(marker="export-action").click()
-    await user.should_see(marker="export-sheet")
+    await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
 
 
 async def _assert_sheet_closed(user) -> None:
     # Confirming submits the Job from a task, so the close follows the save seam.
-    await user.should_not_see(marker="export-sheet", retries=20)
+    await user.should_not_see(marker="export-sheet", retries=NOT_SEE_RETRIES)
 
 
 async def _set_section(
@@ -368,9 +350,9 @@ async def _set_section(
     end: str = "0:20.000",
 ) -> None:
     user.find(marker="section-in").trigger("change", start)
-    await asyncio.sleep(0)
+    await settle_ui()
     user.find(marker="section-out").trigger("change", end)
-    await asyncio.sleep(0)
+    await settle_ui()
 
 
 def _section_state(user) -> tuple[str, str, str]:
@@ -502,7 +484,7 @@ async def test_a_stored_template_drives_the_single_file_name_and_save_seed(
         harness.save_backend.results = [str(destination / "Typed.wav")]
         user.find(marker="export-confirm").click()
         await _assert_sheet_closed(user)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         assert harness.save_backend.calls[0][0] == "Original - Song.wav"
         assert (destination / "Typed.wav").is_file()
@@ -529,7 +511,7 @@ async def test_a_stored_template_drives_the_section_name_seed_and_typed_name_win
         harness.save_backend.results = [str(destination / "Typed Section.wav")]
         user.find(marker="export-confirm").click()
         await _assert_sheet_closed(user)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         assert harness.save_backend.calls[0][0] == ("Song (Original) [0m10.000s-0m20.000s].wav")
         assert (destination / "Typed Section.wav").is_file()
@@ -581,8 +563,8 @@ async def test_a_failed_section_export_keeps_the_frozen_template_for_every_retry
         )
         user.find(marker="export-confirm").click()
         await _assert_sheet_closed(user)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
-        await user.should_see(marker="export-failure", retries=20)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await user.should_see(marker="export-failure", retries=SEE_RETRIES)
 
         harness.media.encode_error = None
         harness.settings.set_export_filename_template(second_template)
@@ -591,10 +573,10 @@ async def test_a_failed_section_export_keeps_the_frozen_template_for_every_retry
         assert _only(user, "export-default-name").text == frozen_name
         user.find(marker="export-cancel").click()
         await _assert_sheet_closed(user)
-        await user.should_see(marker="export-failure", retries=20)
+        await user.should_see(marker="export-failure", retries=SEE_RETRIES)
 
         user.find(marker="export-retry").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=3)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=3)
 
         assert (destination / "Blocked Section.wav").is_file()
         assert len(harness.save_backend.calls) == 1
@@ -620,7 +602,7 @@ async def test_a_stored_template_drives_every_batch_file_name(harness: Harness) 
         await user.should_see(str(destination))
         user.find(marker="export-confirm").click()
         await _assert_sheet_closed(user)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         batch = _batch_jobs(harness)[0]
         result = harness.service.export_batch_result(batch.job_id)
@@ -660,16 +642,18 @@ async def test_the_sheet_offers_peak_normalize_in_single_and_section_modes(
         assert _only(user, "export-normalize-hint").text == i18n.t("export.normalize.hint")
 
         user.find(marker="export-normalize").click()
-        await asyncio.sleep(0)
-        assert _only(user, "export-normalize").value is True
+        await wait_until(
+            lambda user=user: _only(user, "export-normalize").value is True,
+            message="peak normalize did not turn on",
+        )
         user.find(marker="export-cancel").click()
         await _assert_sheet_closed(user)
 
         user.find(marker=f"track-row-{track_id}").click()
-        await user.should_see(marker="section-row")
+        await user.should_see(marker="section-row", retries=SEE_RETRIES)
         await _set_section(user)
         user.find(marker="section-export").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
 
         checkbox = _only(user, "export-normalize")
         assert checkbox.value is True
@@ -698,7 +682,7 @@ async def test_peak_normalize_is_disabled_while_the_save_dialog_is_open(
         harness.save_backend.gate = None
         gate.set()
         await _assert_sheet_closed(user)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         assert (destination / "Song.wav").is_file()
 
@@ -710,35 +694,54 @@ async def test_peak_normalize_survives_format_and_scope_rerenders(
         track_id = await _import(harness, user, workspace_page)
         source_id = harness.service.snapshot().tracks[0].source_id
         harness.add_separation(source_id)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
-        await user.should_see(marker="output-export-vocals")
+        await user.should_see(marker="output-export-vocals", retries=SEE_RETRIES)
         await _set_section(user)
 
         await _open_sheet(user)
         user.find(marker="export-normalize").click()
-        await asyncio.sleep(0)
+        await wait_until(
+            lambda user=user: _only(user, "export-normalize").value is True,
+            message="peak normalize did not turn on",
+        )
         user.find(marker="export-format-flac24").click()
-        await asyncio.sleep(0)
+        await wait_until(
+            lambda user=user: (
+                _only(user, "export-normalize").text == i18n.t("export.normalize.label")
+            ),
+            message="peak normalize label did not follow the format rerender",
+        )
         assert _only(user, "export-normalize").value is True
-        assert _only(user, "export-normalize").text == i18n.t("export.normalize.label")
         user.find(marker="export-cancel").click()
         await _assert_sheet_closed(user)
 
         user.find(marker="section-export").click()
-        await user.should_see(marker="export-sheet")
-        assert _only(user, "export-normalize").value is True
-        assert _only(user, "export-normalize").text == i18n.t("export.normalize.label")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
+        await wait_until(
+            lambda user=user: (
+                _only(user, "export-normalize").value is True
+                and _only(user, "export-normalize").text == i18n.t("export.normalize.label")
+            ),
+            message="peak normalize did not survive the section sheet open",
+        )
 
         user.find(marker="export-section-all").click()
-        await asyncio.sleep(0)
-        assert _only(user, "export-normalize").value is True
-        assert _only(user, "export-normalize").text == i18n.t("export.normalize.set_label")
+        await wait_until(
+            lambda user=user: (
+                _only(user, "export-normalize").value is True
+                and _only(user, "export-normalize").text == i18n.t("export.normalize.set_label")
+            ),
+            message="peak normalize did not follow the batch scope rerender",
+        )
         user.find(marker="export-section-this").click()
-        await asyncio.sleep(0)
-        assert _only(user, "export-normalize").value is True
-        assert _only(user, "export-normalize").text == i18n.t("export.normalize.label")
+        await wait_until(
+            lambda user=user: (
+                _only(user, "export-normalize").value is True
+                and _only(user, "export-normalize").text == i18n.t("export.normalize.label")
+            ),
+            message="peak normalize did not follow the single scope rerender",
+        )
 
 
 async def test_peak_normalize_is_remembered_per_track(harness: Harness) -> None:
@@ -746,32 +749,40 @@ async def test_peak_normalize_is_remembered_per_track(harness: Harness) -> None:
         first_id = await _import(harness, user, workspace_page, "First.wav")
         await _open_sheet(user)
         user.find(marker="export-normalize").click()
-        await asyncio.sleep(0)
-        assert _only(user, "export-normalize").value is True
+        await wait_until(
+            lambda user=user: _only(user, "export-normalize").value is True,
+            message="peak normalize did not turn on for the first track",
+        )
         user.find(marker="export-cancel").click()
         await _assert_sheet_closed(user)
 
         harness.open_dialog._selections = [(str(harness.source_file("Second.wav")),)]
         user.find(marker="add-audio").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
-        await user.should_see("Second")
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await user.should_see("Second", retries=SEE_RETRIES)
         second_id = next(
             track.track_id
             for track in harness.service.snapshot().tracks
             if track.track_id != first_id
         )
         user.find(marker=f"track-row-{second_id}").click()
-        await user.should_see("Local file · Second.wav")
+        await user.should_see("Local file · Second.wav", retries=SEE_RETRIES)
 
         await _open_sheet(user)
-        assert _only(user, "export-normalize").value is False
+        await wait_until(
+            lambda user=user: _only(user, "export-normalize").value is False,
+            message="peak normalize leaked onto the second track",
+        )
         user.find(marker="export-cancel").click()
         await _assert_sheet_closed(user)
 
         user.find(marker=f"track-row-{first_id}").click()
-        await user.should_see("Local file · First.wav")
+        await user.should_see("Local file · First.wav", retries=SEE_RETRIES)
         await _open_sheet(user)
-        assert _only(user, "export-normalize").value is True
+        await wait_until(
+            lambda user=user: _only(user, "export-normalize").value is True,
+            message="peak normalize was not remembered for the first track",
+        )
 
 
 async def test_peak_normalize_is_submitted_and_reused_by_retry(harness: Harness) -> None:
@@ -780,7 +791,10 @@ async def test_peak_normalize_is_submitted_and_reused_by_retry(harness: Harness)
         await _import(harness, user, workspace_page)
         await _open_sheet(user)
         user.find(marker="export-normalize").click()
-        await asyncio.sleep(0)
+        await wait_until(
+            lambda user=user: _only(user, "export-normalize").value is True,
+            message="peak normalize did not turn on before submit",
+        )
         destination = harness.root / "exports"
         destination.mkdir()
         harness.save_backend.results = [str(destination / "Normalized.wav")]
@@ -790,9 +804,9 @@ async def test_peak_normalize_is_submitted_and_reused_by_retry(harness: Harness)
 
         user.find(marker="export-confirm").click()
         await _assert_sheet_closed(user)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
-        await user.should_see(marker="export-failure", retries=20)
+        await user.should_see(marker="export-failure", retries=SEE_RETRIES)
         assert len(harness.save_backend.calls) == 1
         assert [gain for _, _, gain, _ in harness.media.export_calls] == [pytest.approx(9.0)]
         assert [call[2] for call in harness.media.measure_peak_calls] == [pytest.approx(0.0)]
@@ -800,7 +814,7 @@ async def test_peak_normalize_is_submitted_and_reused_by_retry(harness: Harness)
 
         harness.media.encode_error = None
         user.find(marker="export-retry").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=3)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=3)
 
         assert len(harness.save_backend.calls) == 1
         assert [call[2] for call in harness.media.measure_peak_calls] == [
@@ -812,7 +826,7 @@ async def test_peak_normalize_is_submitted_and_reused_by_retry(harness: Harness)
             pytest.approx(9.0),
         ]
         assert (destination / "Normalized.wav").is_file()
-        await user.should_see(marker="export-success", retries=20)
+        await user.should_see(marker="export-success", retries=SEE_RETRIES)
 
 
 async def test_a_format_and_target_choice_drives_the_native_save_request_and_success(
@@ -842,7 +856,7 @@ async def test_a_format_and_target_choice_drives_the_native_save_request_and_suc
         harness.save_backend.results = [str(destination / "Chosen Vocals.flac")]
         user.find(marker="export-confirm").click()
         await _assert_sheet_closed(user)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         assert len(harness.save_backend.calls) == 1
         default_name, directory, file_types = harness.save_backend.calls[0]
@@ -854,7 +868,7 @@ async def test_a_format_and_target_choice_drives_the_native_save_request_and_suc
         assert final.is_file()
         assert final.read_bytes().startswith(b"encoded:")
         _assert_no_partial(destination)
-        await user.should_see(marker="export-success", retries=20)
+        await user.should_see(marker="export-success", retries=SEE_RETRIES)
         assert str(final) in _only(user, "export-destination").text
         assert harness.settings.preferred_export_dir == destination
         assert sorted(job.kind.value for job in harness.runner.jobs()) == [
@@ -887,13 +901,13 @@ async def test_a_typed_wrong_extension_is_corrected_without_switching_format(
         await user.should_see(
             i18n.t("export.extension_changed", suffix=".wav", label=i18n.t("export.format.wav24"))
         )
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         final = destination / "Chosen Mix.wav"
         assert final.is_file()
         assert not (destination / "Chosen Mix.flac").exists()
         _assert_no_partial(destination)
-        await user.should_see(marker="export-success", retries=20)
+        await user.should_see(marker="export-success", retries=SEE_RETRIES)
         assert (
             i18n.t("export.extension_changed", suffix=".wav", label=i18n.t("export.format.wav24"))
             in _only(user, "export-correction").text
@@ -971,10 +985,10 @@ async def test_cancelling_the_export_job_leaves_no_file_or_partial(
         assert await asyncio.to_thread(harness.media.encode_started.wait, 5)
         with user:
             workspace_page.poll()
-        await user.should_see(marker="job-bar", retries=20)
+        await user.should_see(marker="job-bar", retries=SEE_RETRIES)
         user.find(marker="cancel-job").click()
         gate.set()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         export_jobs = [job for job in harness.runner.jobs() if job.kind.value == "export"]
         assert [job.state.value for job in export_jobs] == ["cancelled"]
@@ -1077,7 +1091,7 @@ async def test_a_single_section_export_writes_the_dry_output_gain_and_span(
         harness.save_backend.results = [str(destination / "My Section.wav")]
         user.find(marker="export-confirm").click()
         await _assert_sheet_closed(user)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         default_name, directory, file_types = harness.save_backend.calls[0]
         assert default_name == "Song - Vocals [0m10.000s-0m20.000s].wav"
@@ -1155,7 +1169,7 @@ async def test_all_outputs_in_this_version_exports_one_suffixed_batch(
         ]
         assert _only(user, "export-confirm").text == formatting.export_batch_confirm(5)
         assert _enabled(user, "export-confirm") is False
-        await user.should_see(marker="export-batch-folder-required", retries=20)
+        await user.should_see(marker="export-batch-folder-required", retries=SEE_RETRIES)
 
         destination = harness.root / "chosen"
         destination.mkdir()
@@ -1164,7 +1178,7 @@ async def test_all_outputs_in_this_version_exports_one_suffixed_batch(
         await user.should_see(str(destination))
         user.find(marker="export-confirm").click()
         await _assert_sheet_closed(user)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         batch = _batch_jobs(harness)[0]
         result = harness.service.export_batch_result(batch.job_id)
@@ -1185,7 +1199,7 @@ async def test_all_outputs_in_this_version_exports_one_suffixed_batch(
         ]
         assert [item.duration_s for item in result.items] == [10.0] * 5
         assert not (destination / f"Song{suffix}.wav").exists()
-        await user.should_see(marker="export-batch-bar", retries=20)
+        await user.should_see(marker="export-batch-bar", retries=SEE_RETRIES)
 
 
 async def test_a_failed_section_export_keeps_the_section_and_retries_its_span(
@@ -1207,15 +1221,15 @@ async def test_a_failed_section_export_keeps_the_section_and_retries_its_span(
         await user.should_see(marker="export-sheet")
         user.find(marker="export-confirm").click()
         await _assert_sheet_closed(user)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
-        await user.should_see(marker="export-failure", retries=20)
+        await user.should_see(marker="export-failure", retries=SEE_RETRIES)
         assert _section_state(user) == ("0:10.000", "0:20.000", "0:10.000")
         assert list(destination.iterdir()) == []
 
         harness.media.encode_error = None
         user.find(marker="export-retry").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=3)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=3)
 
         export_jobs = [job for job in harness.runner.jobs() if job.kind.value == "export"]
         assert sorted(job.state.value for job in export_jobs) == ["failed", "succeeded"]
@@ -1249,10 +1263,10 @@ async def test_a_cancelled_section_export_keeps_the_section_values(
         assert await asyncio.to_thread(harness.media.encode_started.wait, 5)
         with user:
             workspace_page.poll()
-        await user.should_see(marker="job-bar", retries=20)
+        await user.should_see(marker="job-bar", retries=SEE_RETRIES)
         user.find(marker="cancel-job").click()
         gate.set()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         assert list(destination.iterdir()) == []
         assert _section_state(user) == ("0:10.000", "0:20.000", "0:10.000")
@@ -1283,7 +1297,7 @@ async def test_changing_the_section_after_submit_does_not_move_the_queued_job(
 
         await _set_section(user, start="0:30.000", end="0:40.000")
         gate.set()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         assert (destination / "Section.wav").is_file()
         assert harness.media.export_calls[-1][3] == Section(441_000, 882_000)
@@ -1335,13 +1349,13 @@ async def test_export_section_is_disabled_while_a_job_runs(harness: Harness) -> 
         assert await asyncio.to_thread(harness.media.encode_started.wait, 5)
         with user:
             workspace_page.poll()
-        await user.should_see(marker="job-bar", retries=20)
+        await user.should_see(marker="job-bar", retries=SEE_RETRIES)
         assert _enabled(user, "section-export") is False
 
         gate.set()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
-        await user.should_see(marker="export-success", retries=20)
+        await user.should_see(marker="export-success", retries=SEE_RETRIES)
         assert _enabled(user, "section-export") is True
         assert _section_state(user) == ("0:10.000", "0:20.000", "0:10.000")
 
@@ -1453,9 +1467,9 @@ async def test_a_write_failure_is_inline_with_retry_and_leaves_no_file_or_partia
         monkeypatch.setattr(export_job, "_commit_without_overwrite", fail_commit)
         user.find(marker="export-confirm").click()
         await _assert_sheet_closed(user)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
-        await user.should_see(marker="export-failure", retries=20)
+        await user.should_see(marker="export-failure", retries=SEE_RETRIES)
         error_code = _only(user, "export-error-code").text
         assert "export.write_failed" in error_code
         assert error_code.startswith("export.write_failed · job ")
@@ -1476,12 +1490,12 @@ async def test_a_write_failure_is_inline_with_retry_and_leaves_no_file_or_partia
             ),
         )
         user.find(marker="export-retry").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=3)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=3)
 
         assert len(harness.save_backend.calls) == 1
         assert (destination / "Blocked.flac").is_file()
         assert not (destination / "Blocked.wav").exists()
-        await user.should_see(marker="export-success", retries=20)
+        await user.should_see(marker="export-success", retries=SEE_RETRIES)
 
 
 async def test_an_encode_failure_is_coded_retryable_and_cleans_up(harness: Harness) -> None:
@@ -1499,9 +1513,9 @@ async def test_an_encode_failure_is_coded_retryable_and_cleans_up(harness: Harne
 
         user.find(marker="export-confirm").click()
         await _assert_sheet_closed(user)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
-        await user.should_see(marker="export-failure", retries=20)
+        await user.should_see(marker="export-failure", retries=SEE_RETRIES)
         assert errors.MEDIA_ENCODE_FAILED in _only(user, "export-error-code").text
         await user.should_see("Couldn't encode the file.")
         assert _enabled(user, "export-retry") is True
@@ -1521,9 +1535,9 @@ async def test_a_validation_failure_is_coded_retryable_and_cleans_up(harness: Ha
 
         user.find(marker="export-confirm").click()
         await _assert_sheet_closed(user)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
-        await user.should_see(marker="export-failure", retries=20)
+        await user.should_see(marker="export-failure", retries=SEE_RETRIES)
         assert errors.MEDIA_VALIDATION_FAILED in _only(user, "export-error-code").text
         await user.should_see("The generated audio didn't pass validation.")
         assert _enabled(user, "export-retry") is True
@@ -1551,9 +1565,9 @@ async def test_a_full_destination_is_coded_with_the_export_action(
 
         user.find(marker="export-confirm").click()
         await _assert_sheet_closed(user)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
-        await user.should_see(marker="export-failure", retries=20)
+        await user.should_see(marker="export-failure", retries=SEE_RETRIES)
         assert errors.STORAGE_DISK_FULL in _only(user, "export-error-code").text
         await user.should_see("Not enough space at exports.")
         await user.should_see("This file needs about")
@@ -1568,7 +1582,7 @@ async def test_a_full_destination_is_coded_with_the_export_action(
         await user.should_see(marker="export-sheet")
         user.find(marker="export-cancel").click()
         await _assert_sheet_closed(user)
-        await user.should_see(marker="export-failure", retries=20)
+        await user.should_see(marker="export-failure", retries=SEE_RETRIES)
         await user.should_see(marker="export-retry")
 
 
@@ -1592,9 +1606,9 @@ async def test_an_enospc_write_names_the_folder_and_needed_size(
         monkeypatch.setattr(export_job, "_copy_with_fsync", fail_copy)
         user.find(marker="export-confirm").click()
         await _assert_sheet_closed(user)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
-        await user.should_see(marker="export-failure", retries=20)
+        await user.should_see(marker="export-failure", retries=SEE_RETRIES)
         assert errors.STORAGE_DISK_FULL in _only(user, "export-error-code").text
         await user.should_see("Not enough space at exports.")
         await user.should_see("This file needs about")
@@ -1624,7 +1638,7 @@ async def test_playback_and_ab_stay_enabled_during_an_export_job(harness: Harnes
         with user:
             workspace_page.poll()
 
-        await user.should_see(marker="job-bar", retries=20)
+        await user.should_see(marker="job-bar", retries=SEE_RETRIES)
         await user.should_see("Exporting")
         # Playback and A/B remain live; only second-Job actions disable.
         assert _enabled(user, "transport-play") is True
@@ -1635,8 +1649,8 @@ async def test_playback_and_ab_stay_enabled_during_an_export_job(harness: Harnes
         assert len(user.find(marker="player").elements) == 1
 
         gate.set()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
-        await user.should_see(marker="export-success", retries=20)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await user.should_see(marker="export-success", retries=SEE_RETRIES)
         assert _enabled(user, "export-action") is True
         assert _enabled(user, "add-audio") is True
 
@@ -1668,7 +1682,7 @@ async def test_save_original_copies_the_native_file_and_opens_its_own_save_reque
 
         user.find(marker="save-original").click()
         await _assert_sheet_closed(user)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         assert harness.save_backend.calls == [
             (
@@ -1680,7 +1694,7 @@ async def test_save_original_copies_the_native_file_and_opens_its_own_save_reque
         native = harness.artifacts.sources_dir / source_id / "native.flac"
         assert chosen.read_bytes() == native.read_bytes()
         _assert_no_partial(destination)
-        await user.should_see(marker="save-original-success", retries=20)
+        await user.should_see(marker="save-original-success", retries=SEE_RETRIES)
         assert str(chosen) in _only(user, "save-original-destination").text
         assert sorted(job.kind.value for job in harness.runner.jobs()) == [
             "import_local",
@@ -1838,17 +1852,17 @@ async def test_a_failed_save_original_offers_retry_at_the_same_destination(
         await _open_sheet(user)
         user.find(marker="save-original").click()
         await _assert_sheet_closed(user)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
-        await user.should_see(marker="save-original-failure", retries=20)
+        await user.should_see(marker="save-original-failure", retries=SEE_RETRIES)
         await user.should_see("Couldn't save the file to exports.")
         await user.should_see(marker="save-original-choose-location")
         _assert_no_partial(destination)
 
         user.find(marker="save-original-retry").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=3)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=3)
 
-        await user.should_see(marker="save-original-success", retries=20)
+        await user.should_see(marker="save-original-success", retries=SEE_RETRIES)
         assert (destination / "Song.wav").read_bytes().startswith(b"fake source bytes")
 
 
@@ -1881,19 +1895,19 @@ async def test_choosing_another_location_reopens_the_native_save_dialog(
         await _open_sheet(user)
         user.find(marker="save-original").click()
         await _assert_sheet_closed(user)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
-        await user.should_see(marker="save-original-failure", retries=20)
+        await user.should_see(marker="save-original-failure", retries=SEE_RETRIES)
         user.find(marker="save-original-choose-location").click()
         await user.should_not_see(marker="save-original-failure")
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=3)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=3)
 
         assert harness.save_backend.calls[-1] == (
             "Song.wav",
             str(first),
             (NATIVE_SAVE_FILTERS[".wav"],),
         )
-        await user.should_see(marker="save-original-success", retries=20)
+        await user.should_see(marker="save-original-success", retries=SEE_RETRIES)
         assert (second / "Song.wav").is_file()
 
 
@@ -1917,9 +1931,9 @@ async def test_choosing_another_location_refuses_a_name_with_no_base(
         await _open_sheet(user)
         user.find(marker="save-original").click()
         await _assert_sheet_closed(user)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
-        await user.should_see(marker="save-original-failure", retries=20)
+        await user.should_see(marker="save-original-failure", retries=SEE_RETRIES)
         before = [job.job_id for job in harness.runner.jobs()]
         user.find(marker="save-original-choose-location").click()
         await user.should_see(i18n.t("common.file_name_required"))
@@ -2091,11 +2105,11 @@ async def test_a_partial_batch_retry_keeps_the_template_and_destination_frozen(
         ]
         user.find(marker="export-confirm").click()
         await _assert_sheet_closed(user)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         batch = _batch_jobs(harness)[0]
         assert batch.state.value == "failed"
-        await user.should_see(marker="export-batch-bar", retries=20)
+        await user.should_see(marker="export-batch-bar", retries=SEE_RETRIES)
 
         other = harness.root / "other"
         other.mkdir()
@@ -2103,7 +2117,7 @@ async def test_a_partial_batch_retry_keeps_the_template_and_destination_frozen(
         harness.settings.set_export_filename_template("{track} ({output})")
         harness.media.fail_source_names.clear()
         user.find(marker="export-batch-retry").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=3)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=3)
 
         retried = _batch_jobs(harness)[0]
         assert retried.job_id != batch.job_id
@@ -2158,15 +2172,15 @@ async def test_the_batch_sheet_offers_set_peak_normalize_and_reuses_it_on_retry(
 
         user.find(marker="export-confirm").click()
         await _assert_sheet_closed(user)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
-        await user.should_see(marker="export-batch-bar", retries=20)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await user.should_see(marker="export-batch-bar", retries=SEE_RETRIES)
 
         assert len(harness.media.measure_peak_calls) == 5
         assert [gain for _, _, gain, _ in harness.media.export_calls] == [pytest.approx(9.0)] * 5
 
         harness.media.fail_source_names.clear()
         user.find(marker="export-batch-retry").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=3)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=3)
 
         assert len(harness.media.measure_peak_calls) == 10
         assert harness.media.export_calls[-1][2] == pytest.approx(9.0)
@@ -2217,8 +2231,8 @@ async def test_the_section_batch_sheet_offers_set_peak_normalize_and_reuses_it_o
 
         user.find(marker="export-confirm").click()
         await _assert_sheet_closed(user)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
-        await user.should_see(marker="export-batch-bar", retries=20)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await user.should_see(marker="export-batch-bar", retries=SEE_RETRIES)
 
         section = Section(441_000, 882_000)
         assert [call[1] for call in harness.media.measure_peak_calls] == [section] * 5
@@ -2226,7 +2240,7 @@ async def test_the_section_batch_sheet_offers_set_peak_normalize_and_reuses_it_o
 
         harness.media.fail_source_names.clear()
         user.find(marker="export-batch-retry").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=3)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=3)
 
         assert [call[1] for call in harness.media.measure_peak_calls] == [section] * 10
         retried = _batch_jobs(harness)[0]
@@ -2286,7 +2300,7 @@ async def test_the_batch_sheet_chooses_a_folder_and_exports_every_output(
         )
         assert _only(user, "export-confirm").text == formatting.export_batch_confirm(5)
         assert _enabled(user, "export-confirm") is False
-        await user.should_see(marker="export-batch-folder-required", retries=20)
+        await user.should_see(marker="export-batch-folder-required", retries=SEE_RETRIES)
 
         destination = harness.root / "chosen"
         destination.mkdir()
@@ -2299,7 +2313,7 @@ async def test_the_batch_sheet_chooses_a_folder_and_exports_every_output(
 
         user.find(marker="export-confirm").click()
         await _assert_sheet_closed(user)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         jobs = harness.runner.jobs()
         assert sorted(job.kind.value for job in jobs) == ["export_batch", "import_local"]
@@ -2320,7 +2334,7 @@ async def test_the_batch_sheet_chooses_a_folder_and_exports_every_output(
             "Song - Other.wav",
             "Song - Vocals.wav",
         ]
-        await user.should_see(marker="export-batch-bar", retries=20)
+        await user.should_see(marker="export-batch-bar", retries=SEE_RETRIES)
         assert _only(user, "export-batch-headline").text == (f"Exported 5 files to {destination}")
         # A 100% set keeps the pre-Speed label: no rendered duration is appended.
         assert _only(user, "export-batch-item-label-stem:vocals").text == "Vocals"
@@ -2376,7 +2390,7 @@ async def test_a_slowed_stems_batch_names_the_pair_and_records_rendered_duration
 
         user.find(marker="export-confirm").click()
         await _assert_sheet_closed(user)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         names = [
             "Song - Vocals +3st 90pct.wav",
@@ -2393,7 +2407,7 @@ async def test_a_slowed_stems_batch_names_the_pair_and_records_rendered_duration
         assert [item.duration_s for item in result.items] == pytest.approx([rendered_s] * 5)
         assert requested == [required_export_space(rendered_s * 5)]
 
-        await user.should_see(marker="export-batch-bar", retries=20)
+        await user.should_see(marker="export-batch-bar", retries=SEE_RETRIES)
         assert _only(
             user,
             f"export-batch-item-label-render:{render_key}:vocals",
@@ -2420,7 +2434,7 @@ async def test_a_partial_batch_lists_the_failed_item_and_retries_only_it(
         await user.should_see(marker="export-sheet")
         user.find(marker="export-confirm").click()
         await _assert_sheet_closed(user)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         batch = _batch_jobs(harness)[0]
         assert batch.state.value == "failed"
@@ -2434,7 +2448,7 @@ async def test_a_partial_batch_lists_the_failed_item_and_retries_only_it(
             "stem:other",
         ]
         assert [item.key for item in result.failed] == ["stem:drums"]
-        await user.should_see(marker="export-batch-bar", retries=20)
+        await user.should_see(marker="export-batch-bar", retries=SEE_RETRIES)
         assert _only(user, "export-batch-headline").text == ("4 of 5 files exported; 1 failed")
         await user.should_see(marker="export-batch-item-stem:drums")
         assert _enabled(user, "export-batch-retry") is True
@@ -2442,7 +2456,7 @@ async def test_a_partial_batch_lists_the_failed_item_and_retries_only_it(
 
         harness.media.fail_source_names.clear()
         user.find(marker="export-batch-retry").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=3)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=3)
 
         retried = _batch_jobs(harness)[0]
         assert retried.job_id != batch.job_id
@@ -2486,7 +2500,7 @@ async def test_a_destination_failure_stops_the_batch_and_choosing_a_folder_resum
         await user.should_see(marker="export-sheet")
         user.find(marker="export-confirm").click()
         await _assert_sheet_closed(user)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         batch = _batch_jobs(harness)[0]
         assert batch.state.value == "failed"
@@ -2500,7 +2514,7 @@ async def test_a_destination_failure_stops_the_batch_and_choosing_a_folder_resum
             "stem:bass",
             "stem:other",
         ]
-        await user.should_see(marker="export-batch-bar", retries=20)
+        await user.should_see(marker="export-batch-bar", retries=SEE_RETRIES)
         assert _only(user, "export-batch-headline").text == ("1 of 5 files exported; 4 remaining")
         assert _enabled(user, "export-batch-choose-folder") is True
         assert _enabled(user, "export-batch-remaining") is True
@@ -2510,7 +2524,7 @@ async def test_a_destination_failure_stops_the_batch_and_choosing_a_folder_resum
         other.mkdir()
         harness.folder_dialog.results = [other]
         user.find(marker="export-batch-choose-folder").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=3)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=3)
 
         resumed = _batch_jobs(harness)[0]
         resumed_result = harness.service.export_batch_result(resumed.job_id)
@@ -2541,32 +2555,30 @@ async def test_cancelling_a_batch_keeps_written_files_and_exports_the_rest(
         destination = harness.root / "exports"
         destination.mkdir()
         harness.settings.set_export_dir(destination)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
-        await user.should_see(marker="output-export-vocals")
+        await user.should_see(marker="output-export-vocals", retries=SEE_RETRIES)
 
         gate = threading.Event()
         harness.media.encode_gate = gate
         harness.media.encode_gate_after = 2
         user.find(marker="outputs-export-all").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         user.find(marker="export-confirm").click()
         await _assert_sheet_closed(user)
 
-        for _ in range(500):
-            if harness.media.encode_calls >= 2:
-                break
-            await asyncio.sleep(0.01)
+        await wait_until(
+            lambda: harness.media.encode_calls >= 2,
+            message="the batch encode did not reach the second item",
+        )
         assert harness.media.encode_calls >= 2
-        with user:
-            workspace_page.poll()
-        await user.should_see(marker="job-bar", retries=20)
-        await user.should_see(marker="job-stage", content="Exporting 2 of 5", retries=10)
+        await poll_page(user, workspace_page)
+        await user.should_see(marker="job-bar", retries=SEE_RETRIES)
+        await user.should_see(marker="job-stage", content="Exporting 2 of 5", retries=SEE_RETRIES)
         user.find(marker="cancel-job").click()
         gate.set()
         harness.media.encode_gate = None
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         batch = _batch_jobs(harness)[0]
         assert batch.state.value == "cancelled"
@@ -2579,14 +2591,14 @@ async def test_cancelling_a_batch_keeps_written_files_and_exports_the_rest(
             "stem:bass",
             "stem:other",
         ]
-        await user.should_see(marker="export-batch-bar", retries=20)
+        await user.should_see(marker="export-batch-bar", retries=SEE_RETRIES)
         assert _only(user, "export-batch-headline").text == (
             "Export cancelled — 1 of 5 files written"
         )
         assert _enabled(user, "export-batch-remaining") is True
 
         user.find(marker="export-batch-remaining").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=3)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=3)
 
         resumed = _batch_jobs(harness)[0]
         resumed_result = harness.service.export_batch_result(resumed.job_id)
@@ -2606,7 +2618,9 @@ async def test_cancelling_a_batch_keeps_written_files_and_exports_the_rest(
         ]
         _assert_no_partial(destination)
         await user.should_see(
-            marker="export-batch-headline", content=f"Exported 4 files to {destination}"
+            marker="export-batch-headline",
+            content=f"Exported 4 files to {destination}",
+            retries=SEE_RETRIES,
         )
         assert _only(user, "export-batch-headline").text == (f"Exported 4 files to {destination}")
 
@@ -2638,7 +2652,7 @@ async def test_a_full_destination_refuses_the_batch_before_any_file(
         await user.should_see(marker="export-sheet")
         user.find(marker="export-confirm").click()
         await _assert_sheet_closed(user)
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         batch = _batch_jobs(harness)[0]
         assert batch.state.value == "failed"
@@ -2648,7 +2662,7 @@ async def test_a_full_destination_refuses_the_batch_before_any_file(
         assert result.written == ()
         assert len(result.not_exported) == 5
         assert list(destination.iterdir()) == []
-        await user.should_see(marker="export-batch-bar", retries=20)
+        await user.should_see(marker="export-batch-bar", retries=SEE_RETRIES)
         assert _only(user, "export-batch-headline").text == ("0 of 5 files exported; 5 remaining")
         assert _enabled(user, "export-batch-choose-folder") is True
         assert _enabled(user, "export-batch-remaining") is True

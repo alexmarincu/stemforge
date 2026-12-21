@@ -21,6 +21,7 @@ from pathlib import Path
 import pytest
 from media_fake import FakeMedia
 from nicegui.testing.user_simulation import user_simulation
+from waits import finish_jobs, poll_page, wait_until
 
 from stemforge import errors, i18n
 from stemforge.application import ServiceEngines, WorkspaceService
@@ -475,26 +476,6 @@ async def _open_page(harness: Harness):
         await simulation.__aexit__(None, None, None)
 
 
-async def _finish_jobs(
-    harness: Harness,
-    user,
-    workspace_page: page.WorkspacePage,
-    *,
-    expected_jobs: int | None = None,
-) -> None:
-    for _ in range(400):
-        jobs = harness.runner.jobs()
-        if jobs and (expected_jobs is None or len(jobs) >= expected_jobs):
-            break
-        await asyncio.sleep(0.01)
-    assert await asyncio.to_thread(harness.runner.wait_idle, 15) is True
-    with user:
-        workspace_page.poll()
-    # NiceGUI applies a refresh's element updates on the next loop turn; callers
-    # assert on the rebuilt rail and detail immediately afterwards.
-    await asyncio.sleep(0)
-
-
 async def _import(
     harness: Harness,
     user,
@@ -503,7 +484,7 @@ async def _import(
 ) -> str:
     harness.dialog._selections = [(str(harness.source_file(name)),)]
     user.find(marker="add-audio").click()
-    await _finish_jobs(harness, user, workspace_page, expected_jobs=1)
+    await finish_jobs(harness, user, workspace_page, expected_jobs=1)
     track = harness.service.snapshot().tracks[0]
     row = f"track-row-{track.track_id}"
     await user.should_see(marker=row)
@@ -520,13 +501,6 @@ def _only(user, marker: str):
 
 def _enabled(user, marker: str) -> bool:
     return bool(_only(user, marker).enabled)
-
-
-async def _poll(user, workspace_page: page.WorkspacePage) -> None:
-    with user:
-        workspace_page.poll()
-    # NiceGUI applies a refresh's element updates on the next loop turn.
-    await asyncio.sleep(0)
 
 
 # ---------------------------------------------------------------------------
@@ -621,7 +595,7 @@ async def test_download_progress_reaches_the_job_bar_and_cancel_returns_the_gate
             await _import(harness, user, workspace_page)
             user.find(marker="model-download").click()
             assert await asyncio.to_thread(response.blocked.wait, 5)
-            await _poll(user, workspace_page)
+            await poll_page(user, workspace_page)
 
             await user.should_see(marker="job-bar")
             await user.should_see("Downloading model")
@@ -636,8 +610,8 @@ async def test_download_progress_reaches_the_job_bar_and_cancel_returns_the_gate
 
             user.find(marker="cancel-job").click()
             gate.set()
-            await _finish_jobs(harness, user, workspace_page)
-            await _poll(user, workspace_page)
+            await finish_jobs(harness, user, workspace_page)
+            await poll_page(user, workspace_page)
 
             await user.should_see(marker="separation-gate")
             assert _enabled(user, "model-download") is True
@@ -664,8 +638,8 @@ async def test_offline_download_is_coded_and_retry_installs_the_model(
         async for user, workspace_page in _open_page(harness):
             await _import(harness, user, workspace_page)
             user.find(marker="model-download").click()
-            await _finish_jobs(harness, user, workspace_page, expected_jobs=1)
-            await _poll(user, workspace_page)
+            await finish_jobs(harness, user, workspace_page, expected_jobs=1)
+            await poll_page(user, workspace_page)
 
             assert (
                 "separation.model_download_failed"
@@ -682,8 +656,8 @@ async def test_offline_download_is_coded_and_retry_installs_the_model(
 
             transport.outcomes = [MemoryResponse(PAYLOAD)]
             user.find(marker="model-download-retry").click()
-            await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
-            await _poll(user, workspace_page)
+            await finish_jobs(harness, user, workspace_page, expected_jobs=2)
+            await poll_page(user, workspace_page)
 
             await user.should_not_see(marker="separation-gate")
             assert harness.models.is_installed() is True
@@ -739,22 +713,23 @@ async def test_one_successful_install_resubmits_a_pending_separation_exactly_onc
             # is the "pending" path that must re-gate on the missing model.
             harness.models.delete()
             user.find(marker="separation-action").click()
-            await _poll(user, workspace_page)
+            await poll_page(user, workspace_page)
 
             await user.should_see(marker="separation-gate")
             assert harness.service.pending_separation_track_id() == track_id
             assert [job for job in harness.runner.jobs() if job.kind.value == "separate"] == []
 
             user.find(marker="model-download").click()
-            for _ in range(400):
-                jobs = harness.runner.jobs()
-                kinds = [job.kind.value for job in jobs]
-                if "model_install" in kinds and "separate" in kinds:
-                    break
-                await asyncio.sleep(0.01)
-            await _finish_jobs(harness, user, workspace_page)
-            await _finish_jobs(harness, user, workspace_page)
-            await _poll(user, workspace_page)
+            await wait_until(
+                lambda: (
+                    {"model_install", "separate"}
+                    <= {job.kind.value for job in harness.runner.jobs()}
+                ),
+                message="the model install did not resubmit the pending Separation",
+            )
+            await finish_jobs(harness, user, workspace_page)
+            await finish_jobs(harness, user, workspace_page)
+            await poll_page(user, workspace_page)
 
             kinds = [job.kind.value for job in harness.runner.jobs()]
             assert kinds.count("model_install") == 1
@@ -762,8 +737,8 @@ async def test_one_successful_install_resubmits_a_pending_separation_exactly_onc
             assert harness.service.pending_separation_track_id() is None
 
             # Further polls must not chain another Separation.
-            await _poll(user, workspace_page)
-            await _poll(user, workspace_page)
+            await poll_page(user, workspace_page)
+            await poll_page(user, workspace_page)
             assert len([job for job in harness.runner.jobs() if job.kind.value == "separate"]) == 1
             await user.should_see(marker="output-row-vocals")
     finally:
@@ -789,8 +764,8 @@ async def test_a_checksum_failure_shows_the_gate_and_latches_one_resubmit(
             harness.models.path().write_bytes(b"corrupted" + PAYLOAD[9:])
 
             user.find(marker="separation-action").click()
-            await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
-            await _poll(user, workspace_page)
+            await finish_jobs(harness, user, workspace_page, expected_jobs=2)
+            await poll_page(user, workspace_page)
 
             await user.should_see(marker="separation-gate")
             await user.should_see("The separation model needs to be downloaded again.")
@@ -802,9 +777,9 @@ async def test_a_checksum_failure_shows_the_gate_and_latches_one_resubmit(
             assert harness.models.is_installed() is False
 
             user.find(marker="model-download-retry").click()
-            await _finish_jobs(harness, user, workspace_page)
-            await _finish_jobs(harness, user, workspace_page)
-            await _poll(user, workspace_page)
+            await finish_jobs(harness, user, workspace_page)
+            await finish_jobs(harness, user, workspace_page)
+            await poll_page(user, workspace_page)
             kinds = [job.kind.value for job in harness.runner.jobs()]
             assert kinds.count("separate") == 2
             assert kinds.count("model_install") == 1
@@ -830,8 +805,8 @@ async def test_an_install_checksum_mismatch_uses_the_checksum_gate_copy(
         async for user, workspace_page in _open_page(harness):
             await _import(harness, user, workspace_page)
             user.find(marker="model-download").click()
-            await _finish_jobs(harness, user, workspace_page, expected_jobs=1)
-            await _poll(user, workspace_page)
+            await finish_jobs(harness, user, workspace_page, expected_jobs=1)
+            await poll_page(user, workspace_page)
 
             await user.should_see(marker="separation-gate")
             await user.should_see("The separation model needs to be downloaded again.")
@@ -870,7 +845,7 @@ async def test_progress_cancel_and_stall_use_the_injected_clock(tmp_path: Path) 
 
             user.find(marker="separation-action").click()
             assert await asyncio.to_thread(harness.separation.started.wait, 5)
-            await _poll(user, workspace_page)
+            await poll_page(user, workspace_page)
 
             await user.should_see(marker="job-bar")
             await user.should_see("Separating")
@@ -879,7 +854,7 @@ async def test_progress_cancel_and_stall_use_the_injected_clock(tmp_path: Path) 
             await user.should_not_see(marker="separation-stall")
 
             clock.advance(31)
-            await _poll(user, workspace_page)
+            await poll_page(user, workspace_page)
             await user.should_see(marker="separation-stall")
             await user.should_see("No progress for 30 seconds. Separation may still be working.")
             assert _enabled(user, "separation-stall-cancel") is True
@@ -888,13 +863,13 @@ async def test_progress_cancel_and_stall_use_the_injected_clock(tmp_path: Path) 
             await user.should_not_see(marker="separation-stall")
 
             clock.advance(31)
-            await _poll(user, workspace_page)
+            await poll_page(user, workspace_page)
             await user.should_not_see(marker="separation-stall")
 
             user.find(marker="separation-cancel").click()
             gate.set()
-            await _finish_jobs(harness, user, workspace_page)
-            await _poll(user, workspace_page)
+            await finish_jobs(harness, user, workspace_page)
+            await poll_page(user, workspace_page)
 
             separation_jobs = [job for job in harness.runner.jobs() if job.kind.value == "separate"]
             assert [job.state.value for job in separation_jobs] == ["cancelled"]
@@ -915,7 +890,7 @@ async def test_the_job_passes_the_verified_model_path_and_worker_config(
     async for user, workspace_page in _open_page(harness):
         await _import(harness, user, workspace_page)
         user.find(marker="separation-action").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
         await user.should_see(marker="output-row-vocals")
 
         assert harness.separation.model_path == harness.models.path()
@@ -946,7 +921,7 @@ async def test_the_primary_action_is_offered_and_replaced_by_cancel_while_runnin
         gate = harness.separation.block()
         user.find(marker="separation-action").click()
         assert await asyncio.to_thread(harness.separation.started.wait, 5)
-        await _poll(user, workspace_page)
+        await poll_page(user, workspace_page)
 
         await user.should_not_see(marker="separation-action")
         assert _enabled(user, "separation-cancel") is True
@@ -954,8 +929,8 @@ async def test_the_primary_action_is_offered_and_replaced_by_cancel_while_runnin
         assert _enabled(user, "separation-model-htdemucs_ft") is False
 
         gate.set()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
-        await _poll(user, workspace_page)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await poll_page(user, workspace_page)
 
         await user.should_see(marker="separation-action")
         assert _enabled(user, "separation-action") is True
@@ -972,8 +947,8 @@ async def test_primary_rows_are_visible_secondary_hidden_and_every_row_plays(
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
         user.find(marker="separation-action").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
-        await _poll(user, workspace_page)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await poll_page(user, workspace_page)
 
         # The rail reflects stem state; stems are Outputs rows.
         assert "4 stems" in _only(user, f"track-meta-{track_id}").text
@@ -1031,7 +1006,7 @@ async def test_a_six_stem_separation_shows_seven_rows_in_card_order(
         source_id = harness.service.snapshot().tracks[0].source_id
         harness.install("htdemucs_6s")
         harness.add_separation(source_id, model="htdemucs_6s", stems=SIX_STEMS)
-        await _poll(user, workspace_page)
+        await poll_page(user, workspace_page)
 
         assert "6 stems" in _only(user, f"track-meta-{track_id}").text
         await user.should_see(marker="output-row-vocals")
@@ -1107,8 +1082,8 @@ async def test_a_failed_reseparation_keeps_the_last_stems_playable(harness: Harn
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
         user.find(marker="separation-action").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
-        await _poll(user, workspace_page)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await poll_page(user, workspace_page)
 
         track = harness.service.snapshot().tracks[0]
         (first,) = harness.service.separation_sets(track)
@@ -1119,8 +1094,8 @@ async def test_a_failed_reseparation_keeps_the_last_stems_playable(harness: Harn
 
         harness.separation.fail_code = errors.SEPARATION_WORKER_CRASHED
         user.find(marker="separation-action").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=3)
-        await _poll(user, workspace_page)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=3)
+        await poll_page(user, workspace_page)
 
         await user.should_see(marker="separation-error")
         assert _only(user, "separation-notice").props["role"] == "alert"
@@ -1156,8 +1131,8 @@ async def test_a_retryable_separation_failure_is_inline_and_retry_resubmits(
         harness.separation.fail_code = code
         harness.separation.retryable = True
         user.find(marker="separation-action").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
-        await _poll(user, workspace_page)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await poll_page(user, workspace_page)
 
         await user.should_see(marker="separation-error")
         assert code in _only(user, "separation-error-code").text
@@ -1166,8 +1141,8 @@ async def test_a_retryable_separation_failure_is_inline_and_retry_resubmits(
 
         harness.separation.fail_code = None
         user.find(marker="separation-retry").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=3)
-        await _poll(user, workspace_page)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=3)
+        await poll_page(user, workspace_page)
 
         await user.should_not_see(marker="separation-error")
         await user.should_see(marker="output-row-vocals")
@@ -1204,8 +1179,8 @@ async def test_a_protocol_mismatch_is_inline_without_a_retry(harness: Harness) -
         harness.separation.fail_code = errors.SEPARATION_PROTOCOL_MISMATCH
         harness.separation.retryable = False
         user.find(marker="separation-action").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
-        await _poll(user, workspace_page)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await poll_page(user, workspace_page)
 
         await user.should_see(marker="separation-error")
         assert errors.SEPARATION_PROTOCOL_MISMATCH in _only(user, "separation-error-code").text
@@ -1279,8 +1254,8 @@ async def test_selecting_fine_tuned_persists_and_redraws_the_gate_and_caption(
 
             harness.transport.outcomes = [MemoryResponse(FINE_TUNED_PAYLOAD)]
             user.find(marker="model-download").click()
-            await _finish_jobs(harness, user, workspace_page, expected_jobs=1)
-            await _poll(user, workspace_page)
+            await finish_jobs(harness, user, workspace_page, expected_jobs=1)
+            await poll_page(user, workspace_page)
 
             await user.should_not_see(marker="separation-gate")
             assert harness.catalog.store("htdemucs_ft").is_installed() is True
@@ -1326,8 +1301,8 @@ async def test_selecting_six_stems_persists_and_installs_through_the_same_gate(
 
             harness.transport.outcomes = [MemoryResponse(SIX_STEMS_PAYLOAD)]
             user.find(marker="model-download").click()
-            await _finish_jobs(harness, user, workspace_page, expected_jobs=1)
-            await _poll(user, workspace_page)
+            await finish_jobs(harness, user, workspace_page, expected_jobs=1)
+            await poll_page(user, workspace_page)
 
             await user.should_not_see(marker="separation-gate")
             assert harness.catalog.store("htdemucs_6s").is_installed() is True
@@ -1357,9 +1332,7 @@ async def test_the_status_names_the_model_recorded_by_the_committed_manifest(
             source_id = harness.service.snapshot().tracks[0].source_id
             harness.install("htdemucs_ft")
             harness.add_separation(source_id, model="htdemucs_ft")
-            with user:
-                workspace_page.poll()
-            await asyncio.sleep(0)
+            await poll_page(user, workspace_page)
 
             assert _only(user, "separation-status").text == ("4 stems ready · Fine-tuned · CPU")
 
@@ -1419,9 +1392,7 @@ async def test_a_different_model_confirms_and_names_the_stale_render_sets(
                 tag="slow",
                 inputs=inputs,
             )
-            with user:
-                workspace_page.poll()
-            await asyncio.sleep(0)
+            await poll_page(user, workspace_page)
 
             user.find(marker="separation-model-htdemucs_ft").click()
             await asyncio.sleep(0)
@@ -1460,17 +1431,15 @@ async def test_confirming_a_different_model_submits_the_replacement(tmp_path: Pa
             track = harness.service.snapshot().tracks[0]
             inputs = harness.add_separation(track.source_id, model="htdemucs")
             harness.add_stems_render(track.source_id, inputs=inputs)
-            with user:
-                workspace_page.poll()
-            await asyncio.sleep(0)
+            await poll_page(user, workspace_page)
 
             user.find(marker="separation-model-htdemucs_ft").click()
             await asyncio.sleep(0)
             user.find(marker="separation-action").click()
             await user.should_see(marker="separation-replace-dialog")
             user.find(marker="separation-replace-confirm").click()
-            await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
-            await _poll(user, workspace_page)
+            await finish_jobs(harness, user, workspace_page, expected_jobs=2)
+            await poll_page(user, workspace_page)
 
             assert harness.service.separation_model(track) == "htdemucs_ft"
             assert _only(user, "separation-status").text == ("4 stems ready · Fine-tuned · CPU")
@@ -1486,12 +1455,12 @@ async def test_the_same_model_resubmits_without_a_confirmation(harness: Harness)
     async for user, workspace_page in _open_page(harness):
         await _import(harness, user, workspace_page)
         user.find(marker="separation-action").click()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
-        await _poll(user, workspace_page)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await poll_page(user, workspace_page)
 
         user.find(marker="separation-action").click()
         await user.should_not_see(marker="separation-replace-dialog")
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=3)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=3)
         jobs = [job for job in harness.runner.jobs() if job.kind.value == "separate"]
         assert len(jobs) == 2
 
@@ -1517,8 +1486,8 @@ async def test_a_checksum_failure_retries_only_that_model_and_never_blocks_anoth
             standard.path().write_bytes(b"x" * len(PAYLOAD))
 
             user.find(marker="separation-action").click()
-            await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
-            await _poll(user, workspace_page)
+            await finish_jobs(harness, user, workspace_page, expected_jobs=2)
+            await poll_page(user, workspace_page)
 
             await user.should_see(marker="separation-gate")
             await user.should_see(marker="model-download-retry")
@@ -1535,9 +1504,9 @@ async def test_a_checksum_failure_retries_only_that_model_and_never_blocks_anoth
             await asyncio.sleep(0)
             await user.should_see(marker="separation-gate")
             user.find(marker="model-download-retry").click()
-            await _finish_jobs(harness, user, workspace_page)
-            await _finish_jobs(harness, user, workspace_page)
-            await _poll(user, workspace_page)
+            await finish_jobs(harness, user, workspace_page)
+            await finish_jobs(harness, user, workspace_page)
+            await poll_page(user, workspace_page)
 
             assert standard.is_installed() is True
             assert harness.catalog.store("htdemucs_ft").is_installed() is True
@@ -1568,15 +1537,15 @@ async def test_installing_another_model_keeps_the_checksum_retry_for_the_first(
             standard.path().write_bytes(b"x" * len(PAYLOAD))
 
             user.find(marker="separation-action").click()
-            await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
-            await _poll(user, workspace_page)
+            await finish_jobs(harness, user, workspace_page, expected_jobs=2)
+            await poll_page(user, workspace_page)
             await user.should_see(marker="model-download-retry")
 
             user.find(marker="separation-model-htdemucs_ft").click()
             await asyncio.sleep(0)
             user.find(marker="model-download").click()
-            await _finish_jobs(harness, user, workspace_page, expected_jobs=3)
-            await _poll(user, workspace_page)
+            await finish_jobs(harness, user, workspace_page, expected_jobs=3)
+            await poll_page(user, workspace_page)
 
             user.find(marker="separation-model-htdemucs").click()
             await asyncio.sleep(0)

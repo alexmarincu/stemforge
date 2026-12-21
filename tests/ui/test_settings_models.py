@@ -14,7 +14,6 @@ import asyncio
 import errno
 import hashlib
 import threading
-import time
 import urllib.error
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -36,6 +35,7 @@ from settings_about_harness import (
     open_page,
     open_settings,
 )
+from waits import wait_until
 
 from stemforge import errors, i18n
 from stemforge.errors import StemForgeError
@@ -118,12 +118,11 @@ def _two_file_spec(name: str, payloads: tuple[tuple[str, bytes], ...]) -> ModelS
 
 async def _wait_for(predicate: Callable[[], bool], *, timeout: float = 5.0) -> None:
     """Wait for the Settings timer to publish a state; never sleep the loop."""
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if predicate():
-            return
-        await asyncio.sleep(0.02)
-    raise AssertionError("the Settings model row never reached the expected state")
+    await wait_until(
+        predicate,
+        timeout=timeout,
+        message="the Settings model row never reached the expected state",
+    )
 
 
 def _visible(user, marker: str) -> bool:

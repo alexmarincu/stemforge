@@ -20,6 +20,7 @@ from unittest.mock import Mock
 import pytest
 from media_fake import FakeMedia
 from nicegui.testing.user_simulation import user_simulation
+from waits import finish_jobs
 
 from stemforge import i18n
 from stemforge.application import ServiceEngines, WorkspaceService
@@ -277,26 +278,13 @@ async def _open_page(harness: Harness):
         await simulation.__aexit__(None, None, None)
 
 
-async def _finish_jobs(
-    harness: Harness, user, workspace_page: page.WorkspacePage, *, expected_jobs: int | None = None
-) -> None:
-    for _ in range(300):
-        jobs = harness.runner.jobs()
-        if jobs and (expected_jobs is None or len(jobs) >= expected_jobs):
-            break
-        await asyncio.sleep(0.01)
-    assert await asyncio.to_thread(harness.runner.wait_idle, 10) is True
-    with user:
-        workspace_page.poll()
-
-
 async def _import(
     harness: Harness, user, workspace_page: page.WorkspacePage, *names: str
 ) -> list[str]:
     paths = tuple(str(harness.source_file(name)) for name in names)
     harness.dialog._selections = [paths]
     user.find(marker="add-audio").click()
-    await _finish_jobs(harness, user, workspace_page, expected_jobs=len(names))
+    await finish_jobs(harness, user, workspace_page, expected_jobs=len(names))
     await user.should_see(marker="track-detail")
     return [track.track_id for track in harness.service.snapshot().tracks]
 
@@ -1247,7 +1235,7 @@ async def test_playback_stays_enabled_while_second_job_actions_disable(
         assert _enabled(user, "export-action") is False
 
         gate.set()
-        await _finish_jobs(harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
         assert _enabled(user, "add-audio") is True
         await user.should_see("Later")
 

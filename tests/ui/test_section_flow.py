@@ -20,6 +20,7 @@ import pytest
 from media_fake import FakeMedia
 from nicegui.testing.user_simulation import user_simulation
 from tests import js_runtime
+from waits import SEE_RETRIES, settle_ui
 
 from stemforge.application import ServiceEngines, WorkspaceService
 from stemforge.artifacts import ArtifactStore
@@ -218,16 +219,10 @@ async def _open_page(harness: Harness):
 
 
 async def _select_track(user, track_id: str = TRACK_ID) -> None:
-    await user.should_see(marker=f"track-row-{track_id}")
+    await user.should_see(marker=f"track-row-{track_id}", retries=SEE_RETRIES)
     user.find(marker=f"track-row-{track_id}").click()
-    await asyncio.sleep(0)
-    await user.should_see(marker="section-row")
-
-
-async def _poll(user, workspace_page: page.WorkspacePage) -> None:
-    with user:
-        workspace_page.poll()
-    await asyncio.sleep(0)
+    await settle_ui()
+    await user.should_see(marker="section-row", retries=SEE_RETRIES)
 
 
 def _only(user, marker: str):
@@ -253,22 +248,22 @@ def _value(user, marker: str) -> str:
 
 async def _commit(user, marker: str, text: str) -> None:
     user.find(marker=marker).trigger("change", text)
-    await asyncio.sleep(0)
+    await settle_ui()
 
 
 async def _focus(user, marker: str) -> None:
     user.find(marker=marker).trigger("focus", True)
-    await asyncio.sleep(0)
+    await settle_ui()
 
 
 async def _key(user, marker: str, key: str, *, shift: bool = False, text: str = "") -> None:
     user.find(marker=marker).trigger("keydown", {"key": key, "shift": shift, "text": text})
-    await asyncio.sleep(0)
+    await settle_ui()
 
 
 async def _drag(user, marker: str, sample: int) -> None:
     user.find(marker=marker).trigger("pointerdown", {"sample": sample})
-    await asyncio.sleep(0)
+    await settle_ui()
 
 
 def _section_values(user) -> tuple[str, str, str]:

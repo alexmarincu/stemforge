@@ -22,6 +22,7 @@ from settings_about_harness import (
     open_page,
     open_settings,
 )
+from waits import wait_until
 
 from stemforge import errors, i18n
 from stemforge.domain.export_template import DEFAULT_EXPORT_FILENAME_TEMPLATE
@@ -47,11 +48,7 @@ def harness(tmp_path: Path) -> Iterator[Harness]:
 
 async def _wait_until_enabled(user, marker: str) -> None:
     """The modal re-enables storage controls on its own poll; wait for that state."""
-    for _ in range(50):
-        if is_enabled(user, marker):
-            return
-        await asyncio.sleep(0.02)
-    raise AssertionError(f"{marker} stayed disabled")
+    await wait_until(lambda: is_enabled(user, marker), message=f"{marker} stayed disabled")
 
 
 def _storage_row_labels(user) -> list[str]:

@@ -25,7 +25,6 @@ from test_export_flow import (
 from test_export_flow import (
     Harness as ExportHarness,
 )
-from test_export_flow import _finish_jobs as finish_export_jobs
 from test_export_flow import _import as import_export_track
 from test_export_flow import _open_page as open_export_page
 from test_export_flow import _open_sheet as open_export_sheet
@@ -33,6 +32,7 @@ from test_mixer_flow import TRACK_ID as MIXER_TRACK_ID
 from test_mixer_flow import Harness as MixerHarness
 from test_mixer_flow import _open_page as open_mixer_page
 from test_mixer_flow import _select_track as select_mixer_track
+from waits import NOT_SEE_RETRIES, SEE_RETRIES, finish_jobs, wait_until
 
 from stemforge import errors, i18n
 from stemforge.errors import StemForgeError
@@ -81,14 +81,12 @@ def _record_javascript(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return calls
 
 
-async def _wait_until(predicate: Callable[[], bool], *, timeout: float = 2.0) -> None:
-    loop = asyncio.get_running_loop()
-    deadline = loop.time() + timeout
-    while loop.time() < deadline:
-        if predicate():
-            return
-        await asyncio.sleep(0.01)
-    raise AssertionError("timed out waiting for the expected focus call")
+async def _wait_until(predicate: Callable[[], bool], *, timeout: float = 5.0) -> None:
+    await wait_until(
+        predicate,
+        timeout=timeout,
+        message="the expected focus restore never ran",
+    )
 
 
 def _assert_focus_key(user, marker: str, key: str) -> None:
@@ -204,7 +202,7 @@ async def test_accepted_open_dialog_leaves_focus_to_the_import_result(
         export_harness.open_dialog._selections = [(str(source),)]
         recorded.clear()
         user.find(marker="add-audio").click()
-        await finish_export_jobs(export_harness, user, workspace_page, expected_jobs=1)
+        await finish_jobs(export_harness, user, workspace_page, expected_jobs=1)
         assert semantics.restore_focus_script("import-audio") not in recorded
 
 
@@ -312,9 +310,9 @@ async def test_export_sheet_keys_and_native_save_dialog_focus_returns(
         export_harness.save_backend.results = [str(destination / "Chosen.wav")]
         recorded.clear()
         user.find(marker="export-confirm").click()
-        await user.should_not_see(marker="export-sheet", retries=20)
+        await user.should_not_see(marker="export-sheet", retries=NOT_SEE_RETRIES)
         await _wait_until(lambda: semantics.restore_focus_script("export-action") in recorded)
-        await finish_export_jobs(export_harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(export_harness, user, workspace_page, expected_jobs=2)
 
 
 async def test_export_batch_folder_dialog_cancel_restores_focus_and_key(
@@ -493,9 +491,9 @@ async def test_accepted_mixdown_save_returns_focus_to_the_mixer_opener(
 
         recorded.clear()
         user.find(marker="export-confirm").click()
-        await user.should_not_see(marker="export-sheet", retries=20)
+        await user.should_not_see(marker="export-sheet", retries=NOT_SEE_RETRIES)
         await _wait_until(lambda: semantics.restore_focus_script("mixer-export") in recorded)
-        await finish_export_jobs(export_harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(export_harness, user, workspace_page, expected_jobs=2)
         assert (destination / "Mixdown.wav").is_file()
 
 
@@ -512,9 +510,9 @@ async def test_accepted_save_original_returns_focus_to_the_sheet_opener(
 
         recorded.clear()
         user.find(marker="save-original").click()
-        await user.should_not_see(marker="export-sheet", retries=20)
+        await user.should_not_see(marker="export-sheet", retries=NOT_SEE_RETRIES)
         await _wait_until(lambda: semantics.restore_focus_script("export-action") in recorded)
-        await finish_export_jobs(export_harness, user, workspace_page, expected_jobs=2)
+        await finish_jobs(export_harness, user, workspace_page, expected_jobs=2)
 
 
 async def test_export_batch_choose_folder_cancel_and_error_restore_focus(
@@ -542,9 +540,9 @@ async def test_export_batch_choose_folder_cancel_and_error_restore_focus(
         user.find(marker="outputs-export-all").click()
         await user.should_see(marker="export-sheet")
         user.find(marker="export-confirm").click()
-        await user.should_not_see(marker="export-sheet", retries=20)
-        await finish_export_jobs(export_harness, user, workspace_page, expected_jobs=2)
-        await user.should_see(marker="export-batch-choose-folder", retries=20)
+        await user.should_not_see(marker="export-sheet", retries=NOT_SEE_RETRIES)
+        await finish_jobs(export_harness, user, workspace_page, expected_jobs=2)
+        await user.should_see(marker="export-batch-choose-folder", retries=SEE_RETRIES)
 
         export_harness.folder_dialog.results = [None]
         recorded.clear()
