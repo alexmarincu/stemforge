@@ -13,11 +13,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -40,6 +42,32 @@ class InlineBlock:
 
 def find_shell(engine: str) -> str | None:
     return shutil.which(engine)
+
+
+def host_environment(environ: Mapping[str, str] | None = None) -> dict[str, str]:
+    """Return the environment for a PowerShell child process.
+
+    An unset or empty ``DOTNET_ROLL_FORWARD`` defaults to ``Major`` so a
+    PowerShell built against an older .NET runtime starts on a host with a newer
+    one; an explicit caller value is preserved.
+    """
+    environment = dict(os.environ if environ is None else environ)
+    if not environment.get("DOTNET_ROLL_FORWARD"):
+        environment["DOTNET_ROLL_FORWARD"] = "Major"
+    return environment
+
+
+def probe_shell(shell: str) -> bool:
+    """Return whether ``shell`` starts and exits cleanly."""
+    try:
+        completed = subprocess.run(
+            [shell, "-NoProfile", "-NonInteractive", "-Command", "exit 0"],
+            capture_output=True,
+            env=host_environment(),
+        )
+    except OSError:
+        return False
+    return completed.returncode == 0
 
 
 def discover_scripts(root: Path) -> list[Path]:
@@ -152,6 +180,7 @@ def parse_sources(root: Path, scripts: list[Path], blocks: list[InlineBlock]) ->
                         str(manifest_path),
                     ],
                     capture_output=True,
+                    env=host_environment(),
                 )
             except OSError as error:
                 print(f"check_powershell: cannot start {shell}: {error}", file=sys.stderr)

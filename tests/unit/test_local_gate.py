@@ -32,13 +32,36 @@ def test_the_gate_runs_the_checks_ci_makes() -> None:
     text = _text(CHECK)
     for command in ("uv lock --check", "shellcheck -x", "check_powershell.py"):
         assert command in text, command
-    # Both external tools are optional locally; the gate must say it skipped
-    # them instead of failing on a machine without them.
-    for tool in ("shellcheck", "pwsh"):
+    # The full gate fails closed instead of printing a skip message for a
+    # missing tool, so a local pass covers the CI checks.
+    for tool in ("shellcheck", "pwsh", "node", "deno"):
         assert f"command -v {tool}" in text, tool
-    # Presence is not enough: a half-installed pwsh must not turn every push
-    # into its own opaque runtime error.
+    assert "missing full-gate prerequisites" in text
+    assert "skipping the shell checks" not in text
+    assert "skipping the PowerShell syntax check" not in text
+    # Each prerequisite names an install path so the preflight is actionable.
+    assert "pacman -S shellcheck" in text
+    assert "github.com/PowerShell/PowerShell" in text
+    assert "nodejs.org" in text
+    # PowerShell 7.5 targets .NET 9; the probe must roll forward on a newer host.
+    assert 'DOTNET_ROLL_FORWARD="${DOTNET_ROLL_FORWARD:-Major}"' in text
     assert "pwsh -NoProfile -NonInteractive -Command 'exit 0'" in text
+
+
+def test_the_full_gate_preflights_every_tool_before_running_checks() -> None:
+    text = _text(CHECK)
+    guard_start = text.index("if (( ! fast ))")
+    guard_end = text.index("\nfi\n", guard_start)
+    lock_check = text.index("uv lock --check")
+    for probe in (
+        "command -v shellcheck",
+        "command -v pwsh",
+        "command -v node",
+        "command -v deno",
+    ):
+        assert guard_start < text.index(probe) < lock_check < guard_end, probe
+    assert "missing full-gate prerequisites" in text
+    assert "exit 1" in text
 
 
 def test_the_gate_keeps_the_ci_marker_split() -> None:
@@ -71,7 +94,7 @@ def test_the_gate_runs_a_small_mixed_marker_smoke_check() -> None:
 def test_fast_mode_skips_the_lock_check_and_the_tests() -> None:
     text = _text(CHECK)
     guard_start = text.index("if (( ! fast ))")
-    guard_end = text.index("fi", guard_start)
+    guard_end = text.index("\nfi\n", guard_start)
     assert guard_start < text.index("uv lock --check") < guard_end
     assert guard_end < text.index("uv sync --frozen --inexact")
 

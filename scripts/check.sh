@@ -25,6 +25,30 @@ case "${1:-}" in
 esac
 
 if (( ! fast )); then
+  # A full gate that skips a CI check can pass locally and fail remotely, so
+  # every required tool is probed together before the expensive checks run.
+  missing=()
+  if ! command -v shellcheck >/dev/null 2>&1; then
+    missing+=("shellcheck (install it with pacman -S shellcheck or apt-get install shellcheck)")
+  fi
+  # PowerShell 7.5 targets .NET 9; rolling forward lets it start on a host with
+  # only a newer runtime, matching check_powershell.py's child environment.
+  export DOTNET_ROLL_FORWARD="${DOTNET_ROLL_FORWARD:-Major}"
+  if ! command -v pwsh >/dev/null 2>&1; then
+    missing+=("pwsh (PowerShell 7; see https://github.com/PowerShell/PowerShell)")
+  elif ! pwsh -NoProfile -NonInteractive -Command 'exit 0' >/dev/null 2>&1; then
+    missing+=("a usable pwsh (PowerShell 7; check its .NET runtime or DOTNET_ROLL_FORWARD)")
+  fi
+  if ! command -v node >/dev/null 2>&1 && ! command -v deno >/dev/null 2>&1; then
+    missing+=("Node.js or Deno (see https://nodejs.org/ or https://deno.com/)")
+  fi
+  if (( ${#missing[@]} > 0 )); then
+    echo "check.sh: missing full-gate prerequisites:" >&2
+    for item in "${missing[@]}"; do
+      echo "  - $item" >&2
+    done
+    exit 1
+  fi
   uv lock --check
 fi
 
@@ -38,20 +62,9 @@ if (( fast )); then
   exit 0
 fi
 
-if command -v shellcheck >/dev/null 2>&1; then
-  shellcheck -x scripts/*.sh packaging/linux/*.sh .githooks/pre-push .githooks/pre-commit
-else
-  echo "check.sh: shellcheck not found; skipping the shell checks" >&2
-fi
+shellcheck -x scripts/*.sh packaging/linux/*.sh .githooks/pre-push .githooks/pre-commit
 
-# A broken interpreter is as useless as a missing one, and its own error is
-# opaque; probe it before the parser turns it into a failed push.
-if command -v pwsh >/dev/null 2>&1 &&
-  pwsh -NoProfile -NonInteractive -Command 'exit 0' >/dev/null 2>&1; then
-  uv run --frozen --no-sync python scripts/check_powershell.py
-else
-  echo "check.sh: pwsh is not usable; skipping the PowerShell syntax check" >&2
-fi
+uv run --frozen --no-sync python scripts/check_powershell.py
 
 uv run python scripts/generate_notices.py --check-release
 uv run python scripts/generate_notices.py --check

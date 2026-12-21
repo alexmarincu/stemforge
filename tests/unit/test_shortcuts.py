@@ -5,12 +5,11 @@ from __future__ import annotations
 import json
 import math
 import re
-import shutil
-import subprocess
 from pathlib import Path
 from typing import Self
 
 import pytest
+from tests import js_runtime
 
 from stemforge import i18n
 from stemforge.ui import shortcuts
@@ -302,15 +301,7 @@ def test_the_listener_claims_keys_in_the_capture_phase() -> None:
 
 
 def test_the_listener_parses_as_javascript() -> None:
-    deno = shutil.which("deno")
-    if deno is None:
-        pytest.skip("the JavaScript syntax check needs Deno")
-    result = subprocess.run(
-        [deno, "eval", f"new Function({json.dumps(shortcuts.SHORTCUTS_JS)});"],
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
+    result = js_runtime.run_source(f"new Function({json.dumps(shortcuts.SHORTCUTS_JS)});")
     assert result.returncode == 0, result.stderr
 
 

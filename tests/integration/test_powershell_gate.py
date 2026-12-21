@@ -6,7 +6,6 @@ runner is caught by PR CI, and a fake parser cannot prove that contract.
 
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -26,13 +25,8 @@ def powershell_host() -> None:
     ]
     if not shells:
         pytest.skip("no PowerShell host is installed")
-    for shell in shells:
-        probe = subprocess.run(
-            [shell, "-NoProfile", "-NonInteractive", "-Command", "exit 0"],
-            capture_output=True,
-        )
-        if probe.returncode == 0:
-            return
+    if any(check_powershell.probe_shell(shell) for shell in shells):
+        return
     pytest.skip("no PowerShell host can start")
 
 

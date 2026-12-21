@@ -130,7 +130,7 @@ if command -v strip >/dev/null 2>&1 && command -v file >/dev/null 2>&1; then
             case "$(basename -- "$library")" in
                 libscipy_openblas* | libopenblas*) continue ;;
             esac
-            if file -b -- "$library" | grep -q 'not stripped'; then
+            if [[ "$(file -b -- "$library")" == *"not stripped"* ]]; then
                 strip --strip-unneeded -- "$library"
             fi
         done
