@@ -8,7 +8,6 @@ version, Track, A/B, or restart clears it.
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import json
 from collections.abc import Mapping
@@ -337,7 +336,7 @@ async def test_transport_play_starts_at_in_and_arms_the_out_stop(
         await _commit(user, "section-out", "0:20.000")
 
         user.find(marker="transport-play").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert workspace_page._is_playing is True
         assert workspace_page._loaded_track_id == TRACK_ID
@@ -347,7 +346,7 @@ async def test_transport_play_starts_at_in_and_arms_the_out_stop(
 
         with user:
             workspace_page._on_section_play_stopped()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert workspace_page._is_playing is False
         assert workspace_page._position_s == pytest.approx(20.0)
@@ -356,7 +355,7 @@ async def test_transport_play_starts_at_in_and_arms_the_out_stop(
 
         # The stop leaves the clock at Out; Play must restart the Section at In.
         user.find(marker="transport-play").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert workspace_page._is_playing is True
         assert workspace_page._position_s == pytest.approx(10.0)
@@ -478,7 +477,7 @@ async def test_clear_removes_the_section_and_returns_to_ghosts(harness: Harness)
         await _focus(user, "section-in")
         user.find(marker="section-in").trigger("input", "99")
         user.find(marker="section-clear").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert _section_values(user) == ("", "", "—")
         assert _enabled(user, "section-clear") is False
@@ -509,11 +508,11 @@ async def test_switching_version_and_returning_keeps_no_stale_section(
         await _commit(user, "section-in", "10")
 
         user.find(marker=f"output-tab-{key}").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         assert _section_values(user) == ("", "", "—")
 
         user.find(marker="output-tab-original").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         assert _section_values(user) == ("", "", "—")
 
 
@@ -540,7 +539,7 @@ async def test_a_separation_that_keeps_the_version_keeps_the_section(harness: Ha
         with user:
             workspace_page._separation_job_started("job-separation", "separate", TRACK_ID)
             workspace_page._finish_separation_job(_snapshot("job-separation"))
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert _section_values(user) == ("0:10.000", "0:42.000", "0:32.000")
 
@@ -550,7 +549,7 @@ async def test_the_render_set_also_shows_the_section_row(harness: Harness) -> No
     async for user, _ in _open_page(harness):
         await _select_track(user)
         user.find(marker=f"output-tab-{key}").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert _section_values(user) == ("", "", "—")
         await _commit(user, "section-out", "10")
@@ -585,7 +584,7 @@ async def test_ab_clears_the_section_even_when_the_side_is_already_active(
         await _commit(user, "section-in", "10")
 
         user.find(marker="ab-original").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert _section_values(user) == ("", "", "—")
 

@@ -20,6 +20,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from element_queries import (
+    default_name,
+    format_is_active,
+    is_enabled_if_present,
+    maybe_only,
+    normalize_state,
+    section_state,
+    section_values,
+)
 from media_fake import FakeMedia
 from nicegui.testing.user_simulation import user_simulation
 from waits import NOT_SEE_RETRIES, SEE_RETRIES, finish_jobs, poll_page, settle_ui, wait_until
@@ -302,6 +311,11 @@ def _only(user, marker: str):
     return elements[0]
 
 
+def _tab_pressed(user, key: str) -> bool:
+    tab = maybe_only(user, f"output-tab-{key}")
+    return tab is not None and tab.props.get("aria-pressed") == "true"
+
+
 def _enabled(user, marker: str) -> bool:
     element = _only(user, marker)
     if hasattr(element, "enabled"):
@@ -355,14 +369,6 @@ async def _set_section(
     await settle_ui()
 
 
-def _section_state(user) -> tuple[str, str, str]:
-    return (
-        str(_only(user, "section-in").props.get("value", "")),
-        str(_only(user, "section-out").props.get("value", "")),
-        _only(user, "section-length").text,
-    )
-
-
 # ---------------------------------------------------------------------------
 # Sheet contents and selection
 # ---------------------------------------------------------------------------
@@ -377,8 +383,7 @@ async def test_the_sheet_is_format_only_and_keeps_the_entry_point_source(
         harness.add_separation(source_id)
         harness.add_render(source_id, semitones=3)
         harness.add_render(source_id, semitones=-2, stems=True)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
         await user.should_see(marker="output-export-vocals")
 
@@ -422,16 +427,18 @@ async def test_a_speed_only_render_export_uses_the_rendered_name_and_duration(
             speed_percent=90,
             duration_s=rendered_s,
         )
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
         await user.should_see(marker=f"output-tab-{render_key}")
         assert _only(user, f"output-tab-{render_key}").text == "90%"
 
         user.find(marker=f"output-tab-{render_key}").click()
-        await asyncio.sleep(0)
+        await wait_until(
+            lambda user=user, render_key=render_key: _tab_pressed(user, render_key),
+            message="the rendered Output tab did not activate",
+        )
         user.find(marker="output-export-master").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
 
         assert _only(user, "export-default-name").text == "Song 90pct.wav"
         assert _only(user, "export-source-label").text == "Original \u00b7 90%"
@@ -453,20 +460,27 @@ async def test_a_shifted_speed_stem_export_names_the_role_pitch_and_speed(
             duration_s=DURATION_S * 100 / 90,
             stems=True,
         )
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
         await user.should_see(marker=f"output-tab-{render_key}")
         assert _only(user, f"output-tab-{render_key}").text == "+3 · 90%"
 
         user.find(marker=f"output-tab-{render_key}").click()
-        await asyncio.sleep(0)
+        await wait_until(
+            lambda user=user, render_key=render_key: _tab_pressed(user, render_key),
+            message="the rendered Output tab did not activate",
+        )
         user.find(marker="output-export-vocals").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         assert _only(user, "export-source-label").text == "Vocals +3 st \u00b7 90%"
         user.find(marker="export-format-flac24").click()
-        await asyncio.sleep(0)
-        assert _only(user, "export-default-name").text == "Song - Vocals +3st 90pct.flac"
+        await wait_until(
+            lambda user=user: (
+                format_is_active(user, ExportFormat.FLAC24)
+                and default_name(user) == "Song - Vocals +3st 90pct.flac"
+            ),
+            message="the rendered export name did not follow the format rerender",
+        )
 
 
 async def test_a_stored_template_drives_the_single_file_name_and_save_seed(
@@ -588,8 +602,7 @@ async def test_a_stored_template_drives_every_batch_file_name(harness: Harness) 
         source_id = harness.service.snapshot().tracks[0].source_id
         harness.add_separation(source_id)
         harness.settings.set_export_filename_template("{output} - {track}")
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
         await user.should_see(marker="output-export-vocals")
 
@@ -643,7 +656,7 @@ async def test_the_sheet_offers_peak_normalize_in_single_and_section_modes(
 
         user.find(marker="export-normalize").click()
         await wait_until(
-            lambda user=user: _only(user, "export-normalize").value is True,
+            lambda user=user: normalize_state(user) == (True, i18n.t("export.normalize.label")),
             message="peak normalize did not turn on",
         )
         user.find(marker="export-cancel").click()
@@ -702,44 +715,35 @@ async def test_peak_normalize_survives_format_and_scope_rerenders(
         await _open_sheet(user)
         user.find(marker="export-normalize").click()
         await wait_until(
-            lambda user=user: _only(user, "export-normalize").value is True,
+            lambda user=user: normalize_state(user) == (True, i18n.t("export.normalize.label")),
             message="peak normalize did not turn on",
         )
         user.find(marker="export-format-flac24").click()
         await wait_until(
             lambda user=user: (
-                _only(user, "export-normalize").text == i18n.t("export.normalize.label")
+                format_is_active(user, ExportFormat.FLAC24)
+                and normalize_state(user) == (True, i18n.t("export.normalize.label"))
             ),
-            message="peak normalize label did not follow the format rerender",
+            message="peak normalize did not follow the format rerender",
         )
-        assert _only(user, "export-normalize").value is True
         user.find(marker="export-cancel").click()
         await _assert_sheet_closed(user)
 
         user.find(marker="section-export").click()
         await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         await wait_until(
-            lambda user=user: (
-                _only(user, "export-normalize").value is True
-                and _only(user, "export-normalize").text == i18n.t("export.normalize.label")
-            ),
+            lambda user=user: normalize_state(user) == (True, i18n.t("export.normalize.label")),
             message="peak normalize did not survive the section sheet open",
         )
 
         user.find(marker="export-section-all").click()
         await wait_until(
-            lambda user=user: (
-                _only(user, "export-normalize").value is True
-                and _only(user, "export-normalize").text == i18n.t("export.normalize.set_label")
-            ),
+            lambda user=user: normalize_state(user) == (True, i18n.t("export.normalize.set_label")),
             message="peak normalize did not follow the batch scope rerender",
         )
         user.find(marker="export-section-this").click()
         await wait_until(
-            lambda user=user: (
-                _only(user, "export-normalize").value is True
-                and _only(user, "export-normalize").text == i18n.t("export.normalize.label")
-            ),
+            lambda user=user: normalize_state(user) == (True, i18n.t("export.normalize.label")),
             message="peak normalize did not follow the single scope rerender",
         )
 
@@ -750,7 +754,7 @@ async def test_peak_normalize_is_remembered_per_track(harness: Harness) -> None:
         await _open_sheet(user)
         user.find(marker="export-normalize").click()
         await wait_until(
-            lambda user=user: _only(user, "export-normalize").value is True,
+            lambda user=user: normalize_state(user) == (True, i18n.t("export.normalize.label")),
             message="peak normalize did not turn on for the first track",
         )
         user.find(marker="export-cancel").click()
@@ -770,9 +774,10 @@ async def test_peak_normalize_is_remembered_per_track(harness: Harness) -> None:
 
         await _open_sheet(user)
         await wait_until(
-            lambda user=user: _only(user, "export-normalize").value is False,
-            message="peak normalize leaked onto the second track",
+            lambda user=user: default_name(user) == "Second.wav",
+            message="the export sheet did not switch to the second track",
         )
+        assert normalize_state(user) == (False, i18n.t("export.normalize.label"))
         user.find(marker="export-cancel").click()
         await _assert_sheet_closed(user)
 
@@ -780,9 +785,10 @@ async def test_peak_normalize_is_remembered_per_track(harness: Harness) -> None:
         await user.should_see("Local file · First.wav", retries=SEE_RETRIES)
         await _open_sheet(user)
         await wait_until(
-            lambda user=user: _only(user, "export-normalize").value is True,
-            message="peak normalize was not remembered for the first track",
+            lambda user=user: default_name(user) == "First.wav",
+            message="the export sheet did not switch back to the first track",
         )
+        assert normalize_state(user) == (True, i18n.t("export.normalize.label"))
 
 
 async def test_peak_normalize_is_submitted_and_reused_by_retry(harness: Harness) -> None:
@@ -792,7 +798,7 @@ async def test_peak_normalize_is_submitted_and_reused_by_retry(harness: Harness)
         await _open_sheet(user)
         user.find(marker="export-normalize").click()
         await wait_until(
-            lambda user=user: _only(user, "export-normalize").value is True,
+            lambda user=user: normalize_state(user) == (True, i18n.t("export.normalize.label")),
             message="peak normalize did not turn on before submit",
         )
         destination = harness.root / "exports"
@@ -839,8 +845,7 @@ async def test_a_format_and_target_choice_drives_the_native_save_request_and_suc
         preferred = harness.root / "preferred"
         preferred.mkdir()
         harness.settings.set_export_dir(preferred)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
         await user.should_see(marker="output-export-vocals")
 
@@ -884,8 +889,7 @@ async def test_a_typed_wrong_extension_is_corrected_without_switching_format(
         track_id = await _import(harness, user, workspace_page)
         source_id = harness.service.snapshot().tracks[0].source_id
         harness.add_separation(source_id)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
         await user.should_see(marker="output-export-vocals")
 
@@ -983,8 +987,7 @@ async def test_cancelling_the_export_job_leaves_no_file_or_partial(
 
         user.find(marker="export-confirm").click()
         assert await asyncio.to_thread(harness.media.encode_started.wait, 5)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         await user.should_see(marker="job-bar", retries=SEE_RETRIES)
         user.find(marker="cancel-job").click()
         gate.set()
@@ -1013,8 +1016,10 @@ async def test_the_section_row_offers_export_only_with_a_committed_section(
         assert _enabled(user, "section-export") is True
 
         user.find(marker="section-clear").click()
-        await asyncio.sleep(0)
-        assert _enabled(user, "section-export") is False
+        await wait_until(
+            lambda user=user: is_enabled_if_present(user, "section-export") is False,
+            message="the Section export stayed enabled after clear",
+        )
 
 
 async def test_export_section_opens_the_sheet_in_section_mode_with_target_and_span(
@@ -1024,8 +1029,7 @@ async def test_export_section_opens_the_sheet_in_section_mode_with_target_and_sp
         track_id = await _import(harness, user, workspace_page)
         source_id = harness.service.snapshot().tracks[0].source_id
         harness.add_separation(source_id)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
         await user.should_see(marker="output-export-vocals")
         await _set_section(user)
@@ -1071,8 +1075,7 @@ async def test_a_single_section_export_writes_the_dry_output_gain_and_span(
         track_id = await _import(harness, user, workspace_page)
         source_id = harness.service.snapshot().tracks[0].source_id
         harness.add_separation(source_id, gain_db=-5.0, previews=True)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
         await user.should_see(marker="output-export-vocals")
         user.find(marker="output-play-vocals").click()
@@ -1118,15 +1121,14 @@ async def test_export_section_keeps_the_selected_row_when_its_preview_is_unavail
         track_id = await _import(harness, user, workspace_page)
         source_id = harness.service.snapshot().tracks[0].source_id
         harness.add_separation(source_id, previews=True)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
         await user.should_see(marker="output-play-vocals")
         user.find(marker="output-play-vocals").click()
         await user.should_see(marker="now-playing", content="Vocals")
         await _set_section(user)
         user.find(marker="player").trigger("error")
-        await asyncio.sleep(0)
+        await settle_ui()
 
         user.find(marker="section-export").click()
         await user.should_see(marker="export-sheet")
@@ -1144,8 +1146,7 @@ async def test_all_outputs_in_this_version_exports_one_suffixed_batch(
         track_id = await _import(harness, user, workspace_page)
         source_id = harness.service.snapshot().tracks[0].source_id
         harness.add_separation(source_id)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
         await user.should_see(marker="output-export-vocals")
         await _set_section(user)
@@ -1153,8 +1154,7 @@ async def test_all_outputs_in_this_version_exports_one_suffixed_batch(
         user.find(marker="section-export").click()
         await user.should_see(marker="export-sheet")
         user.find(marker="export-section-all").click()
-        await asyncio.sleep(0)
-
+        await user.should_see(marker="export-batch-source", retries=SEE_RETRIES)
         await user.should_see(i18n.t("export.section.title"))
         assert _only(user, "export-batch-source").text == (
             "Vocals, Instrumental, Drums, Bass, Other"
@@ -1224,7 +1224,7 @@ async def test_a_failed_section_export_keeps_the_section_and_retries_its_span(
         await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         await user.should_see(marker="export-failure", retries=SEE_RETRIES)
-        assert _section_state(user) == ("0:10.000", "0:20.000", "0:10.000")
+        assert section_state(user) == ("0:10.000", "0:20.000", "0:10.000")
         assert list(destination.iterdir()) == []
 
         harness.media.encode_error = None
@@ -1238,7 +1238,7 @@ async def test_a_failed_section_export_keeps_the_section_and_retries_its_span(
             Section(441_000, 882_000),
         ]
         assert (destination / "Section.wav").is_file()
-        assert _section_state(user) == ("0:10.000", "0:20.000", "0:10.000")
+        assert section_state(user) == ("0:10.000", "0:20.000", "0:10.000")
 
 
 async def test_a_cancelled_section_export_keeps_the_section_values(
@@ -1261,15 +1261,14 @@ async def test_a_cancelled_section_export_keeps_the_section_values(
         user.find(marker="export-confirm").click()
         await _assert_sheet_closed(user)
         assert await asyncio.to_thread(harness.media.encode_started.wait, 5)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         await user.should_see(marker="job-bar", retries=SEE_RETRIES)
         user.find(marker="cancel-job").click()
         gate.set()
         await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         assert list(destination.iterdir()) == []
-        assert _section_state(user) == ("0:10.000", "0:20.000", "0:10.000")
+        assert section_state(user) == ("0:10.000", "0:20.000", "0:10.000")
         export_jobs = [job for job in harness.runner.jobs() if job.kind.value == "export"]
         assert [job.state.value for job in export_jobs] == ["cancelled"]
 
@@ -1301,11 +1300,13 @@ async def test_changing_the_section_after_submit_does_not_move_the_queued_job(
 
         assert (destination / "Section.wav").is_file()
         assert harness.media.export_calls[-1][3] == Section(441_000, 882_000)
-        assert _section_state(user) == ("0:19.900", "0:40.000", "0:20.100")
+        assert section_state(user) == ("0:19.900", "0:40.000", "0:20.100")
 
         user.find(marker="section-clear").click()
-        await asyncio.sleep(0)
-        assert _section_state(user) == ("", "", "—")
+        await wait_until(
+            lambda user=user: section_values(user) == ("", "", "—"),
+            message="the Section did not clear",
+        )
 
 
 async def test_full_output_export_is_unchanged_when_a_section_exists(
@@ -1347,8 +1348,7 @@ async def test_export_section_is_disabled_while_a_job_runs(harness: Harness) -> 
         user.find(marker="export-confirm").click()
         await _assert_sheet_closed(user)
         assert await asyncio.to_thread(harness.media.encode_started.wait, 5)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         await user.should_see(marker="job-bar", retries=SEE_RETRIES)
         assert _enabled(user, "section-export") is False
 
@@ -1357,7 +1357,7 @@ async def test_export_section_is_disabled_while_a_job_runs(harness: Harness) -> 
 
         await user.should_see(marker="export-success", retries=SEE_RETRIES)
         assert _enabled(user, "section-export") is True
-        assert _section_state(user) == ("0:10.000", "0:20.000", "0:10.000")
+        assert section_state(user) == ("0:10.000", "0:20.000", "0:10.000")
 
 
 async def test_output_rows_and_the_transport_open_the_sheet_on_that_target(
@@ -1367,8 +1367,7 @@ async def test_output_rows_and_the_transport_open_the_sheet_on_that_target(
         track_id = await _import(harness, user, workspace_page)
         source_id = harness.service.snapshot().tracks[0].source_id
         render_key = harness.add_render(source_id, semitones=3)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
         await user.should_see(marker=f"output-tab-{render_key}")
 
@@ -1395,8 +1394,7 @@ async def test_a_separation_row_export_opens_the_sheet_on_that_stem(
         track_id = await _import(harness, user, workspace_page)
         source_id = harness.service.snapshot().tracks[0].source_id
         harness.add_separation(source_id)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
         await user.should_see(marker="outputs-show-more")
         user.find(marker="outputs-show-more").click()
@@ -1435,7 +1433,10 @@ async def test_a_submit_failure_is_inline_and_announced(
 
         harness.save_backend.results = [str(destination / "Song.wav")]
         user.find(marker="export-confirm").click()
-        await asyncio.sleep(0)
+        await wait_until(
+            lambda: len([item for item in spoken if item[1]]) >= 2,
+            message="the second validation announcement did not arrive",
+        )
         assert [item for item in spoken if item[1]] == [(expected, True), (expected, True)]
 
 
@@ -1449,8 +1450,7 @@ async def test_a_write_failure_is_inline_with_retry_and_leaves_no_file_or_partia
         track_id = await _import(harness, user, workspace_page)
         source_id = harness.service.snapshot().tracks[0].source_id
         harness.add_separation(source_id)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
         await user.should_see(marker="output-export-vocals")
 
@@ -1621,8 +1621,7 @@ async def test_playback_and_ab_stay_enabled_during_an_export_job(harness: Harnes
         track_id = await _import(harness, user, workspace_page)
         source_id = harness.service.snapshot().tracks[0].source_id
         render_key = harness.add_render(source_id, semitones=2)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
         await user.should_see(marker=f"output-tab-{render_key}")
 
@@ -1635,8 +1634,7 @@ async def test_playback_and_ab_stay_enabled_during_an_export_job(harness: Harnes
         await _open_sheet(user)
         user.find(marker="export-confirm").click()
         assert await asyncio.to_thread(harness.media.encode_started.wait, 5)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
 
         await user.should_see(marker="job-bar", retries=SEE_RETRIES)
         await user.should_see("Exporting")
@@ -1668,8 +1666,7 @@ async def test_save_original_copies_the_native_file_and_opens_its_own_save_reque
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page, name="Song.flac")
         source_id = harness.service.snapshot().tracks[0].source_id
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
 
         await _open_sheet(user)
@@ -1708,8 +1705,7 @@ async def test_save_original_ignores_a_custom_export_filename_template(
 ) -> None:
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page, name="Song.flac")
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
         harness.settings.set_export_filename_template("{output} - {track} ({version})")
 
@@ -1731,8 +1727,7 @@ async def test_save_original_ignores_a_custom_export_filename_template(
 async def test_a_save_original_name_with_no_base_is_refused(harness: Harness) -> None:
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page, name="Song.flac")
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
         await _open_sheet(user)
         await user.should_see(marker="save-original")
@@ -1752,8 +1747,7 @@ async def test_a_save_original_name_with_no_base_is_refused(harness: Harness) ->
 async def test_cancelling_the_save_original_dialog_starts_no_job(harness: Harness) -> None:
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
         await _open_sheet(user)
         harness.save_backend.results = [None]
@@ -1772,8 +1766,7 @@ async def test_save_original_is_not_offered_for_a_stem_target(harness: Harness) 
         track_id = await _import(harness, user, workspace_page)
         source_id = harness.service.snapshot().tracks[0].source_id
         harness.add_separation(source_id)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
         await user.should_see(marker="output-export-vocals")
 
@@ -1790,8 +1783,7 @@ async def test_save_original_is_not_offered_for_a_render_target(harness: Harness
         track_id = await _import(harness, user, workspace_page)
         source_id = harness.service.snapshot().tracks[0].source_id
         render_key = harness.add_render(source_id, semitones=3)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
         await user.should_see(marker=f"output-tab-{render_key}")
 
@@ -1815,8 +1807,7 @@ async def test_save_original_is_not_offered_for_a_youtube_source(harness: Harnes
         payload = json.loads(manifest_path.read_text(encoding="utf-8"))
         payload["origin_kind"] = "youtube"
         manifest_path.write_text(json.dumps(payload), encoding="utf-8")
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
 
         await _open_sheet(user)
@@ -1833,8 +1824,7 @@ async def test_a_failed_save_original_offers_retry_at_the_same_destination(
     real_commit = save_original_job._commit_without_overwrite
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
         destination = harness.root / "exports"
         destination.mkdir()
@@ -1873,8 +1863,7 @@ async def test_choosing_another_location_reopens_the_native_save_dialog(
     real_commit = save_original_job._commit_without_overwrite
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
         first = harness.root / "first"
         first.mkdir()
@@ -1917,8 +1906,7 @@ async def test_choosing_another_location_refuses_a_name_with_no_base(
 ) -> None:
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
         first = harness.root / "first"
         first.mkdir()
@@ -1966,8 +1954,7 @@ async def test_the_batch_sheet_lists_every_default_name_and_follows_the_format(
         track_id = await _import(harness, user, workspace_page)
         source_id = harness.service.snapshot().tracks[0].source_id
         harness.add_separation(source_id)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
         await user.should_see(marker="output-export-vocals")
 
@@ -1984,7 +1971,10 @@ async def test_the_batch_sheet_lists_every_default_name_and_follows_the_format(
         assert _only(user, "export-batch-name-stem:vocals").text == "Song - Vocals.wav"
 
         user.find(marker="export-format-flac24").click()
-        await asyncio.sleep(0)
+        await wait_until(
+            lambda user=user: format_is_active(user, ExportFormat.FLAC24),
+            message="the batch format did not switch to FLAC",
+        )
 
         assert _batch_names(user, BATCH_KEYS) == [
             "Song - Vocals.flac",
@@ -2003,8 +1993,7 @@ async def test_the_batch_sheet_reads_the_current_template_for_every_name(
         source_id = harness.service.snapshot().tracks[0].source_id
         harness.add_separation(source_id)
         harness.settings.set_export_filename_template("{output} - {track}")
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
         await user.should_see(marker="output-export-vocals")
 
@@ -2020,7 +2009,10 @@ async def test_the_batch_sheet_reads_the_current_template_for_every_name(
 
         harness.settings.set_export_filename_template("{track} ({output})")
         user.find(marker="export-format-flac24").click()
-        await asyncio.sleep(0)
+        await wait_until(
+            lambda user=user: format_is_active(user, ExportFormat.FLAC24),
+            message="the batch format did not switch to FLAC",
+        )
 
         assert _batch_names(user, BATCH_KEYS) == [
             "Song (Vocals).flac",
@@ -2042,8 +2034,7 @@ async def test_the_batch_sheet_lists_the_active_version_names(harness: Harness) 
             speed_percent=90,
             stems=True,
         )
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
         await user.should_see(marker="output-export-vocals")
 
@@ -2060,10 +2051,13 @@ async def test_the_batch_sheet_lists_the_active_version_names(harness: Harness) 
         user.find(marker="export-cancel").click()
         await user.should_not_see(marker="export-sheet")
         user.find(marker=f"output-tab-{render_key}").click()
-        await asyncio.sleep(0)
+        await wait_until(
+            lambda user=user, render_key=render_key: _tab_pressed(user, render_key),
+            message="the rendered Output tab did not activate",
+        )
 
         user.find(marker="outputs-export-all").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         render_keys = tuple(
             f"render:{render_key}:{role}"
             for role in ("vocals", "instrumental", "drums", "bass", "other")
@@ -2088,8 +2082,7 @@ async def test_a_partial_batch_retry_keeps_the_template_and_destination_frozen(
         destination.mkdir()
         harness.settings.set_export_dir(destination)
         harness.settings.set_export_filename_template("{output} - {track}")
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
         await user.should_see(marker="output-export-vocals")
 
@@ -2146,29 +2139,39 @@ async def test_the_batch_sheet_offers_set_peak_normalize_and_reuses_it_on_retry(
         harness.settings.set_export_dir(destination)
         harness.media.measured_peak_dbfs = -10.0
         harness.media.fail_source_names = {"drums"}
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
-        await user.should_see(marker="output-export-vocals")
+        await user.should_see(marker="output-export-vocals", retries=SEE_RETRIES)
 
         user.find(marker="outputs-export-all").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         checkbox = _only(user, "export-normalize")
         assert checkbox.value is False
         assert checkbox.text == i18n.t("export.normalize.set_label")
         assert _only(user, "export-normalize-hint").text == i18n.t("export.normalize.hint")
 
         user.find(marker="export-normalize").click()
-        await asyncio.sleep(0)
-        assert _only(user, "export-normalize").value is True
+        await wait_until(
+            lambda user=user: normalize_state(user) == (True, i18n.t("export.normalize.set_label")),
+            message="peak normalize did not turn on for the batch",
+        )
         user.find(marker="export-format-flac24").click()
-        await asyncio.sleep(0)
-        assert _only(user, "export-normalize").value is True
-        assert _only(user, "export-normalize").text == i18n.t("export.normalize.set_label")
+        await wait_until(
+            lambda user=user: (
+                format_is_active(user, ExportFormat.FLAC24)
+                and normalize_state(user) == (True, i18n.t("export.normalize.set_label"))
+            ),
+            message="peak normalize did not follow the batch format rerender",
+        )
         harness.folder_dialog.results = [destination]
         user.find(marker="export-batch-folder-picker").click()
-        await asyncio.sleep(0)
-        assert _only(user, "export-normalize").value is True
+        await wait_until(
+            lambda user=user: (
+                len(harness.folder_dialog.calls) == 1
+                and normalize_state(user) == (True, i18n.t("export.normalize.set_label"))
+            ),
+            message="peak normalize did not survive the folder picker rerender",
+        )
 
         user.find(marker="export-confirm").click()
         await _assert_sheet_closed(user)
@@ -2202,32 +2205,47 @@ async def test_the_section_batch_sheet_offers_set_peak_normalize_and_reuses_it_o
         harness.settings.set_export_dir(destination)
         harness.media.measured_peak_dbfs = -10.0
         harness.media.fail_source_names = {"drums"}
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
-        await user.should_see(marker="output-export-vocals")
+        await user.should_see(marker="output-export-vocals", retries=SEE_RETRIES)
         await _set_section(user)
 
         user.find(marker="section-export").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         user.find(marker="export-section-all").click()
-        await asyncio.sleep(0)
+        await wait_until(
+            lambda user=user: (
+                normalize_state(user) == (False, i18n.t("export.normalize.set_label"))
+            ),
+            message="the section batch scope did not render",
+        )
         checkbox = _only(user, "export-normalize")
         assert checkbox.value is False
         assert checkbox.text == i18n.t("export.normalize.set_label")
         assert _only(user, "export-normalize-hint").text == i18n.t("export.normalize.hint")
 
         user.find(marker="export-normalize").click()
-        await asyncio.sleep(0)
-        assert _only(user, "export-normalize").value is True
+        await wait_until(
+            lambda user=user: normalize_state(user) == (True, i18n.t("export.normalize.set_label")),
+            message="peak normalize did not turn on for the section batch",
+        )
         user.find(marker="export-format-flac24").click()
-        await asyncio.sleep(0)
-        assert _only(user, "export-normalize").value is True
-        assert _only(user, "export-normalize").text == i18n.t("export.normalize.set_label")
+        await wait_until(
+            lambda user=user: (
+                format_is_active(user, ExportFormat.FLAC24)
+                and normalize_state(user) == (True, i18n.t("export.normalize.set_label"))
+            ),
+            message="peak normalize did not follow the section batch format rerender",
+        )
         harness.folder_dialog.results = [destination]
         user.find(marker="export-batch-folder-picker").click()
-        await asyncio.sleep(0)
-        assert _only(user, "export-normalize").value is True
+        await wait_until(
+            lambda user=user: (
+                len(harness.folder_dialog.calls) == 1
+                and normalize_state(user) == (True, i18n.t("export.normalize.set_label"))
+            ),
+            message="peak normalize did not survive the folder picker rerender",
+        )
 
         user.find(marker="export-confirm").click()
         await _assert_sheet_closed(user)
@@ -2263,15 +2281,13 @@ async def test_export_all_outputs_is_disabled_until_the_active_set_has_two_outpu
 
         source_id = harness.service.snapshot().tracks[0].source_id
         harness.add_separation(source_id)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
         await user.should_see(marker="output-export-vocals")
         assert _enabled(user, "outputs-export-all") is True
 
         render_key = harness.add_render(source_id, semitones=4)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
         await user.should_see(marker=f"output-tab-{render_key}")
         user.find(marker=f"output-tab-{render_key}").click()
@@ -2287,8 +2303,7 @@ async def test_the_batch_sheet_chooses_a_folder_and_exports_every_output(
         track_id = await _import(harness, user, workspace_page)
         source_id = harness.service.snapshot().tracks[0].source_id
         harness.add_separation(source_id)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
         await user.should_see(marker="output-export-vocals")
 
@@ -2372,15 +2387,17 @@ async def test_a_slowed_stems_batch_names_the_pair_and_records_rendered_duration
         destination.mkdir()
         harness.settings.set_export_dir(destination)
         harness.media.duration_s = rendered_s
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
         await user.should_see(marker=f"output-tab-{render_key}")
         user.find(marker=f"output-tab-{render_key}").click()
-        await asyncio.sleep(0)
+        await wait_until(
+            lambda user=user, render_key=render_key: _tab_pressed(user, render_key),
+            message="the rendered Output tab did not activate",
+        )
 
         user.find(marker="outputs-export-all").click()
-        await user.should_see(marker="export-sheet")
+        await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         assert _only(user, "export-batch-source").text == (
             "Vocals +3 st \u00b7 90%, Instrumental +3 st \u00b7 90%, "
             "Drums +3 st \u00b7 90%, Bass +3 st \u00b7 90%, Other +3 st \u00b7 90%"
@@ -2424,8 +2441,7 @@ async def test_a_partial_batch_lists_the_failed_item_and_retries_only_it(
         destination = harness.root / "exports"
         destination.mkdir()
         harness.settings.set_export_dir(destination)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
         await user.should_see(marker="output-export-vocals")
 
@@ -2485,8 +2501,7 @@ async def test_a_destination_failure_stops_the_batch_and_choosing_a_folder_resum
         destination = harness.root / "exports"
         destination.mkdir()
         harness.settings.set_export_dir(destination)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
         await user.should_see(marker="output-export-vocals")
 
@@ -2639,8 +2654,7 @@ async def test_a_full_destination_refuses_the_batch_before_any_file(
         destination = harness.root / "exports"
         destination.mkdir()
         harness.settings.set_export_dir(destination)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
         await user.should_see(marker="output-export-vocals")
 

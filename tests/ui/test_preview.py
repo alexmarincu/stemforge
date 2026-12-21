@@ -20,7 +20,7 @@ from unittest.mock import Mock
 import pytest
 from media_fake import FakeMedia
 from nicegui.testing.user_simulation import user_simulation
-from waits import finish_jobs
+from waits import SEE_RETRIES, finish_jobs, poll_page, settle_ui
 
 from stemforge import i18n
 from stemforge.application import ServiceEngines, WorkspaceService
@@ -285,7 +285,7 @@ async def _import(
     harness.dialog._selections = [paths]
     user.find(marker="add-audio").click()
     await finish_jobs(harness, user, workspace_page, expected_jobs=len(names))
-    await user.should_see(marker="track-detail")
+    await user.should_see(marker="track-detail", retries=SEE_RETRIES)
     return [track.track_id for track in harness.service.snapshot().tracks]
 
 
@@ -362,7 +362,7 @@ async def test_transport_and_output_rows_drive_the_same_single_player(harness: H
 
         user.find(marker="output-play-original").click()
         assert player.props["src"] == expected
-        await user.should_see("Original")
+        await user.should_see("Original", retries=SEE_RETRIES)
 
         # The transport toggles the same element rather than opening another.
         user.find(marker="transport-play").click()
@@ -516,7 +516,7 @@ async def test_a_missing_waveform_draws_the_placeholder_and_still_seeks(
         _waveform_sidecar(harness).unlink()
         track_id = harness.service.snapshot().tracks[0].track_id
         user.find(marker=f"track-row-{track_id}").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         strip = _only(user, "waveform")
         assert "is-placeholder" in strip.classes
@@ -541,7 +541,7 @@ async def test_a_malformed_waveform_draws_the_placeholder_without_failing(
         sidecar.write_bytes(b" " * sidecar.stat().st_size)
         track_id = harness.service.snapshot().tracks[0].track_id
         user.find(marker=f"track-row-{track_id}").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert "is-placeholder" in _only(user, "waveform").classes
         assert "<line" in _only(user, "waveform-svg").content
@@ -561,10 +561,9 @@ async def test_switching_versions_and_ab_swap_the_strip_and_reset_the_position(
         (track_id,) = await _import(harness, user, workspace_page, "Song.wav")
         track = harness.service.snapshot().tracks[0]
         render_key = harness.add_render(track.source_id, semitones=2)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
-        await user.should_see(marker=f"output-tab-{render_key}")
+        await user.should_see(marker=f"output-tab-{render_key}", retries=SEE_RETRIES)
 
         player = _player(user)
         assert "is-placeholder" not in _only(user, "waveform").classes
@@ -576,7 +575,7 @@ async def test_switching_versions_and_ab_swap_the_strip_and_reset_the_position(
         assert _only(user, "elapsed").text == "0:42"
 
         user.find(marker=f"output-tab-{render_key}").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         assert "is-placeholder" not in _only(user, "waveform").classes
         render_peaks = _only(user, "waveform").props["data-peaks"]
         assert render_peaks != original_peaks
@@ -586,10 +585,10 @@ async def test_switching_versions_and_ab_swap_the_strip_and_reset_the_position(
         assert _player(user) is player
 
         user.find(marker="ab-preview").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         assert _only(user, "waveform").props["data-peaks"] == render_peaks
         user.find(marker="ab-original").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         assert _only(user, "waveform").props["data-peaks"] == original_peaks
         assert len(user.find(marker="player").elements) == 1
 
@@ -599,29 +598,28 @@ async def test_each_stem_row_draws_its_own_waveform(harness: Harness) -> None:
         (track_id,) = await _import(harness, user, workspace_page, "Stems.wav")
         track = harness.service.snapshot().tracks[0]
         render_key = harness.add_stems_render(track.source_id, semitones=3)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
-        await user.should_see(marker=f"output-tab-{render_key}")
+        await user.should_see(marker=f"output-tab-{render_key}", retries=SEE_RETRIES)
 
         user.find(marker=f"output-tab-{render_key}").click()
-        await user.should_see(marker="output-play-vocals")
+        await user.should_see(marker="output-play-vocals", retries=SEE_RETRIES)
         assert "is-placeholder" not in _only(user, "waveform").classes
         vocals_peaks = _only(user, "waveform").props["data-peaks"]
 
         user.find(marker="output-play-instrumental").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         instrumental_peaks = _only(user, "waveform").props["data-peaks"]
         assert "is-placeholder" not in _only(user, "waveform").classes
 
         user.find(marker="output-play-vocals").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         assert _only(user, "waveform").props["data-peaks"] == vocals_peaks
 
         user.find(marker="outputs-show-more").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         user.find(marker="output-play-drums").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         drums_peaks = _only(user, "waveform").props["data-peaks"]
         assert "is-placeholder" not in _only(user, "waveform").classes
 
@@ -637,17 +635,16 @@ async def test_switching_a_separation_row_swaps_the_waveform_without_recreating_
         (track_id,) = await _import(harness, user, workspace_page, "Song.wav")
         track = harness.service.snapshot().tracks[0]
         harness.add_separation(track)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
-        await user.should_see(marker="output-play-vocals")
+        await user.should_see(marker="output-play-vocals", retries=SEE_RETRIES)
 
         player = _player(user)
         original_peaks = _only(user, "waveform").props["data-peaks"]
         assert "is-placeholder" not in _only(user, "waveform").classes
 
         user.find(marker="output-play-vocals").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         vocals_peaks = _only(user, "waveform").props["data-peaks"]
         assert "is-placeholder" not in _only(user, "waveform").classes
         assert vocals_peaks != original_peaks
@@ -655,7 +652,7 @@ async def test_switching_a_separation_row_swaps_the_waveform_without_recreating_
         assert len(user.find(marker="player").elements) == 1
 
         user.find(marker="output-play-original").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         assert _only(user, "waveform").props["data-peaks"] == original_peaks
         assert _player(user) is player
         assert len(user.find(marker="player").elements) == 1
@@ -673,19 +670,18 @@ async def test_a_malformed_separation_waveform_only_placeholders_that_row(
         sidecar = artifact.path_for(waveform_role("vocals"))
         assert sidecar is not None
         sidecar.write_bytes(b" " * sidecar.stat().st_size)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
-        await user.should_see(marker="output-play-vocals")
+        await user.should_see(marker="output-play-vocals", retries=SEE_RETRIES)
         player = _player(user)
 
         user.find(marker="output-play-vocals").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         assert "is-placeholder" in _only(user, "waveform").classes
         assert harness.artifacts.find_separation(track.source_id) is not None
 
         user.find(marker="output-play-original").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         assert "is-placeholder" not in _only(user, "waveform").classes
         assert _player(user) is player
         assert len(user.find(marker="player").elements) == 1
@@ -705,14 +701,13 @@ async def test_a_slowed_render_uses_its_rendered_length_for_transport_rows_and_s
             speed_percent=90,
             duration_s=rendered_s,
         )
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
-        await user.should_see(marker=f"output-tab-{render_key}")
+        await user.should_see(marker=f"output-tab-{render_key}", retries=SEE_RETRIES)
         assert _only(user, f"output-tab-{render_key}").text == "90%"
 
         user.find(marker=f"output-tab-{render_key}").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         assert float(_only(user, "seek").props["max"]) == rendered_s
         assert _only(user, "transport-duration").text == "/ 3:28"
         assert _only(user, "output-duration-master").text == "3:28"
@@ -739,10 +734,9 @@ async def test_each_render_version_names_its_pair_in_its_tab_transport_and_badge
         pitched = harness.add_render(track.source_id, semitones=3)
         pitched_slowed = harness.add_render(track.source_id, semitones=3, speed_percent=90)
         slowed = harness.add_render(track.source_id, semitones=0, speed_percent=90)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
-        await user.should_see(marker=f"output-tab-{slowed}")
+        await user.should_see(marker=f"output-tab-{slowed}", retries=SEE_RETRIES)
 
         assert _only(user, "output-tab-original").text == "Original"
         assert _only(user, f"output-tab-{pitched}").text == "+3"
@@ -755,7 +749,7 @@ async def test_each_render_version_names_its_pair_in_its_tab_transport_and_badge
             (slowed, "90%", "Master · 90%", {"90%"}),
         ):
             user.find(marker=f"output-tab-{key}").click()
-            await asyncio.sleep(0)
+            await settle_ui()
             assert _only(user, f"output-tab-{key}").text == tab
             assert _only(user, "now-playing").text == now
             assert _only(user, "output-label-master").text == "Master"
@@ -764,7 +758,7 @@ async def test_each_render_version_names_its_pair_in_its_tab_transport_and_badge
             } == badges
 
         user.find(marker="output-tab-original").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         assert _only(user, "now-playing").text == "Original"
 
 
@@ -797,6 +791,7 @@ async def test_the_playback_poll_resolves_only_the_loaded_preview(
     async for user, workspace_page in _open_page(harness):
         (track_id,) = await _import(harness, user, workspace_page, "Song.wav")
         user.find(marker="transport-play").click()
+        await settle_ui()
 
         pitch_sets = Mock(return_value=())
         export_targets = Mock(return_value=())
@@ -806,8 +801,7 @@ async def test_the_playback_poll_resolves_only_the_loaded_preview(
         monkeypatch.setattr(harness.service, "export_targets", export_targets)
         monkeypatch.setattr(harness.service, "track_outputs", track_outputs)
         monkeypatch.setattr(harness.service, "preview_available", preview_available)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
 
         preview_available.assert_called_once_with(track_id, "original")
         assert pitch_sets.call_count == 0
@@ -840,8 +834,7 @@ async def test_a_non_row_source_drives_the_player_without_a_row_availability_che
 
         preview_available = Mock(return_value=True)
         monkeypatch.setattr(harness.service, "preview_available", preview_available)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         assert preview_available.call_count == 0
 
 
@@ -869,16 +862,15 @@ async def test_output_row_controls_share_the_compact_icon_box(harness: Harness) 
             assert control.enabled is True
 
         user.find(marker="output-play-original").click()
-        await user.should_see(marker="output-play-original", content="pause")
+        await user.should_see(marker="output-play-original", content="pause", retries=SEE_RETRIES)
         assert "is-playing" in _only(user, "output-row-original").classes
 
         # An unavailable row keeps the same box and disables both controls.
         preview = harness.service.snapshot().tracks[0].source.preview_path
         assert preview is not None
         preview.unlink()
-        with user:
-            workspace_page.poll()
-        await user.should_see(marker="preview-unavailable")
+        await poll_page(user, workspace_page)
+        await user.should_see(marker="preview-unavailable", retries=SEE_RETRIES)
         for marker in ("output-play-original", "output-export-original"):
             control = _only(user, marker)
             assert "sf-control" in control.classes
@@ -905,10 +897,9 @@ async def test_ab_swaps_original_and_newest_preview_in_one_player(harness: Harne
 
         source_id = harness.service.snapshot().tracks[0].source_id
         render_key = harness.add_render(source_id, semitones=3)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
-        await user.should_see(marker="ab-preview", content="+3")
+        await user.should_see(marker="ab-preview", content="+3", retries=SEE_RETRIES)
 
         player = _player(user)
         original = harness.service.preview_targets(track_id)[0].url
@@ -917,13 +908,13 @@ async def test_ab_swaps_original_and_newest_preview_in_one_player(harness: Harne
         assert _only(user, "ab-preview").text == "+3"
 
         user.find(marker="ab-preview").click()
-        await user.should_see(marker="now-playing", content=_shifted_master(3))
+        await user.should_see(marker="now-playing", content=_shifted_master(3), retries=SEE_RETRIES)
         assert player.props["src"] == preview
         assert len(user.find(marker="player").elements) == 1
         assert _only(user, "now-playing").text == _shifted_master(3)
 
         user.find(marker="ab-original").click()
-        await user.should_see(marker="now-playing", content="Original")
+        await user.should_see(marker="now-playing", content="Original", retries=SEE_RETRIES)
         assert player.props["src"] == original
         assert len(user.find(marker="player").elements) == 1
 
@@ -947,10 +938,9 @@ async def test_ab_plays_the_newest_100_speed_set_when_a_slowed_set_is_newer(
             duration_s=200.0,
             created_at=datetime(2026, 1, 2, tzinfo=UTC),
         )
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
-        await user.should_see(marker="ab-preview", content="+3")
+        await user.should_see(marker="ab-preview", content="+3", retries=SEE_RETRIES)
         await user.should_not_see(marker="ab-reason")
 
         player = _player(user)
@@ -959,21 +949,21 @@ async def test_ab_plays_the_newest_100_speed_set_when_a_slowed_set_is_newer(
         assert _only(user, "ab-preview").text == "+3"
 
         user.find(marker="ab-preview").click()
-        await user.should_see(marker="now-playing", content=_shifted_master(3))
+        await user.should_see(marker="now-playing", content=_shifted_master(3), retries=SEE_RETRIES)
         assert player.props["src"] == expected
 
         # A slowed set may be active without becoming the B side or the label.
         user.find(marker=f"output-tab-{slowed}").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         assert _only(user, "ab-preview").text == "+3"
         assert "is-active" not in _only(user, "ab-preview").classes
         user.find(marker="ab-preview").click()
-        await user.should_see(marker="now-playing", content=_shifted_master(3))
+        await user.should_see(marker="now-playing", content=_shifted_master(3), retries=SEE_RETRIES)
         assert player.props["src"] == expected
 
         # Original remains the 100% / 0 st reference.
         user.find(marker="ab-original").click()
-        await user.should_see(marker="now-playing", content="Original")
+        await user.should_see(marker="now-playing", content="Original", retries=SEE_RETRIES)
         assert player.props["src"] == harness.service.preview_targets(track_id)[0].url
 
 
@@ -985,10 +975,9 @@ async def test_ab_is_disabled_with_a_visible_reason_when_no_render_is_at_100_spe
 
         source_id = harness.service.snapshot().tracks[0].source_id
         harness.add_render(source_id, semitones=0, speed_percent=90, duration_s=200.0)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
-        await user.should_see(marker="ab-reason")
+        await user.should_see(marker="ab-reason", retries=SEE_RETRIES)
 
         assert _enabled(user, "ab-preview") is False
         assert _only(user, "ab-preview").text == "100% Render"
@@ -1029,12 +1018,11 @@ async def test_degraded_playback_still_shows_the_speed_reason(tmp_path: Path) ->
             (track_id,) = await _import(harness, user, workspace_page, "Quiet.wav")
             source_id = harness.service.snapshot().tracks[0].source_id
             harness.add_render(source_id, semitones=0, speed_percent=90, duration_s=200.0)
-            with user:
-                workspace_page.poll()
+            await poll_page(user, workspace_page)
             user.find(marker=f"track-row-{track_id}").click()
 
-            await user.should_see(marker="playback-banner")
-            await user.should_see(marker="ab-reason")
+            await user.should_see(marker="playback-banner", retries=SEE_RETRIES)
+            await user.should_see(marker="ab-reason", retries=SEE_RETRIES)
             assert _enabled(user, "ab-preview") is False
             reason = _only(user, "ab-reason")
             assert reason.text == "A/B needs a Render set at 100% Speed."
@@ -1059,10 +1047,9 @@ async def test_the_ab_shortcut_highlights_only_the_newest_100_speed_set(harness:
             semitones=1,
             created_at=datetime(2026, 1, 2, tzinfo=UTC),
         )
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
-        await user.should_see(marker="ab-preview", content="+1")
+        await user.should_see(marker="ab-preview", content="+1", retries=SEE_RETRIES)
 
         # Original is active, so the B shortcut names +1 but is not highlighted.
         # This test is the one design-system contract for the is-active state;
@@ -1072,14 +1059,14 @@ async def test_the_ab_shortcut_highlights_only_the_newest_100_speed_set(harness:
 
         # A non-newest set leaves the B shortcut labelled but inactive.
         user.find(marker=f"output-tab-{older}").click()
-        await user.should_see(marker="now-playing", content=_shifted_master(3))
+        await user.should_see(marker="now-playing", content=_shifted_master(3), retries=SEE_RETRIES)
         assert _only(user, "ab-preview").text == "+1"
         assert "is-active" not in _only(user, "ab-preview").classes
         assert "is-active" in _only(user, f"output-tab-{older}").classes
 
         # Only the newest 100% Speed set lights the shortcut.
         user.find(marker=f"output-tab-{newer}").click()
-        await user.should_see(marker="now-playing", content=_shifted_master(1))
+        await user.should_see(marker="now-playing", content=_shifted_master(1), retries=SEE_RETRIES)
         assert "is-active" in _only(user, "ab-preview").classes
         assert "is-active" in _only(user, f"output-tab-{newer}").classes
 
@@ -1093,11 +1080,11 @@ async def test_a_missing_preview_is_unavailable_instead_of_a_dead_url(harness: H
 
         user.find(marker=f"track-row-{track_id}").click()
 
-        await user.should_see(marker="preview-unavailable")
+        await user.should_see(marker="preview-unavailable", retries=SEE_RETRIES)
         # The row enters the unavailable state with a repair.
         assert _enabled(user, "output-play-original") is False
         assert _enabled(user, "output-export-original") is False
-        await user.should_see(marker="output-repair-import")
+        await user.should_see(marker="output-repair-import", retries=SEE_RETRIES)
         assert _enabled(user, "transport-play") is False
         assert _enabled(user, f"track-play-{track_id}") is False
 
@@ -1111,10 +1098,10 @@ async def test_a_playback_failure_falls_back_to_the_original_version(
         source_id = harness.service.snapshot().tracks[0].source_id
         render_key = harness.add_render(source_id, semitones=3)
         user.find(marker=f"track-row-{track_id}").click()
-        await user.should_see(marker=f"output-tab-{render_key}")
+        await user.should_see(marker=f"output-tab-{render_key}", retries=SEE_RETRIES)
 
         user.find(marker=f"output-tab-{render_key}").click()
-        await user.should_see(marker="output-play-master")
+        await user.should_see(marker="output-play-master", retries=SEE_RETRIES)
         user.find(marker="output-play-master").click()
         original_url = harness.service.preview_targets(track_id)[0].url
         render_url = f"/media/renders/{render_key}/original_preview.mp3"
@@ -1124,7 +1111,7 @@ async def test_a_playback_failure_falls_back_to_the_original_version(
 
         # The failed render stays available behind a repair, but the view and
         # the single player now point at the working Original set.
-        await user.should_see(marker="now-playing", content="Original")
+        await user.should_see(marker="now-playing", content="Original", retries=SEE_RETRIES)
         assert _player(user).props["src"] == original_url
         assert _only(user, "now-playing").text == "Original"
 
@@ -1154,9 +1141,9 @@ async def test_degraded_preview_keeps_a_banner_and_disables_only_transport(
         async for user, workspace_page in _open_page(harness):
             (track_id,) = await _import(harness, user, workspace_page, "Quiet.wav")
 
-            await user.should_see(marker="playback-banner")
-            await user.should_see("Playback isn't available on this system.")
-            await user.should_see("Separation, pitch, and export still work.")
+            await user.should_see(marker="playback-banner", retries=SEE_RETRIES)
+            await user.should_see("Playback isn't available on this system.", retries=SEE_RETRIES)
+            await user.should_see("Separation, pitch, and export still work.", retries=SEE_RETRIES)
 
             assert _enabled(user, "transport-play") is False
             assert _enabled(user, "seek") is False
@@ -1175,7 +1162,7 @@ async def test_degraded_preview_keeps_a_banner_and_disables_only_transport(
             assert _enabled(user, "pitch-up") is True
             assert _enabled(user, "pitch-render") is False
             user.find(marker="pitch-up").click()
-            await user.should_see(marker="pitch-semitones", content="+1")
+            await user.should_see(marker="pitch-semitones", content="+1", retries=SEE_RETRIES)
             assert _only(user, "pitch-semitones").text == "+1"
             assert _enabled(user, "pitch-render") is True
             assert _enabled(user, "export-action") is True
@@ -1192,21 +1179,20 @@ async def test_playback_stays_enabled_while_second_job_actions_disable(
         source_id = harness.service.snapshot().tracks[0].source_id
         render_key = harness.add_render(source_id, semitones=2)
         user.find(marker=f"track-row-{track_id}").click()
-        await user.should_see(marker="ab-preview", content="+2")
+        await user.should_see(marker="ab-preview", content="+2", retries=SEE_RETRIES)
         assert _enabled(user, "transport-play") is True
         # Ask for a semitone with no cached set so a Render action exists.
         for _ in range(4):
             user.find(marker="pitch-up").click()
-        await user.should_see(marker="pitch-semitones", content="+4")
+        await user.should_see(marker="pitch-semitones", content="+4", retries=SEE_RETRIES)
         assert _enabled(user, "pitch-render") is True
 
         gate = harness.media.block_decoding()
         harness.dialog._selections = [(str(harness.source_file("Later.wav")),)]
         user.find(marker="add-audio").click()
         assert await asyncio.to_thread(harness.media.decode_started.wait, 5)
-        with user:
-            workspace_page.poll()
-        await user.should_see(marker="job-bar")
+        await poll_page(user, workspace_page)
+        await user.should_see(marker="job-bar", retries=SEE_RETRIES)
 
         # Playback and A/B remain live during the import Job.
         assert _enabled(user, "transport-play") is True
@@ -1220,10 +1206,10 @@ async def test_playback_stays_enabled_while_second_job_actions_disable(
         original = harness.service.preview_targets(track_id)[0].url
         preview = f"/media/renders/{render_key}/original_preview.mp3"
         user.find(marker="ab-preview").click()
-        await user.should_see(marker="now-playing", content=_shifted_master(2))
+        await user.should_see(marker="now-playing", content=_shifted_master(2), retries=SEE_RETRIES)
         assert player.props["src"] == preview
         user.find(marker="ab-original").click()
-        await user.should_see(marker="now-playing", content="Original")
+        await user.should_see(marker="now-playing", content="Original", retries=SEE_RETRIES)
         assert player.props["src"] == original
         user.find(marker="transport-play").click()
         assert len(user.find(marker="player").elements) == 1
@@ -1237,7 +1223,7 @@ async def test_playback_stays_enabled_while_second_job_actions_disable(
         gate.set()
         await finish_jobs(harness, user, workspace_page, expected_jobs=2)
         assert _enabled(user, "add-audio") is True
-        await user.should_see("Later")
+        await user.should_see("Later", retries=SEE_RETRIES)
 
 
 async def test_resource_warnings_are_a_dismissible_banner_and_never_block(
@@ -1266,8 +1252,8 @@ async def test_resource_warnings_are_a_dismissible_banner_and_never_block(
     harness.runner.start()
     try:
         async for user, workspace_page in _open_page(harness):
-            await user.should_see(marker="resource-banner")
-            await user.should_see("This computer has 4.0 GB of RAM.")
+            await user.should_see(marker="resource-banner", retries=SEE_RETRIES)
+            await user.should_see("This computer has 4.0 GB of RAM.", retries=SEE_RETRIES)
             assert _enabled(user, "add-audio") is True
 
             user.find(marker="resource-dismiss").click()
@@ -1308,8 +1294,8 @@ async def test_at_most_two_banners_stack_with_degraded_first(tmp_path: Path) -> 
     harness.runner.start()
     try:
         async for user, _workspace_page in _open_page(harness):
-            await user.should_see(marker="playback-banner")
-            await user.should_see(marker="resource-banner")
+            await user.should_see(marker="playback-banner", retries=SEE_RETRIES)
+            await user.should_see(marker="resource-banner", retries=SEE_RETRIES)
             await user.should_not_see(marker="recovery-banner")
     finally:
         harness.runner.stop(timeout=10)
@@ -1326,14 +1312,15 @@ async def test_deleting_the_playing_preview_stops_and_reports_unavailable(
         preview = harness.service.snapshot().tracks[0].source.preview_path
         assert preview is not None
         preview.unlink()
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
 
-        await user.should_see(marker="now-playing", content="Preview unavailable")
+        await user.should_see(
+            marker="now-playing", content="Preview unavailable", retries=SEE_RETRIES
+        )
         assert _only(user, "now-playing").text == "Preview unavailable"
         assert _enabled(user, "transport-play") is False
         assert _enabled(user, f"track-play-{track_id}") is False
-        await user.should_see(marker="preview-unavailable")
+        await user.should_see(marker="preview-unavailable", retries=SEE_RETRIES)
         assert len(user.find(marker="player").elements) == 1
 
 
@@ -1344,13 +1331,12 @@ async def test_deleting_the_playing_render_preview_falls_back_to_the_original(
         (track_id,) = await _import(harness, user, workspace_page, "Gone.wav")
         source_id = harness.service.snapshot().tracks[0].source_id
         render_key = harness.add_render(source_id, semitones=3)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
-        await user.should_see(marker=f"output-tab-{render_key}")
+        await user.should_see(marker=f"output-tab-{render_key}", retries=SEE_RETRIES)
 
         user.find(marker=f"output-tab-{render_key}").click()
-        await user.should_see(marker="output-play-master")
+        await user.should_see(marker="output-play-master", retries=SEE_RETRIES)
         user.find(marker="output-play-master").click()
         assert _player(user).props["src"] == f"/media/renders/{render_key}/original_preview.mp3"
 
@@ -1359,10 +1345,9 @@ async def test_deleting_the_playing_render_preview_falls_back_to_the_original(
         path = artifact.path_for("original_preview")
         assert path is not None
         path.unlink()
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
 
-        await user.should_see(marker="now-playing", content="Original")
+        await user.should_see(marker="now-playing", content="Original", retries=SEE_RETRIES)
         assert _player(user).props["src"] == harness.service.preview_targets(track_id)[0].url
 
 
@@ -1373,13 +1358,12 @@ async def test_deleting_a_playing_stems_render_member_falls_back_to_the_original
         (track_id,) = await _import(harness, user, workspace_page, "Stems.wav")
         source_id = harness.service.snapshot().tracks[0].source_id
         render_key = harness.add_stems_render(source_id, semitones=3)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
-        await user.should_see(marker=f"output-tab-{render_key}")
+        await user.should_see(marker=f"output-tab-{render_key}", retries=SEE_RETRIES)
 
         user.find(marker=f"output-tab-{render_key}").click()
-        await user.should_see(marker="output-play-vocals")
+        await user.should_see(marker="output-play-vocals", retries=SEE_RETRIES)
         user.find(marker="output-play-vocals").click()
         assert _player(user).props["src"] == f"/media/renders/{render_key}/vocals_preview.mp3"
 
@@ -1388,10 +1372,9 @@ async def test_deleting_a_playing_stems_render_member_falls_back_to_the_original
         path = artifact.path_for("vocals_preview")
         assert path is not None
         path.unlink()
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
 
-        await user.should_see(marker="now-playing", content="Original")
+        await user.should_see(marker="now-playing", content="Original", retries=SEE_RETRIES)
         assert _player(user).props["src"] == harness.service.preview_targets(track_id)[0].url
 
 
@@ -1403,7 +1386,7 @@ async def test_deleting_a_playing_separation_preview_falls_back_to_the_original(
         track = harness.service.snapshot().tracks[0]
         harness.add_separation(track)
         user.find(marker=f"track-row-{track_id}").click()
-        await user.should_see(marker="output-play-vocals")
+        await user.should_see(marker="output-play-vocals", retries=SEE_RETRIES)
 
         user.find(marker="output-play-vocals").click()
         assert (
@@ -1416,10 +1399,9 @@ async def test_deleting_a_playing_separation_preview_falls_back_to_the_original(
         path = artifact.path_for("vocals_preview")
         assert path is not None
         path.unlink()
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
 
-        await user.should_see(marker="now-playing", content="Original")
+        await user.should_see(marker="now-playing", content="Original", retries=SEE_RETRIES)
         assert _player(user).props["src"] == harness.service.preview_targets(track_id)[0].url
 
 
@@ -1436,7 +1418,7 @@ async def test_the_gain_badge_is_shown_only_when_the_set_was_attenuated(
         async for user, workspace_page in _open_page(harness):
             await _import(harness, user, workspace_page, "Loud.wav")
 
-            await user.should_see(marker="level-adjusted")
+            await user.should_see(marker="level-adjusted", retries=SEE_RETRIES)
             badge = _only(user, "level-adjusted")
             assert badge.text == "level adjusted \u22122.0 dB"
     finally:
@@ -1451,20 +1433,19 @@ async def test_ab_switches_between_previews_that_carry_their_own_gain(
 
         source_id = harness.service.snapshot().tracks[0].source_id
         render_key = harness.add_render(source_id, semitones=3, gain_db=-5.0)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
-        await user.should_see(marker="ab-preview", content="+3")
+        await user.should_see(marker="ab-preview", content="+3", retries=SEE_RETRIES)
 
         # Each preview MP3 is encoded with its set's presentation gain, so A/B
         # switches sources and the visible badge names the set's attenuation.
         user.find(marker="ab-preview").click()
-        await user.should_see(marker="now-playing", content=_shifted_master(3))
+        await user.should_see(marker="now-playing", content=_shifted_master(3), retries=SEE_RETRIES)
         assert _player(user).props["src"] == f"/media/renders/{render_key}/original_preview.mp3"
         assert _only(user, "output-level-adjusted").text == "level adjusted \u22125.0 dB"
 
         user.find(marker="ab-original").click()
-        await user.should_see(marker="output-row-original")
+        await user.should_see(marker="output-row-original", retries=SEE_RETRIES)
         assert _player(user).props["src"] == harness.service.preview_targets(track_id)[0].url
         assert _only(user, "now-playing").text == "Original"
         await user.should_not_see(marker="output-level-adjusted")

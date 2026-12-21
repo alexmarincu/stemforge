@@ -13,6 +13,7 @@ import asyncio
 import time
 from collections.abc import Callable
 
+from stemforge.application import MixPreviewTarget
 from stemforge.ui import page
 
 # One budget for every UI wait: a loaded runner can delay worker and refresh
@@ -41,6 +42,42 @@ async def wait_until(
         if remaining <= 0:
             raise AssertionError(f"{message} within {timeout:g} s")
         await asyncio.sleep(min(interval, remaining))
+
+
+async def wait_for_mix(
+    harness,
+    track_id: str,
+    *,
+    timeout: float = WAIT_TIMEOUT_S,
+) -> MixPreviewTarget:
+    """Wait until the track's Mixer render leaves the rendering state."""
+
+    def settled() -> bool:
+        return harness.service.mix_preview_target(track_id).status != "rendering"
+
+    await wait_until(settled, timeout=timeout, message="the Mixer render did not settle")
+    return harness.service.mix_preview_target(track_id)
+
+
+async def wait_for_new_mix(
+    harness,
+    track_id: str,
+    previous_key: str,
+    *,
+    timeout: float = WAIT_TIMEOUT_S,
+) -> MixPreviewTarget:
+    """Wait until a re-render settles on a target key different from the previous one."""
+
+    def settled() -> bool:
+        target = harness.service.mix_preview_target(track_id)
+        return target.status not in ("idle", "rendering") and target.key != previous_key
+
+    await wait_until(
+        settled,
+        timeout=timeout,
+        message="the Mixer re-render did not settle with a new target",
+    )
+    return harness.service.mix_preview_target(track_id)
 
 
 async def settle_ui() -> None:

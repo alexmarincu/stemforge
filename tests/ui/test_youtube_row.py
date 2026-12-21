@@ -21,6 +21,7 @@ import pytest
 from media_fake import FakeMedia
 from nicegui import ui
 from nicegui.testing.user_simulation import user_simulation
+from waits import NOT_SEE_RETRIES, SEE_RETRIES, finish_jobs, poll_page
 
 from stemforge import errors, i18n
 from stemforge.application import ServiceEngines, WorkspaceService
@@ -148,9 +149,9 @@ def _enabled(user, marker: str) -> bool:
 
 async def _select_track_and_open_modal(user) -> None:
     user.find(marker="track-row").click()
-    await user.should_see(marker="track-detail")
+    await user.should_see(marker="track-detail", retries=SEE_RETRIES)
     user.find(marker="youtube-action").click()
-    await user.should_see(marker="youtube-modal")
+    await user.should_see(marker="youtube-modal", retries=SEE_RETRIES)
 
 
 def _spy_seam(harness: Harness, monkeypatch: pytest.MonkeyPatch) -> list[str]:
@@ -225,12 +226,12 @@ async def test_consent_appears_once_then_persists_with_the_disclaimer(
 
         user.find(marker="youtube-consent-accept").click()
 
-        await user.should_not_see(marker="youtube-consent")
-        await user.should_see(marker="youtube-disclaimer")
+        await user.should_not_see(marker="youtube-consent", retries=NOT_SEE_RETRIES)
+        await user.should_see(marker="youtube-disclaimer", retries=SEE_RETRIES)
         assert calls == [VALID_URL]
         assert harness.service.youtube_notice_acknowledged() is True
         assert [job.kind.value for job in harness.runner.jobs()] == ["import_youtube"]
-        assert await asyncio.to_thread(harness.runner.wait_idle, 10) is True
+        await finish_jobs(harness, user, workspace_page, expected_jobs=1)
 
         payload = json.loads(harness.settings.path.read_text(encoding="utf-8"))
         assert payload["youtube_notice_acknowledged"] is True
@@ -238,23 +239,21 @@ async def test_consent_appears_once_then_persists_with_the_disclaimer(
         assert isinstance(payload["youtube_notice_accepted_at"], str)
 
         # The same page does not ask again.
-        with user:
-            workspace_page.poll()
-        await user.should_see(marker="youtube-row")
+        await user.should_see(marker="youtube-row", retries=SEE_RETRIES)
         user.find(marker="youtube-url").type(VALID_URL)
         user.find(marker="youtube-import").click()
-        await user.should_not_see(marker="youtube-consent")
+        await user.should_not_see(marker="youtube-consent", retries=NOT_SEE_RETRIES)
         assert len(calls) == 2
-        assert await asyncio.to_thread(harness.runner.wait_idle, 10) is True
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
         assert "yt_dlp" not in getattr(sys.modules["stemforge.engines.youtube"], "__dict__", {})
 
         # A fresh page build reads the persisted acknowledgment and stays quiet.
         await user.open("/")
-        await user.should_see(marker="youtube-row")
-        await user.should_not_see(marker="youtube-consent")
+        await user.should_see(marker="youtube-row", retries=SEE_RETRIES)
+        await user.should_not_see(marker="youtube-consent", retries=NOT_SEE_RETRIES)
         user.find(marker="youtube-url").type(VALID_URL)
         user.find(marker="youtube-import").click()
-        await user.should_not_see(marker="youtube-consent")
+        await user.should_not_see(marker="youtube-consent", retries=NOT_SEE_RETRIES)
         assert len(calls) == 3
 
 
@@ -271,8 +270,7 @@ async def test_escape_abandons_only_the_attempt_and_the_consent_asks_again(
         dialog = next(dialog for dialog in user.find(kind=ui.dialog).elements if dialog.value)
         with user:
             dialog.value = False
-        await asyncio.sleep(0)
-        await user.should_not_see(marker="youtube-consent")
+        await user.should_not_see(marker="youtube-consent", retries=NOT_SEE_RETRIES)
         assert calls == []
         assert harness.service.youtube_notice_acknowledged() is False
 
@@ -442,20 +440,18 @@ async def test_a_modal_submit_keeps_the_existing_youtube_job_path(
         user.find(marker="youtube-import").click()
         assert await asyncio.to_thread(harness.youtube.started.wait, 5) is True
 
-        await user.should_not_see(marker="youtube-modal")
-        await user.should_see(marker="job-bar")
+        await user.should_not_see(marker="youtube-modal", retries=NOT_SEE_RETRIES)
+        await user.should_see(marker="job-bar", retries=SEE_RETRIES)
         assert calls == [VALID_URL]
         assert sorted(job.kind.value for job in harness.runner.jobs()) == [
             "import_local",
             "import_youtube",
         ]
         gate.set()
-        assert await asyncio.to_thread(harness.runner.wait_idle, 10) is True
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
-        with user:
-            workspace_page.poll()
         user.find(marker="youtube-action").click()
-        await user.should_see(marker="youtube-modal")
+        await user.should_see(marker="youtube-modal", retries=SEE_RETRIES)
         assert next(iter(user.find(marker="youtube-url").elements)).value == ""
 
 
@@ -502,19 +498,17 @@ async def test_the_modal_asks_for_consent_once_and_then_imports(
         await user.should_see(marker="youtube-consent")
         user.find(marker="youtube-consent-accept").click()
 
-        await user.should_not_see(marker="youtube-consent")
-        await user.should_not_see(marker="youtube-modal")
+        await user.should_not_see(marker="youtube-consent", retries=NOT_SEE_RETRIES)
+        await user.should_not_see(marker="youtube-modal", retries=NOT_SEE_RETRIES)
         assert calls == [VALID_URL]
         assert "import_youtube" in [job.kind.value for job in harness.runner.jobs()]
-        assert await asyncio.to_thread(harness.runner.wait_idle, 10) is True
-        with user:
-            workspace_page.poll()
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
 
         user.find(marker="youtube-action").click()
-        await user.should_see(marker="youtube-modal")
+        await user.should_see(marker="youtube-modal", retries=SEE_RETRIES)
         user.find(marker="youtube-url").type(VALID_URL)
         user.find(marker="youtube-import").click()
-        await user.should_not_see(marker="youtube-consent")
+        await user.should_not_see(marker="youtube-consent", retries=NOT_SEE_RETRIES)
         assert len(calls) == 2
 
 
@@ -566,18 +560,15 @@ async def test_the_rail_action_is_disabled_while_a_job_runs(harness: Harness) ->
         user.find(marker="youtube-import").click()
         assert await asyncio.to_thread(harness.youtube.started.wait, 5) is True
 
-        with user:
-            workspace_page.poll()
-        await user.should_see(marker="job-bar")
-        await user.should_see("Wait for the current job to finish.")
+        await poll_page(user, workspace_page)
+        await user.should_see(marker="job-bar", retries=SEE_RETRIES)
+        await user.should_see("Wait for the current job to finish.", retries=SEE_RETRIES)
         assert _enabled(user, "youtube-action") is False
 
         gate.set()
-        assert await asyncio.to_thread(harness.runner.wait_idle, 10) is True
-        with user:
-            workspace_page.poll()
+        await finish_jobs(harness, user, workspace_page, expected_jobs=1)
         assert _enabled(user, "youtube-action") is True
-        await user.should_see("or drop files anywhere")
+        await user.should_see("or drop files anywhere", retries=SEE_RETRIES)
 
 
 async def test_the_modal_import_is_disabled_while_a_job_runs(harness: Harness) -> None:
@@ -591,18 +582,15 @@ async def test_the_modal_import_is_disabled_while_a_job_runs(harness: Harness) -
 
         harness.service.submit_youtube(VALID_URL)
         assert await asyncio.to_thread(harness.youtube.started.wait, 5) is True
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
 
-        await user.should_see(marker="job-bar")
+        await user.should_see(marker="job-bar", retries=SEE_RETRIES)
         with user.scope(marker="youtube-modal"):
             assert _enabled(user, "youtube-url") is False
             assert _enabled(user, "youtube-import") is False
 
         gate.set()
-        assert await asyncio.to_thread(harness.runner.wait_idle, 10) is True
-        with user:
-            workspace_page.poll()
+        await finish_jobs(harness, user, workspace_page, expected_jobs=2)
         with user.scope(marker="youtube-modal"):
             assert _enabled(user, "youtube-url") is True
             assert _enabled(user, "youtube-import") is True
@@ -617,8 +605,7 @@ async def test_turning_youtube_off_closes_the_open_modal(harness: Harness) -> No
         await user.should_see(marker="youtube-modal")
 
         harness.service.set_youtube_enabled(False)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
 
-        await user.should_not_see(marker="youtube-modal")
-        await user.should_not_see(marker="youtube-action")
+        await user.should_not_see(marker="youtube-modal", retries=NOT_SEE_RETRIES)
+        await user.should_not_see(marker="youtube-action", retries=NOT_SEE_RETRIES)

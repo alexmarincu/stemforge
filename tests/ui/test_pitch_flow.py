@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 from media_fake import FakeMedia
 from nicegui.testing.user_simulation import user_simulation
-from waits import SEE_RETRIES, finish_jobs, settle_ui
+from waits import SEE_RETRIES, finish_jobs, poll_page, settle_ui
 
 from stemforge import errors
 from stemforge.application import ServiceEngines, WorkspaceService
@@ -293,9 +293,9 @@ async def _import(
     await finish_jobs(harness, user, workspace_page, expected_jobs=1)
     track = harness.service.snapshot().tracks[0]
     row = f"track-row-{track.track_id}"
-    await user.should_see(marker=row)
+    await user.should_see(marker=row, retries=SEE_RETRIES)
     user.find(marker=row).click()
-    await user.should_see(marker="track-detail")
+    await user.should_see(marker="track-detail", retries=SEE_RETRIES)
     return track.track_id
 
 
@@ -386,7 +386,7 @@ async def test_the_speed_control_offers_a_slider_presets_and_a_live_readout(
         }
 
         slider.set_value(75)
-        await asyncio.sleep(0)
+        await settle_ui()
         assert _only(user, "pitch-speed-value").text == "75%"
         assert _only(user, "pitch-primary").text == "Render 75%"
         assert _enabled(user, "pitch-render") is True
@@ -394,13 +394,13 @@ async def test_the_speed_control_offers_a_slider_presets_and_a_live_readout(
         assert _count(user, "output-tab") == 0
 
         user.find(marker="pitch-speed-preset-90").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         assert _only(user, "pitch-speed-value").text == "90%"
         assert float(_only(user, "pitch-speed").value) == 90
         assert _only(user, "pitch-primary").text == "Render 90%"
 
         user.find(marker="pitch-speed-preset-100").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         assert _only(user, "pitch-speed-value").text == "100%"
         assert _enabled(user, "pitch-render") is False
 
@@ -411,7 +411,7 @@ async def test_a_zero_semitone_speed_render_becomes_a_speed_tab(
     async for user, workspace_page in _open_page(harness):
         await _import(harness, user, workspace_page)
         user.find(marker="pitch-speed-preset-90").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert _only(user, "pitch-primary").text == "Render 90%"
         assert _enabled(user, "pitch-render") is True
@@ -432,7 +432,7 @@ async def test_a_zero_semitone_speed_render_becomes_a_speed_tab(
         # The active version is independent of the request: changing either
         # control leaves the 90% tab selected.
         user.find(marker="pitch-speed-preset-100").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         await _step(user, 3)
         assert _only(user, "now-playing").text == "Master · 90%"
         assert _only(user, f"output-tab-{rendered.render_key}").text == "90%"
@@ -448,7 +448,7 @@ async def test_a_speed_only_render_with_a_separation_renders_stems_and_plays_row
         harness.add_separation(source_id)
         await _refresh(harness, user, expect="output-row-vocals")
         user.find(marker="pitch-speed-preset-90").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         user.find(marker="pitch-render").click()
         await finish_jobs(harness, user, workspace_page, expected_jobs=2)
@@ -497,8 +497,7 @@ async def test_stepper_does_not_change_the_view_until_render_succeeds(
         gate = harness.pitch.block()
         user.find(marker="pitch-render").click()
         assert await asyncio.to_thread(harness.pitch.shift_started.wait, 5)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         assert _only(user, "now-playing").text == "Original"
         assert _enabled(user, "pitch-render") is False
 
@@ -531,12 +530,11 @@ async def test_render_is_disabled_at_zero_and_while_a_job_runs(harness: Harness)
         gate = harness.pitch.block()
         user.find(marker="pitch-render").click()
         assert await asyncio.to_thread(harness.pitch.shift_started.wait, 5)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
 
         assert _enabled(user, "pitch-render") is False
-        await user.should_see(marker="job-bar")
-        await user.should_see("Rendering")
+        await user.should_see(marker="job-bar", retries=SEE_RETRIES)
+        await user.should_see("Rendering", retries=SEE_RETRIES)
 
         gate.set()
         await finish_jobs(harness, user, workspace_page, expected_jobs=2)
@@ -570,14 +568,14 @@ async def test_a_cached_speed_only_pair_offers_open(harness: Harness) -> None:
         await _refresh(harness, user, expect=f"output-tab-{cached}")
 
         user.find(marker="pitch-speed-preset-90").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         assert _only(user, "pitch-semitones").text == "0"
         assert _only(user, "pitch-open").text == "Open 90% version"
         assert _enabled(user, "pitch-open") is True
         await user.should_not_see(marker="pitch-render")
 
         user.find(marker="pitch-open").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         assert _only(user, "now-playing").text == "Master · 90%"
         assert _only(user, "pitch-passive").text == (
             "Viewing this render. Change Pitch or Speed to render another set."
@@ -682,7 +680,7 @@ async def test_the_card_names_a_cached_master_and_stems_set_by_its_resolved_labe
 
         await _step(user, 3)
         user.find(marker="pitch-speed-preset-90").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert _only(user, "pitch-status").text == (
             "+3 · 90% stems is already cached — open it, or change Pitch or Speed."
@@ -690,7 +688,7 @@ async def test_the_card_names_a_cached_master_and_stems_set_by_its_resolved_labe
         assert _only(user, "pitch-open").text == "Open +3 · 90% stems version"
 
         user.find(marker="pitch-open").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         assert _only(user, "now-playing").text == "Vocals · +3 · 90% stems"
 
 
@@ -780,7 +778,7 @@ async def test_a_repeated_synchronous_render_failure_is_announced_again(
         user.find(marker="pitch-render").click()
         await user.should_see(marker="pitch-error")
         user.find(marker="pitch-retry").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         expected = formatting.copy_for(errors.PITCH_RENDER_FAILED).sentence
         assert [item for item in spoken if item[1]] == [(expected, True), (expected, True)]
@@ -793,7 +791,7 @@ async def test_a_failed_speed_render_retries_the_same_pitch_and_speed_pair(
         await _import(harness, user, workspace_page)
         await _step(user, 3)
         user.find(marker="pitch-speed-preset-90").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         harness.pitch.fail_next = True
         user.find(marker="pitch-render").click()
@@ -934,9 +932,8 @@ async def test_a_removed_active_render_heals_the_selection_to_original(
         assert _count(user, "output-tab") == 0
         assert workspace_page._active_key[track.track_id] == "original"
 
-        with user:
-            workspace_page.poll()
-        await user.should_see(marker="now-playing", content="Original")
+        await poll_page(user, workspace_page)
+        await user.should_see(marker="now-playing", content="Original", retries=SEE_RETRIES)
         original_target = harness.service.preview_targets(track.track_id)[0]
         assert original_target.key == "original"
         assert _only(user, "player").props["src"] == original_target.url

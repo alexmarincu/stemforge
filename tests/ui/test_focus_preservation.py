@@ -6,9 +6,8 @@ the server-side keys, explicit restore calls, and the session view-state relay.
 
 from __future__ import annotations
 
-import asyncio
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -32,7 +31,7 @@ from test_mixer_flow import TRACK_ID as MIXER_TRACK_ID
 from test_mixer_flow import Harness as MixerHarness
 from test_mixer_flow import _open_page as open_mixer_page
 from test_mixer_flow import _select_track as select_mixer_track
-from waits import NOT_SEE_RETRIES, SEE_RETRIES, finish_jobs, wait_until
+from waits import NOT_SEE_RETRIES, SEE_RETRIES, finish_jobs, poll_page, settle_ui, wait_until
 
 from stemforge import errors, i18n
 from stemforge.errors import StemForgeError
@@ -81,12 +80,7 @@ def _record_javascript(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return calls
 
 
-async def _wait_until(predicate: Callable[[], bool], *, timeout: float = 5.0) -> None:
-    await wait_until(
-        predicate,
-        timeout=timeout,
-        message="the expected focus restore never ran",
-    )
+FOCUS_WAIT_MESSAGE = "the expected focus restore never ran"
 
 
 def _assert_focus_key(user, marker: str, key: str) -> None:
@@ -171,9 +165,8 @@ async def test_recent_rows_and_forget_actions_carry_explicit_focus_keys(
     dialog_harness.import_local_track("Gone.wav")
     (dialog_harness.root / "Gone.wav").unlink()
     async for user, workspace_page in dialog_switches.open_page(dialog_harness):
-        with user:
-            workspace_page.poll()
-        await user.should_see(marker="forget-recent")
+        await poll_page(user, workspace_page)
+        await user.should_see(marker="forget-recent", retries=SEE_RETRIES)
         source_id = dialog_harness.service.recent_files()[0].source_id
         _assert_focus_key(user, "recent-row", f"recent-row-{source_id}")
         _assert_focus_key(user, "forget-recent", f"recent-forget-{source_id}")
@@ -186,10 +179,16 @@ async def test_open_dialog_cancel_restores_focus_to_each_opener(
     recorded = _record_javascript(monkeypatch)
     async for user, _workspace_page in dialog_switches.open_page(dialog_harness):
         user.find(marker="add-audio").click()
-        await _wait_until(lambda: semantics.restore_focus_script("import-audio") in recorded)
+        await wait_until(
+            lambda: semantics.restore_focus_script("import-audio") in recorded,
+            message=FOCUS_WAIT_MESSAGE,
+        )
         recorded.clear()
         user.find(marker="dropzone").click()
-        await _wait_until(lambda: semantics.restore_focus_script("dropzone") in recorded)
+        await wait_until(
+            lambda: semantics.restore_focus_script("dropzone") in recorded,
+            message=FOCUS_WAIT_MESSAGE,
+        )
 
 
 async def test_accepted_open_dialog_leaves_focus_to_the_import_result(
@@ -220,7 +219,10 @@ async def test_closing_the_youtube_modal_returns_focus_to_its_opener(
         recorded.clear()
         user.find(marker="youtube-modal-close").click()
         await user.should_not_see(marker="youtube-modal")
-        await _wait_until(lambda: semantics.restore_focus_script("youtube-action") in recorded)
+        await wait_until(
+            lambda: semantics.restore_focus_script("youtube-action") in recorded,
+            message=FOCUS_WAIT_MESSAGE,
+        )
 
 
 async def test_youtube_consent_returns_focus_to_the_control_that_opened_it(
@@ -237,8 +239,10 @@ async def test_youtube_consent_returns_focus_to_the_control_that_opened_it(
         dialog = next(item for item in user.find(kind=nicegui_ui.dialog).elements if item.value)
         with user:
             dialog.value = False
-        await asyncio.sleep(0)
-        await _wait_until(lambda: semantics.restore_focus_script("youtube-url") in recorded)
+        await wait_until(
+            lambda: semantics.restore_focus_script("youtube-url") in recorded,
+            message=FOCUS_WAIT_MESSAGE,
+        )
 
 
 async def test_confirming_remove_restores_focus_through_the_fallback(
@@ -259,7 +263,9 @@ async def test_confirming_remove_restores_focus_through_the_fallback(
         await user.should_see(marker="remove-dialog")
         recorded.clear()
         user.find(marker="confirm-remove").click()
-        await _wait_until(lambda: semantics.restore_focus_script(None) in recorded)
+        await wait_until(
+            lambda: semantics.restore_focus_script(None) in recorded, message=FOCUS_WAIT_MESSAGE
+        )
         await user.should_not_see(marker="remove-dialog")
         assert _only(user, f"track-row-{second.track_id}").props.get("aria-current") == "true"
 
@@ -290,20 +296,27 @@ async def test_export_sheet_keys_and_native_save_dialog_focus_returns(
         export_harness.save_backend.results = [None]
         recorded.clear()
         user.find(marker="export-confirm").click()
-        await _wait_until(lambda: semantics.restore_focus_script("export-confirm") in recorded)
+        await wait_until(
+            lambda: semantics.restore_focus_script("export-confirm") in recorded,
+            message=FOCUS_WAIT_MESSAGE,
+        )
         await user.should_see(marker="export-sheet")
 
         export_harness.save_backend.results = [str(destination / ".wav")]
         recorded.clear()
         user.find(marker="export-confirm").click()
-        await _wait_until(lambda: semantics.restore_focus_script("export-confirm") in recorded)
+        await wait_until(
+            lambda: semantics.restore_focus_script("export-confirm") in recorded,
+            message=FOCUS_WAIT_MESSAGE,
+        )
         await user.should_see(i18n.t("common.file_name_required"))
 
         export_harness.save_backend.results = [None]
         recorded.clear()
         user.find(marker="save-original").click()
-        await _wait_until(
-            lambda: semantics.restore_focus_script("export-save-original") in recorded
+        await wait_until(
+            lambda: semantics.restore_focus_script("export-save-original") in recorded,
+            message=FOCUS_WAIT_MESSAGE,
         )
         await user.should_see(marker="export-sheet")
 
@@ -311,7 +324,10 @@ async def test_export_sheet_keys_and_native_save_dialog_focus_returns(
         recorded.clear()
         user.find(marker="export-confirm").click()
         await user.should_not_see(marker="export-sheet", retries=NOT_SEE_RETRIES)
-        await _wait_until(lambda: semantics.restore_focus_script("export-action") in recorded)
+        await wait_until(
+            lambda: semantics.restore_focus_script("export-action") in recorded,
+            message=FOCUS_WAIT_MESSAGE,
+        )
         await finish_jobs(export_harness, user, workspace_page, expected_jobs=2)
 
 
@@ -324,8 +340,7 @@ async def test_export_batch_folder_dialog_cancel_restores_focus_and_key(
         track_id = await import_export_track(export_harness, user, workspace_page)
         source_id = export_harness.service.snapshot().tracks[0].source_id
         export_harness.add_separation(source_id)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
         await user.should_see(marker="output-export-vocals")
 
@@ -336,8 +351,9 @@ async def test_export_batch_folder_dialog_cancel_restores_focus_and_key(
         export_harness.folder_dialog.results = [None]
         recorded.clear()
         user.find(marker="export-batch-folder-picker").click()
-        await _wait_until(
-            lambda: semantics.restore_focus_script("export-batch-folder-picker") in recorded
+        await wait_until(
+            lambda: semantics.restore_focus_script("export-batch-folder-picker") in recorded,
+            message=FOCUS_WAIT_MESSAGE,
         )
         await user.should_see(marker="export-sheet")
 
@@ -373,8 +389,9 @@ async def test_save_original_choose_location_cancel_restores_focus(
         export_harness.save_backend.results = [None]
         recorded.clear()
         user.find(marker="save-original-choose-location").click()
-        await _wait_until(
-            lambda: semantics.restore_focus_script("save-original-choose-location") in recorded
+        await wait_until(
+            lambda: semantics.restore_focus_script("save-original-choose-location") in recorded,
+            message=FOCUS_WAIT_MESSAGE,
         )
 
 
@@ -390,14 +407,14 @@ async def test_language_reload_restores_selection_and_versions(
     async for user, workspace_page in open_mixer_page(mixer_harness):
         await select_mixer_track(user)
         user.find(marker=f"output-tab-{render_key}").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         assert _only(user, f"output-tab-{render_key}").props.get("aria-pressed") == "true"
 
         user.find(marker="detail-settings").click()
         await user.should_see(marker="settings-dialog")
         recorded.clear()
         _only(user, "language-select").set_value("ro")
-        await asyncio.sleep(0)
+        await wait_until(lambda: reloads == [True], message="the language reload did not run")
 
         assert reloads == [True]
         expected = semantics.ReloadViewState(
@@ -441,7 +458,7 @@ async def test_language_reload_from_the_footer_remembers_its_opener(
         await dialog_switches.open_settings(user)
         recorded.clear()
         _only(user, "language-select").set_value("ro")
-        await asyncio.sleep(0)
+        await wait_until(lambda: reloads == [True], message="the language reload did not run")
 
         expected = semantics.ReloadViewState(focus="open-settings")
         assert reloads == [True]
@@ -461,13 +478,17 @@ async def test_native_save_failure_restores_focus_for_export_and_save_original(
 
         recorded.clear()
         user.find(marker="export-confirm").click()
-        await _wait_until(lambda: semantics.restore_focus_script("export-confirm") in recorded)
+        await wait_until(
+            lambda: semantics.restore_focus_script("export-confirm") in recorded,
+            message=FOCUS_WAIT_MESSAGE,
+        )
         await user.should_see(marker="export-sheet")
 
         recorded.clear()
         user.find(marker="save-original").click()
-        await _wait_until(
-            lambda: semantics.restore_focus_script("export-save-original") in recorded
+        await wait_until(
+            lambda: semantics.restore_focus_script("export-save-original") in recorded,
+            message=FOCUS_WAIT_MESSAGE,
         )
         await user.should_see(marker="export-sheet")
 
@@ -481,9 +502,8 @@ async def test_accepted_mixdown_save_returns_focus_to_the_mixer_opener(
         await import_export_track(export_harness, user, workspace_page)
         source_id = export_harness.service.snapshot().tracks[0].source_id
         export_harness.add_separation(source_id)
-        with user:
-            workspace_page.poll()
-        await user.should_see(marker="mixer-export")
+        await poll_page(user, workspace_page)
+        await user.should_see(marker="mixer-export", retries=SEE_RETRIES)
         user.find(marker="mixer-export").click()
         await user.should_see(marker="export-sheet")
         destination = _export_destination(export_harness)
@@ -492,7 +512,10 @@ async def test_accepted_mixdown_save_returns_focus_to_the_mixer_opener(
         recorded.clear()
         user.find(marker="export-confirm").click()
         await user.should_not_see(marker="export-sheet", retries=NOT_SEE_RETRIES)
-        await _wait_until(lambda: semantics.restore_focus_script("mixer-export") in recorded)
+        await wait_until(
+            lambda: semantics.restore_focus_script("mixer-export") in recorded,
+            message=FOCUS_WAIT_MESSAGE,
+        )
         await finish_jobs(export_harness, user, workspace_page, expected_jobs=2)
         assert (destination / "Mixdown.wav").is_file()
 
@@ -511,7 +534,10 @@ async def test_accepted_save_original_returns_focus_to_the_sheet_opener(
         recorded.clear()
         user.find(marker="save-original").click()
         await user.should_not_see(marker="export-sheet", retries=NOT_SEE_RETRIES)
-        await _wait_until(lambda: semantics.restore_focus_script("export-action") in recorded)
+        await wait_until(
+            lambda: semantics.restore_focus_script("export-action") in recorded,
+            message=FOCUS_WAIT_MESSAGE,
+        )
         await finish_jobs(export_harness, user, workspace_page, expected_jobs=2)
 
 
@@ -526,8 +552,7 @@ async def test_export_batch_choose_folder_cancel_and_error_restore_focus(
         export_harness.add_separation(source_id)
         destination = _export_destination(export_harness)
         export_harness.settings.set_export_dir(destination)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
         await user.should_see(marker="output-export-vocals")
 
@@ -547,8 +572,9 @@ async def test_export_batch_choose_folder_cancel_and_error_restore_focus(
         export_harness.folder_dialog.results = [None]
         recorded.clear()
         user.find(marker="export-batch-choose-folder").click()
-        await _wait_until(
-            lambda: semantics.restore_focus_script("export-batch-choose-folder") in recorded
+        await wait_until(
+            lambda: semantics.restore_focus_script("export-batch-choose-folder") in recorded,
+            message=FOCUS_WAIT_MESSAGE,
         )
 
         _fail_native_dialog(
@@ -556,8 +582,9 @@ async def test_export_batch_choose_folder_cancel_and_error_restore_focus(
         )
         recorded.clear()
         user.find(marker="export-batch-choose-folder").click()
-        await _wait_until(
-            lambda: semantics.restore_focus_script("export-batch-choose-folder") in recorded
+        await wait_until(
+            lambda: semantics.restore_focus_script("export-batch-choose-folder") in recorded,
+            message=FOCUS_WAIT_MESSAGE,
         )
         await user.should_see(marker="export-batch-bar")
 
@@ -587,8 +614,9 @@ async def test_save_original_choose_location_errors_restore_focus(
 
         recorded.clear()
         user.find(marker="save-original-choose-location").click()
-        await _wait_until(
-            lambda: semantics.restore_focus_script("save-original-choose-location") in recorded
+        await wait_until(
+            lambda: semantics.restore_focus_script("save-original-choose-location") in recorded,
+            message=FOCUS_WAIT_MESSAGE,
         )
         await user.should_see(marker="save-original-choose-location")
 
@@ -601,7 +629,8 @@ async def test_save_original_choose_location_errors_restore_focus(
         monkeypatch.setattr(export_harness.service, "submit_save_original", fail_submit)
         recorded.clear()
         user.find(marker="save-original-choose-location").click()
-        await _wait_until(
-            lambda: semantics.restore_focus_script("save-original-choose-location") in recorded
+        await wait_until(
+            lambda: semantics.restore_focus_script("save-original-choose-location") in recorded,
+            message=FOCUS_WAIT_MESSAGE,
         )
         await user.should_see(marker="save-original-failure")

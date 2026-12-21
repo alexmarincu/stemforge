@@ -185,7 +185,6 @@ async def test_settings_has_copy_diagnostics_and_a_read_only_modal(
             message="the report copy did not reach the clipboard",
         )
 
-        assert harness.clipboard.texts == [REPORT]
         assert harness.job_ids == [None]
         await user.should_see("Copied.", retries=SEE_RETRIES)
         status = next(iter(user.find(marker="diagnostics-status").elements))
@@ -236,7 +235,6 @@ async def test_import_failure_details_show_the_job_log_and_copy_the_report(
             lambda log_path=log_path: harness.opener.calls == [log_path],
             message="the log opener did not run",
         )
-        assert harness.opener.calls == [log_path]
 
         user.find(marker="copy-diagnostics").click()
         await user.should_see(marker="diagnostics-dialog", retries=SEE_RETRIES)
@@ -246,7 +244,6 @@ async def test_import_failure_details_show_the_job_log_and_copy_the_report(
             message="the report copy did not reach the clipboard",
         )
 
-        assert harness.clipboard.texts == [REPORT]
         assert harness.job_ids
         assert harness.job_ids[0] is not None
         assert not (harness.root / "diagnostics.txt").exists()

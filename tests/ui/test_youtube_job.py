@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 from media_fake import FakeMedia
 from nicegui.testing.user_simulation import user_simulation
-from waits import SEE_RETRIES, finish_jobs, wait_until
+from waits import SEE_RETRIES, finish_jobs, poll_page, wait_until
 
 from stemforge import errors
 from stemforge.application import ServiceEngines, WorkspaceService
@@ -183,8 +183,7 @@ async def test_a_valid_url_submits_and_reports_in_the_job_bar(harness: Harness) 
         user.find(marker="youtube-import").click()
         assert await asyncio.to_thread(harness.youtube.resolve_started.wait, 5) is True
 
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         await user.should_see(marker="job-bar", retries=SEE_RETRIES)
         await user.should_see("Importing", retries=SEE_RETRIES)
         await user.should_see("Checking video", retries=SEE_RETRIES)
@@ -243,8 +242,7 @@ async def test_the_politeness_wait_is_injected_and_visible_in_the_job_bar(
             user.find(marker="youtube-import").click()
             assert await asyncio.to_thread(wait_started.wait, 5) is True
 
-            with user:
-                workspace_page.poll()
+            await poll_page(user, workspace_page)
             await user.should_see(marker="job-bar", retries=SEE_RETRIES)
             await user.should_see("Checking video", retries=SEE_RETRIES)
             await user.should_see("Waiting for YouTube · 5 s", retries=SEE_RETRIES)

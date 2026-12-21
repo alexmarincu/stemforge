@@ -13,7 +13,7 @@ import pytest
 from media_fake import FakeMedia
 from nicegui import app
 from nicegui.testing.user_simulation import user_simulation
-from waits import NOT_SEE_RETRIES, SEE_RETRIES, finish_jobs, settle_ui
+from waits import NOT_SEE_RETRIES, SEE_RETRIES, finish_jobs, poll_page, settle_ui
 
 from stemforge import i18n
 from stemforge.application import ServiceEngines, WorkspaceService
@@ -269,9 +269,8 @@ async def test_the_romanian_page_covers_the_main_screen_about_and_export(
         harness.dialog._selections = [(str(harness.source_file("Song.wav")),)]
         user.find(marker="add-audio").click()
         assert await asyncio.to_thread(harness.media.decode_started.wait, 5) is True
-        with user:
-            workspace_page.poll()
-        await user.should_see(marker="job-bar")
+        await poll_page(user, workspace_page)
+        await user.should_see(marker="job-bar", retries=SEE_RETRIES)
         assert _only(user, "job-stage").text.startswith("Se importă")
         gate.set()
         await finish_jobs(harness, user, workspace_page)
@@ -291,9 +290,9 @@ async def test_the_romanian_page_covers_the_main_screen_about_and_export(
             "Mâner pentru începutul secțiunii"
         )
         user.find(marker="section-in").trigger("change", "0:10.000")
-        await asyncio.sleep(0)
+        await settle_ui()
         user.find(marker="section-out").trigger("change", "0:20.000")
-        await asyncio.sleep(0)
+        await settle_ui()
         user.find(marker="section-export").click()
         await user.should_see(marker="export-sheet")
         await user.should_see("Export secțiune")
@@ -306,11 +305,11 @@ async def test_the_romanian_page_covers_the_main_screen_about_and_export(
         assert _only(user, "pitch-speed-value").text == "100%"
         await user.should_see("Setează transpunerea sau viteza pentru a randa un set nou.")
         user.find(marker="pitch-speed-preset-90").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         assert _only(user, "pitch-speed-value").text == "90%"
         assert _only(user, "pitch-primary").text == "Randează 90%"
         user.find(marker="pitch-speed-preset-100").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         user.find(marker="export-action").click()
 
         await user.should_see(marker="export-sheet")
@@ -340,17 +339,16 @@ async def test_the_romanian_render_versions_compose_their_pair_labels(
 
         pitched = harness.add_render(track.source_id, semitones=3, speed_percent=90)
         slowed = harness.add_render(track.source_id, semitones=0, speed_percent=90)
-        with user:
-            workspace_page.poll()
-        await user.should_see(marker=f"track-row-{track.track_id}")
+        await poll_page(user, workspace_page)
+        await user.should_see(marker=f"track-row-{track.track_id}", retries=SEE_RETRIES)
         user.find(marker=f"track-row-{track.track_id}").click()
-        await user.should_see(marker=f"output-tab-{slowed}")
+        await user.should_see(marker=f"output-tab-{slowed}", retries=SEE_RETRIES)
 
         assert _only(user, f"output-tab-{pitched}").text == "+3 · 90%"
         assert _only(user, f"output-tab-{slowed}").text == "90%"
 
         user.find(marker=f"output-tab-{pitched}").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         assert _only(user, "now-playing").text == "Master · +3 · 90%"
         assert _only(user, "output-label-master").text == "Master"
         assert {item.text for item in user.find(marker="output-badge-master").elements} == {
@@ -359,7 +357,7 @@ async def test_the_romanian_render_versions_compose_their_pair_labels(
         }
 
         user.find(marker=f"output-tab-{slowed}").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         assert _only(user, "now-playing").text == "Master · 90%"
         assert {item.text for item in user.find(marker="output-badge-master").elements} == {"90%"}
 

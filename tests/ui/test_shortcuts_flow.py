@@ -22,7 +22,14 @@ import pytest
 from media_fake import FakeMedia
 from nicegui import ui
 from nicegui.testing.user_simulation import user_simulation
-from waits import SEE_RETRIES, finish_jobs, poll_page, settle_ui, wait_until
+from waits import (
+    SEE_RETRIES,
+    finish_jobs,
+    poll_page,
+    settle_ui,
+    wait_for_mix,
+    wait_for_new_mix,
+)
 
 from stemforge import i18n
 from stemforge.application import ServiceEngines, WorkspaceService
@@ -320,34 +327,6 @@ def _classes(user, marker: str) -> str:
     return str(_only(user, marker).classes)
 
 
-async def _wait_mix(harness: Harness, track_id: str, timeout: float = 5.0):
-    target = harness.service.mix_preview_target(track_id)
-
-    def settled() -> bool:
-        nonlocal target
-        target = harness.service.mix_preview_target(track_id)
-        return target.status != "rendering"
-
-    await wait_until(settled, timeout=timeout, message="the Mixer render did not settle")
-    return target
-
-
-async def _wait_new_mix(harness: Harness, track_id: str, previous_key: str, timeout: float = 5.0):
-    target = harness.service.mix_preview_target(track_id)
-
-    def settled() -> bool:
-        nonlocal target
-        target = harness.service.mix_preview_target(track_id)
-        return target.status not in ("idle", "rendering") and target.key != previous_key
-
-    await wait_until(
-        settled,
-        timeout=timeout,
-        message="the Mixer re-render did not settle with a new target",
-    )
-    return target
-
-
 def _visible_rows(workspace_page: page.WorkspacePage) -> list[str]:
     track = workspace_page._selected_track()
     assert track is not None
@@ -455,13 +434,13 @@ async def test_the_active_ab_side_and_a_missing_100_speed_render_are_no_ops(
         assert _section_in(user) == "0:10.000"
 
         _dispatch(user, workspace_page, AB_ORIGINAL)
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert workspace_page._active_key[track_id] == "original"
         assert _section_in(user) == "0:10.000"
 
         _dispatch(user, workspace_page, AB_RENDER)
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert workspace_page._active_key[track_id] == "original"
         assert _section_in(user) == "0:10.000"
@@ -474,14 +453,13 @@ async def test_b_switches_to_the_newest_100_speed_render_and_clears_the_section(
         track_id = await _import(harness, user, workspace_page)
         source_id = harness.service.snapshot().tracks[0].source_id
         render_key = harness.add_render(source_id, semitones=3)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         await _set_section(user)
 
         _dispatch(user, workspace_page, AB_RENDER)
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert workspace_page._active_key[track_id] == render_key
         assert _player(user).props["src"] == f"/media/renders/{render_key}/original_preview.mp3"
@@ -490,13 +468,13 @@ async def test_b_switches_to_the_newest_100_speed_render_and_clears_the_section(
 
         await _set_section(user, "12")
         _dispatch(user, workspace_page, AB_RENDER)
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert workspace_page._active_key[track_id] == render_key
         assert _section_in(user) == "0:12.000"
 
         _dispatch(user, workspace_page, AB_ORIGINAL)
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert workspace_page._active_key[track_id] == "original"
         assert _section_in(user) == ""
@@ -507,16 +485,15 @@ async def test_b_is_a_no_op_when_only_a_slowed_render_exists(harness: Harness) -
         track_id = await _import(harness, user, workspace_page)
         source_id = harness.service.snapshot().tracks[0].source_id
         slowed = harness.add_render(source_id, speed_percent=90, duration_s=200.0)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         user.find(marker=f"output-tab-{slowed}").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         await _set_section(user)
 
         _dispatch(user, workspace_page, AB_RENDER)
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert workspace_page._active_key[track_id] == slowed
         assert _section_in(user) == "0:10.000"
@@ -547,10 +524,9 @@ async def test_degraded_playback_makes_the_transport_shortcuts_no_ops(
             track_id = await _import(harness, user, workspace_page)
             source_id = harness.service.snapshot().tracks[0].source_id
             harness.add_render(source_id, semitones=3)
-            with user:
-                workspace_page.poll()
+            await poll_page(user, workspace_page)
             user.find(marker=f"track-row-{track_id}").click()
-            await asyncio.sleep(0)
+            await settle_ui()
 
             _dispatch(user, workspace_page, PLAY_PAUSE)
             _dispatch(user, workspace_page, SEEK, position_s=10.0, delta_s=5.0)
@@ -575,7 +551,7 @@ async def test_an_unavailable_master_row_makes_space_and_seek_no_ops(
         await poll_page(user, workspace_page)
         await _refresh(user, track_id)
         user.find(marker=f"output-tab-{master}").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert _visible_rows(workspace_page) == ["master"]
         assert _only(user, "transport-play").enabled is False
@@ -614,7 +590,7 @@ async def test_the_off_switch_disables_dispatch_and_hints_without_a_reload(
         with user:
             harness.service.set_keyboard_shortcuts_enabled(False)
             workspace_page._on_shortcuts_toggle()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert _only(user, "shortcut-state").props["data-enabled"] == "false"
         assert "aria-keyshortcuts" not in _only(user, "transport-play").props
@@ -631,7 +607,7 @@ async def test_the_off_switch_disables_dispatch_and_hints_without_a_reload(
         with user:
             harness.service.set_keyboard_shortcuts_enabled(True)
             workspace_page._on_shortcuts_toggle()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert _only(user, "shortcut-state").props["data-enabled"] == "true"
         _dispatch(user, workspace_page, PLAY_PAUSE)
@@ -645,10 +621,9 @@ async def test_the_transport_play_seek_and_ab_controls_carry_the_key_hints(
         track_id = await _import(harness, user, workspace_page)
         source_id = harness.service.snapshot().tracks[0].source_id
         harness.add_render(source_id, semitones=3)
-        with user:
-            workspace_page.poll()
+        await poll_page(user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert _only(user, "transport-play").props["aria-keyshortcuts"] == "Space"
         assert (
@@ -670,9 +645,8 @@ async def test_a_running_job_does_not_disable_playback_shortcuts(harness: Harnes
             with user:
                 workspace_page._watch_job(job_id)
             assert await asyncio.to_thread(harness.media.decode_started.wait, 5)
-            with user:
-                workspace_page.poll()
-            await user.should_see(marker="job-bar")
+            await poll_page(user, workspace_page)
+            await user.should_see(marker="job-bar", retries=SEE_RETRIES)
 
             _dispatch(user, workspace_page, PLAY_PAUSE)
 
@@ -691,7 +665,7 @@ async def test_a_master_render_plays_its_master_from_position_one(harness: Harne
         await poll_page(user, workspace_page)
         await _refresh(user, track_id)
         user.find(marker=f"output-tab-{master}").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert _visible_rows(workspace_page) == ["master"]
 
@@ -716,7 +690,7 @@ async def test_a_stems_render_names_its_first_stem_at_position_one(harness: Harn
         await poll_page(user, workspace_page)
         await _refresh(user, track_id)
         user.find(marker=f"output-tab-{stems}").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert _visible_rows(workspace_page) == ["vocals", "instrumental"]
         vocals = _row_url(harness, workspace_page, stems, "vocals")
@@ -754,7 +728,7 @@ async def test_digits_follow_the_rows_that_are_visible_collapsed_or_expanded(
         assert workspace_page._is_playing is True
 
         user.find(marker="outputs-show-more").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert _visible_rows(workspace_page) == [
             "original",
@@ -837,7 +811,7 @@ async def test_an_unavailable_row_and_an_out_of_range_digit_are_no_ops(
         await poll_page(user, workspace_page)
         await _refresh(user, track_id)
         user.find(marker=f"output-tab-{stems}").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert _visible_rows(workspace_page) == ["vocals", "instrumental"]
         preloaded = _player(user).props["src"]
@@ -874,7 +848,7 @@ async def test_each_visible_output_play_control_names_its_own_digit(
         with user:
             harness.service.set_keyboard_shortcuts_enabled(False)
             workspace_page._on_shortcuts_toggle()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         for key in ("original", "vocals", "instrumental"):
             play = _only(user, f"output-play-{key}")
@@ -892,7 +866,7 @@ async def test_a_disabled_row_keeps_its_reason_beside_the_digit_hint(harness: Ha
         await poll_page(user, workspace_page)
         await _refresh(user, track_id)
         user.find(marker=f"output-tab-{stems}").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         play = _only(user, "output-play-vocals")
         assert play.enabled is False
@@ -902,7 +876,7 @@ async def test_a_disabled_row_keeps_its_reason_beside_the_digit_hint(harness: Ha
         with user:
             harness.service.set_keyboard_shortcuts_enabled(False)
             workspace_page._on_shortcuts_toggle()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         play = _only(user, "output-play-vocals")
         assert "aria-keyshortcuts" not in play.props
@@ -938,7 +912,7 @@ async def test_clicking_or_focusing_a_mixer_row_selects_it_in_place(
         drums = _only(user, "mixer-row-drums").html_id
 
         user.find(marker="mixer-row-drums").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert workspace_page._selected_stem[track_id] == "drums"
         assert _only(user, "mixer-row-drums").html_id == drums
@@ -946,7 +920,7 @@ async def test_clicking_or_focusing_a_mixer_row_selects_it_in_place(
         assert "is-selected" not in _classes(user, "mixer-row-vocals")
 
         user.find(marker="mixer-row-bass").trigger("focusin")
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert workspace_page._selected_stem[track_id] == "bass"
         assert "is-selected" in _classes(user, "mixer-row-bass")
@@ -964,7 +938,7 @@ async def test_playing_a_stem_output_selects_it_while_other_outputs_leave_it_alo
         await _refresh(user, track_id)
 
         user.find(marker="mixer-row-drums").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         assert workspace_page._selected_stem[track_id] == "drums"
 
         _dispatch(user, workspace_page, PLAY_OUTPUT, output_index=2)
@@ -991,7 +965,7 @@ async def test_the_selected_stem_survives_space_and_a_mute_refresh(
         await _refresh(user, track_id)
 
         user.find(marker="mixer-row-drums").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         _dispatch(user, workspace_page, PLAY_PAUSE)
         assert workspace_page._is_playing is True
@@ -1000,7 +974,7 @@ async def test_the_selected_stem_survives_space_and_a_mute_refresh(
         assert "is-selected" not in _classes(user, "mixer-row-vocals")
 
         _dispatch(user, workspace_page, MUTE)
-        await asyncio.sleep(0)
+        await settle_ui()
         assert workspace_page._selected_stem[track_id] == "drums"
         assert "is-selected" in _classes(user, "mixer-row-drums")
         assert "is-muted" in _classes(user, "mixer-row-drums")
@@ -1023,20 +997,20 @@ async def test_a_version_change_keeps_a_present_role_and_falls_back_otherwise(
         await _refresh(user, track_id)
 
         user.find(marker="mixer-row-drums").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         user.find(marker=f"output-tab-{drums_only}").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert workspace_page._selected_stem[track_id] == "drums"
         assert "is-selected" in _classes(user, "mixer-row-drums")
         assert "is-selected" not in _classes(user, "mixer-row-bass")
 
         user.find(marker=f"output-tab-{full}").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         user.find(marker="mixer-row-vocals").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         user.find(marker=f"output-tab-{drums_only}").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert workspace_page._selected_stem[track_id] == "drums"
         assert "is-selected" in _classes(user, "mixer-row-drums")
@@ -1050,13 +1024,13 @@ async def test_removing_a_track_drops_its_selected_stem(harness: Harness) -> Non
         await poll_page(user, workspace_page)
         await _refresh(user, track_id)
         user.find(marker="mixer-row-drums").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         assert workspace_page._selected_stem[track_id] == "drums"
 
         user.find(marker="detail-remove").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         user.find(marker="confirm-remove").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         assert track_id not in workspace_page._selected_stem
 
@@ -1073,7 +1047,7 @@ async def test_m_and_s_edit_the_stored_mix_while_the_mixer_source_is_off(
         assert track_id not in workspace_page._mixer_on
 
         _dispatch(user, workspace_page, MUTE)
-        await asyncio.sleep(0)
+        await settle_ui()
 
         channel = workspace_page._mixer_states[track_id].channel("vocals")
         assert channel.muted is True
@@ -1084,7 +1058,7 @@ async def test_m_and_s_edit_the_stored_mix_while_the_mixer_source_is_off(
         assert "is-selected" in _classes(user, "mixer-row-vocals")
 
         _dispatch(user, workspace_page, SOLO)
-        await asyncio.sleep(0)
+        await settle_ui()
 
         channel = workspace_page._mixer_states[track_id].channel("vocals")
         assert channel.soloed is True
@@ -1096,7 +1070,7 @@ async def test_m_and_s_edit_the_stored_mix_while_the_mixer_source_is_off(
         assert "is-muted" not in _classes(user, "mixer-row-vocals")
 
         _dispatch(user, workspace_page, MUTE)
-        await asyncio.sleep(0)
+        await settle_ui()
 
         channel = workspace_page._mixer_states[track_id].channel("vocals")
         assert channel.muted is True
@@ -1113,15 +1087,15 @@ async def test_m_and_s_re_render_the_mix_while_the_source_is_on(harness: Harness
         await _refresh(user, track_id)
 
         user.find(marker="mixer-toggle").click()
-        first = await _wait_mix(harness, track_id)
+        first = await wait_for_mix(harness, track_id)
         await poll_page(user, workspace_page)
         assert first.status == "ready"
         calls_before = harness.media.mix_calls
 
         _dispatch(user, workspace_page, MUTE)
-        await asyncio.sleep(0)
+        await settle_ui()
 
-        second = await _wait_new_mix(harness, track_id, first.key)
+        second = await wait_for_new_mix(harness, track_id, first.key)
         await poll_page(user, workspace_page)
 
         assert second.status == "ready"
@@ -1160,7 +1134,7 @@ async def test_m_and_s_still_edit_the_mix_while_playback_is_degraded(
             await _refresh(user, track_id)
 
             _dispatch(user, workspace_page, MUTE)
-            await asyncio.sleep(0)
+            await settle_ui()
 
             channel = workspace_page._mixer_states[track_id].channel("vocals")
             assert channel.muted is True
@@ -1168,7 +1142,7 @@ async def test_m_and_s_still_edit_the_mix_while_playback_is_degraded(
             assert "is-muted" in _classes(user, "mixer-row-vocals")
 
             _dispatch(user, workspace_page, SOLO)
-            await asyncio.sleep(0)
+            await settle_ui()
 
             channel = workspace_page._mixer_states[track_id].channel("vocals")
             assert channel.soloed is True
@@ -1214,7 +1188,7 @@ async def test_the_mixer_controls_carry_the_mixer_key_hints(harness: Harness) ->
         with user:
             harness.service.set_keyboard_shortcuts_enabled(False)
             workspace_page._on_shortcuts_toggle()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         for role in ("vocals", "drums", "bass", "other"):
             mute = _only(user, f"mixer-mute-{role}")
@@ -1248,13 +1222,13 @@ async def test_the_footer_keyboard_entry_opens_the_dialog_with_and_without_a_tra
         user.find(marker="open-shortcuts").click()
         await user.should_see(marker="shortcuts-dialog")
         user.find(marker="shortcuts-dismiss").click()
-        await asyncio.sleep(0)
+        await settle_ui()
         assert workspace_page._shortcuts_dialog is not None
         assert workspace_page._shortcuts_dialog.is_open is False
 
         track_id = await _import(harness, user, workspace_page)
         user.find(marker=f"track-row-{track_id}").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         user.find(marker="open-shortcuts").click()
         await user.should_see(marker="shortcuts-dialog")
@@ -1341,7 +1315,7 @@ async def test_the_off_note_keeps_the_map_and_the_footer_entry(harness: Harness)
         with user:
             harness.service.set_keyboard_shortcuts_enabled(False)
             workspace_page._on_shortcuts_toggle()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         _dispatch(user, workspace_page, SHOW_SHORTCUTS)
         assert workspace_page._shortcuts_dialog is None
@@ -1370,7 +1344,7 @@ async def test_the_footer_entry_carries_the_help_key_only_while_shortcuts_are_on
         with user:
             harness.service.set_keyboard_shortcuts_enabled(False)
             workspace_page._on_shortcuts_toggle()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         entry = _only(user, "open-shortcuts")
         assert "aria-keyshortcuts" not in entry.props

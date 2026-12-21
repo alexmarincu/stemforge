@@ -21,7 +21,7 @@ from pathlib import Path
 import pytest
 from media_fake import FakeMedia
 from nicegui.testing.user_simulation import user_simulation
-from waits import finish_jobs, poll_page, wait_until
+from waits import SEE_RETRIES, finish_jobs, poll_page, settle_ui, wait_until
 
 from stemforge import errors, i18n
 from stemforge.application import ServiceEngines, WorkspaceService
@@ -487,9 +487,9 @@ async def _import(
     await finish_jobs(harness, user, workspace_page, expected_jobs=1)
     track = harness.service.snapshot().tracks[0]
     row = f"track-row-{track.track_id}"
-    await user.should_see(marker=row)
+    await user.should_see(marker=row, retries=SEE_RETRIES)
     user.find(marker=row).click()
-    await user.should_see(marker="track-detail")
+    await user.should_see(marker="track-detail", retries=SEE_RETRIES)
     return track.track_id
 
 
@@ -570,7 +570,7 @@ async def test_the_gate_shows_size_revision_licence_and_consent(tmp_path: Path) 
             assert _enabled(user, "add-audio") is True
             user.find(marker="pitch-up").click()
             # The stepper refresh applies on the next loop turn.
-            await asyncio.sleep(0)
+            await settle_ui()
             assert _only(user, "pitch-semitones").text == "+1"
     finally:
         harness.runner.stop(timeout=10)
@@ -979,7 +979,7 @@ async def test_primary_rows_are_visible_secondary_hidden_and_every_row_plays(
         assert _only(user, "elapsed").text == "0:42"
         user.find(marker="output-play-instrumental").click()
         # The rebuilt transport carries the reset clock on the next loop turn.
-        await asyncio.sleep(0)
+        await settle_ui()
         assert _only(user, "elapsed").text == "0:00"
 
         user.find(marker="output-export-drums").click()
@@ -1072,7 +1072,7 @@ async def test_removing_the_model_keeps_cached_stems_and_returns_the_gate(
         user.find(marker="settings-model-remove-confirm").click()
         await user.should_not_see(marker="settings-model-remove-dialog")
         user.find(marker="settings-close").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         await user.should_see(marker="output-row-vocals")
         await user.should_see(marker="separation-gate")
@@ -1167,7 +1167,7 @@ async def test_a_repeated_synchronous_separation_failure_is_announced_again(
         user.find(marker="separation-action").click()
         await user.should_see(marker="separation-error")
         user.find(marker="separation-retry").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         expected = formatting.copy_for(errors.SEPARATION_WORKER_CRASHED).sentence
         assert [item for item in spoken if item[1]] == [(expected, True), (expected, True)]
@@ -1337,7 +1337,7 @@ async def test_the_status_names_the_model_recorded_by_the_committed_manifest(
             assert _only(user, "separation-status").text == ("4 stems ready · Fine-tuned · CPU")
 
             user.find(marker="separation-model-htdemucs_ft").click()
-            await asyncio.sleep(0)
+            await settle_ui()
             assert _only(user, "separation-status").text == ("4 stems ready · Fine-tuned · CPU")
     finally:
         harness.runner.stop(timeout=10)
@@ -1395,7 +1395,7 @@ async def test_a_different_model_confirms_and_names_the_stale_render_sets(
             await poll_page(user, workspace_page)
 
             user.find(marker="separation-model-htdemucs_ft").click()
-            await asyncio.sleep(0)
+            await settle_ui()
             user.find(marker="separation-action").click()
             await user.should_see(marker="separation-replace-dialog")
             assert "Standard" in _only(user, "separation-replace-body").text
@@ -1434,7 +1434,7 @@ async def test_confirming_a_different_model_submits_the_replacement(tmp_path: Pa
             await poll_page(user, workspace_page)
 
             user.find(marker="separation-model-htdemucs_ft").click()
-            await asyncio.sleep(0)
+            await settle_ui()
             user.find(marker="separation-action").click()
             await user.should_see(marker="separation-replace-dialog")
             user.find(marker="separation-replace-confirm").click()
@@ -1495,13 +1495,13 @@ async def test_a_checksum_failure_retries_only_that_model_and_never_blocks_anoth
             assert harness.catalog.store("htdemucs_ft").is_installed() is True
 
             user.find(marker="separation-model-htdemucs_ft").click()
-            await asyncio.sleep(0)
+            await settle_ui()
             await user.should_not_see(marker="separation-gate")
             await user.should_see(marker="separation-action")
             assert _only(user, "separation-status").text == ("Not separated · Fine-tuned · CPU")
 
             user.find(marker="separation-model-htdemucs").click()
-            await asyncio.sleep(0)
+            await settle_ui()
             await user.should_see(marker="separation-gate")
             user.find(marker="model-download-retry").click()
             await finish_jobs(harness, user, workspace_page)
@@ -1542,13 +1542,13 @@ async def test_installing_another_model_keeps_the_checksum_retry_for_the_first(
             await user.should_see(marker="model-download-retry")
 
             user.find(marker="separation-model-htdemucs_ft").click()
-            await asyncio.sleep(0)
+            await settle_ui()
             user.find(marker="model-download").click()
             await finish_jobs(harness, user, workspace_page, expected_jobs=3)
             await poll_page(user, workspace_page)
 
             user.find(marker="separation-model-htdemucs").click()
-            await asyncio.sleep(0)
+            await settle_ui()
             await user.should_see(marker="separation-gate")
             await user.should_see(marker="model-download-retry")
             assert standard.is_installed() is False

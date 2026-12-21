@@ -15,11 +15,12 @@ import errno
 import hashlib
 import threading
 import urllib.error
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from element_queries import is_enabled_if_present
 from model_fakes import (
     FINE_TUNED_PAYLOAD,
     SIX_STEMS_PAYLOAD,
@@ -35,7 +36,7 @@ from settings_about_harness import (
     open_page,
     open_settings,
 )
-from waits import wait_until
+from waits import settle_ui, wait_until
 
 from stemforge import errors, i18n
 from stemforge.errors import StemForgeError
@@ -116,13 +117,7 @@ def _two_file_spec(name: str, payloads: tuple[tuple[str, bytes], ...]) -> ModelS
     )
 
 
-async def _wait_for(predicate: Callable[[], bool], *, timeout: float = 5.0) -> None:
-    """Wait for the Settings timer to publish a state; never sleep the loop."""
-    await wait_until(
-        predicate,
-        timeout=timeout,
-        message="the Settings model row never reached the expected state",
-    )
+MODEL_WAIT_MESSAGE = "the Settings model row never reached the expected state"
 
 
 def _visible(user, marker: str) -> bool:
@@ -368,7 +363,9 @@ async def test_the_row_shows_progress_and_cancel_while_the_install_runs(tmp_path
             assert await asyncio.to_thread(response.blocked.wait, 5)
 
             marker = "settings-model-download-progress-htdemucs"
-            await _wait_for(lambda user=user, marker=marker: _visible(user, marker))
+            await wait_until(
+                lambda user=user, marker=marker: _visible(user, marker), message=MODEL_WAIT_MESSAGE
+            )
             progress = only_element(user, marker).text
             assert progress.startswith("Downloading the model… · ")
             assert progress.endswith("%")
@@ -383,7 +380,10 @@ async def test_the_row_shows_progress_and_cancel_while_the_install_runs(tmp_path
             user.find(marker="settings-model-download-cancel-htdemucs").click()
             gate.set()
             assert await asyncio.to_thread(harness.runner.wait_idle, 10) is True
-            await _wait_for(lambda user=user: _visible(user, "settings-model-download-htdemucs"))
+            await wait_until(
+                lambda user=user: _visible(user, "settings-model-download-htdemucs"),
+                message=MODEL_WAIT_MESSAGE,
+            )
 
             assert _visible(user, "settings-model-download-progress-htdemucs") is False
             assert _visible(user, "settings-model-error-htdemucs") is False
@@ -408,7 +408,9 @@ async def test_an_install_started_through_the_service_appears_in_the_matching_ro
             await open_settings(user)
 
             marker = "settings-model-download-progress-htdemucs_ft"
-            await _wait_for(lambda user=user, marker=marker: _visible(user, marker))
+            await wait_until(
+                lambda user=user, marker=marker: _visible(user, marker), message=MODEL_WAIT_MESSAGE
+            )
             assert _visible(user, "settings-model-download-htdemucs_ft") is False
             assert _visible(user, "settings-model-download-cancel-htdemucs_ft") is True
             assert _visible(user, "settings-model-download-htdemucs") is True
@@ -416,7 +418,10 @@ async def test_an_install_started_through_the_service_appears_in_the_matching_ro
             user.find(marker="settings-model-download-cancel-htdemucs_ft").click()
             gate.set()
             assert await asyncio.to_thread(harness.runner.wait_idle, 10) is True
-            await _wait_for(lambda user=user: _visible(user, "settings-model-download-htdemucs_ft"))
+            await wait_until(
+                lambda user=user: _visible(user, "settings-model-download-htdemucs_ft"),
+                message=MODEL_WAIT_MESSAGE,
+            )
     finally:
         gate.set()
         harness.runner.stop(timeout=10)
@@ -439,7 +444,9 @@ async def test_a_card_started_install_appears_in_the_matching_row(tmp_path: Path
 
             await open_settings(user)
             marker = "settings-model-download-progress-htdemucs"
-            await _wait_for(lambda user=user, marker=marker: _visible(user, marker))
+            await wait_until(
+                lambda user=user, marker=marker: _visible(user, marker), message=MODEL_WAIT_MESSAGE
+            )
             assert _visible(user, "settings-model-download-cancel-htdemucs") is True
     finally:
         gate.set()
@@ -470,9 +477,15 @@ async def test_model_actions_are_disabled_while_another_job_runs(harness: Harnes
             gate.set()
             assert await asyncio.to_thread(harness.runner.wait_idle, 10) is True
             marker = "settings-model-remove-htdemucs"
-            await _wait_for(lambda user=user, marker=marker: is_enabled(user, marker) is True)
-            await _wait_for(
-                lambda user=user: is_enabled(user, "settings-model-download-htdemucs_ft") is True
+            await wait_until(
+                lambda user=user, marker=marker: is_enabled_if_present(user, marker) is True,
+                message=MODEL_WAIT_MESSAGE,
+            )
+            await wait_until(
+                lambda user=user: (
+                    is_enabled_if_present(user, "settings-model-download-htdemucs_ft") is True
+                ),
+                message=MODEL_WAIT_MESSAGE,
             )
     finally:
         gate.set()
@@ -501,7 +514,7 @@ async def test_a_repeated_synchronous_model_download_failure_is_announced_again(
         user.find(marker="settings-model-download-retry-htdemucs").click()
         await user.should_see(marker="settings-model-consent-dialog")
         user.find(marker="settings-model-consent-accept").click()
-        await asyncio.sleep(0)
+        await settle_ui()
 
         expected = formatting.copy_for(errors.SEPARATION_MODEL_DOWNLOAD_FAILED, "offline").sentence
         assert [item for item in spoken if item[1]] == [(expected, True), (expected, True)]
@@ -523,7 +536,10 @@ async def test_an_offline_failure_shows_retry_details_and_the_installed_state(
             user.find(marker="settings-model-consent-accept").click()
             assert await asyncio.to_thread(harness.runner.wait_idle, 10) is True
 
-            await _wait_for(lambda user=user: _visible(user, "settings-model-error-htdemucs"))
+            await wait_until(
+                lambda user=user: _visible(user, "settings-model-error-htdemucs"),
+                message=MODEL_WAIT_MESSAGE,
+            )
             await user.should_see("The model download failed.")
             await user.should_see("No connection. Check your network and try again.")
             assert only_element(user, "settings-model-error-htdemucs").props["role"] == "alert"
@@ -549,7 +565,10 @@ async def test_an_offline_failure_shows_retry_details_and_the_installed_state(
             user.find(marker="settings-model-consent-accept").click()
             assert await asyncio.to_thread(harness.runner.wait_idle, 10) is True
             status = only_element(user, "settings-model-htdemucs-status")
-            await _wait_for(lambda user=user, status=status: status.text.endswith("Installed"))
+            await wait_until(
+                lambda user=user, status=status: status.text.endswith("Installed"),
+                message=MODEL_WAIT_MESSAGE,
+            )
 
             assert only_element(user, "settings-model-weights-total").text == (
                 "Model weights: 1 MB installed · 7 MB for all models"
@@ -728,7 +747,9 @@ async def test_a_partial_removal_shows_the_generic_failure_and_download_recovers
             assert await asyncio.to_thread(harness.runner.wait_idle, 10) is True
 
             status = only_element(user, "settings-model-htdemucs-status")
-            await _wait_for(lambda status=status: status.text.endswith("Installed"))
+            await wait_until(
+                lambda status=status: status.text.endswith("Installed"), message=MODEL_WAIT_MESSAGE
+            )
             assert _visible(user, "settings-model-error-htdemucs") is False
             _assert_row_action(user, "htdemucs", "Remove weights")
             assert only_element(user, "settings-model-weights-total").text == (
@@ -763,8 +784,9 @@ async def test_a_removal_failure_stays_visible_while_another_model_downloads(
 
             harness.service.install_model("htdemucs_ft", accept_licence=True)
             assert await asyncio.to_thread(response.blocked.wait, 5) is True
-            await _wait_for(
-                lambda user=user: _visible(user, "settings-model-download-progress-htdemucs_ft")
+            await wait_until(
+                lambda user=user: _visible(user, "settings-model-download-progress-htdemucs_ft"),
+                message=MODEL_WAIT_MESSAGE,
             )
 
             assert _visible(user, "settings-model-error-htdemucs") is True
@@ -777,7 +799,10 @@ async def test_a_removal_failure_stays_visible_while_another_model_downloads(
             user.find(marker="settings-model-download-cancel-htdemucs_ft").click()
             gate.set()
             assert await asyncio.to_thread(harness.runner.wait_idle, 10) is True
-            await _wait_for(lambda user=user: _visible(user, "settings-model-error-htdemucs"))
+            await wait_until(
+                lambda user=user: _visible(user, "settings-model-error-htdemucs"),
+                message=MODEL_WAIT_MESSAGE,
+            )
     finally:
         gate.set()
         harness.runner.stop(timeout=10)
@@ -811,7 +836,10 @@ async def test_a_disk_full_failure_offers_clear_cached_audio(
             user.find(marker="settings-model-consent-accept").click()
             assert await asyncio.to_thread(harness.runner.wait_idle, 10) is True
 
-            await _wait_for(lambda user=user: _visible(user, "settings-model-error-htdemucs"))
+            await wait_until(
+                lambda user=user: _visible(user, "settings-model-error-htdemucs"),
+                message=MODEL_WAIT_MESSAGE,
+            )
             assert (
                 errors.STORAGE_DISK_FULL
                 in only_element(user, "settings-model-error-details-htdemucs-code").text
