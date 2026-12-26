@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from stemforge.domain.cancellation import CancelToken
-from stemforge.engines.media import FfmpegTool, MixFormat, MixResult, StemMixInput
+from warblekit.domain.cancellation import CancelToken
+from warblekit.engines.media import FfmpegTool, MixFormat, MixResult, StemMixInput
 
 pytestmark = pytest.mark.unit
 
@@ -87,7 +87,7 @@ def _mix(
         presentation_gain_db=presentation_gain_db,
         deferred_gain_db=deferred_gain_db,
         cancel=CancelToken(),
-        log=logging.getLogger("stemforge.tests.media"),
+        log=logging.getLogger("warblekit.tests.media"),
     )
 
 

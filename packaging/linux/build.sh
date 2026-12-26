@@ -4,7 +4,7 @@
 #
 # Run it from any checkout:  bash packaging/linux/build.sh
 #
-# The resulting tree is dist/StemForge-<ver>-linux-x86_64/ with vendor/ beside
+# The resulting tree is dist/Warblekit-<ver>-linux-x86_64/ with vendor/ beside
 # _internal/; packaging/linux/verify_bundle.py gates the layout, the licence
 # tree, the torch trim, the vendor lock, and the size budgets.
 #
@@ -80,10 +80,10 @@ fi
 note "syncing the build environment"
 uv sync --frozen --group build
 
-version="$(.venv/bin/python -c 'import stemforge; print(stemforge.__version__)')"
-bundle_name="StemForge-${version}-linux-x86_64"
+version="$(.venv/bin/python -c 'import warblekit; print(warblekit.__version__)')"
+bundle_name="Warblekit-${version}-linux-x86_64"
 bundle="$dist_root/$bundle_name"
-pyinstaller_out="$dist_root/StemForge"
+pyinstaller_out="$dist_root/Warblekit"
 tarball="$dist_root/$bundle_name.tar.gz"
 zstdball="$dist_root/$bundle_name.tar.zst"
 appimage="$dist_root/$bundle_name.AppImage"
@@ -105,13 +105,13 @@ note "building $bundle_name with PyInstaller"
 rm -rf "$pyinstaller_out" "$work" "$reports" "$bundle"
 mkdir -p "$reports"
 .venv/bin/python -m PyInstaller \
-    packaging/pyinstaller/stemforge_linux.spec \
+    packaging/pyinstaller/warblekit_linux.spec \
     --noconfirm \
     --clean \
     --distpath "$dist_root" \
     --workpath "$work"
 
-[[ -x "$pyinstaller_out/StemForge" ]] || die "PyInstaller did not produce $pyinstaller_out"
+[[ -x "$pyinstaller_out/Warblekit" ]] || die "PyInstaller did not produce $pyinstaller_out"
 mv "$pyinstaller_out" "$bundle"
 
 # The PyInstaller payload keeps debug symbols in several wheels (sphn is 82 MB
@@ -293,32 +293,32 @@ mkdir -p \
     "$appdir/usr/bin" \
     "$appdir/usr/lib" \
     "$appdir/usr/share/applications" \
-    "$appdir/usr/share/doc/stemforge" \
+    "$appdir/usr/share/doc/warblekit" \
     "$appdir/usr/share/icons/hicolor/scalable/apps" \
     "$appdir/usr/share/icons/hicolor/512x512/apps"
 # One payload copy: the AppDir carries the same onedir tree as the tarball.
-cp -a "$bundle" "$appdir/usr/lib/stemforge"
+cp -a "$bundle" "$appdir/usr/lib/warblekit"
 install -m 0755 packaging/linux/AppRun "$appdir/AppRun"
-ln -s ../lib/stemforge/run.sh "$appdir/usr/bin/stemforge"
-install -m 0644 packaging/linux/stemforge.desktop \
-    "$appdir/usr/share/applications/stemforge.desktop"
+ln -s ../lib/warblekit/run.sh "$appdir/usr/bin/warblekit"
+install -m 0644 packaging/linux/warblekit.desktop \
+    "$appdir/usr/share/applications/warblekit.desktop"
 # appimagetool 1.9.1 looks for the desktop file and the icon at the AppDir root;
 # the usr/share copies are what the desktop integration consumes after mounting.
-install -m 0644 packaging/linux/stemforge.desktop "$appdir/stemforge.desktop"
-install -m 0644 src/stemforge/assets/stemforge.svg \
-    "$appdir/usr/share/icons/hicolor/scalable/apps/stemforge.svg"
-install -m 0644 src/stemforge/assets/stemforge-512.png \
-    "$appdir/usr/share/icons/hicolor/512x512/apps/stemforge.png"
-ln -s usr/share/icons/hicolor/scalable/apps/stemforge.svg "$appdir/stemforge.svg"
-ln -s usr/share/icons/hicolor/512x512/apps/stemforge.png "$appdir/stemforge.png"
-ln -s stemforge.svg "$appdir/.DirIcon"
+install -m 0644 packaging/linux/warblekit.desktop "$appdir/warblekit.desktop"
+install -m 0644 src/warblekit/assets/warblekit.svg \
+    "$appdir/usr/share/icons/hicolor/scalable/apps/warblekit.svg"
+install -m 0644 src/warblekit/assets/warblekit-512.png \
+    "$appdir/usr/share/icons/hicolor/512x512/apps/warblekit.png"
+ln -s usr/share/icons/hicolor/scalable/apps/warblekit.svg "$appdir/warblekit.svg"
+ln -s usr/share/icons/hicolor/512x512/apps/warblekit.png "$appdir/warblekit.png"
+ln -s warblekit.svg "$appdir/.DirIcon"
 for name in LICENSE THIRD_PARTY_NOTICES.md SOURCE_OFFER.md; do
     if [[ -f "$bundle/$name" ]]; then
-        install -m 0644 "$bundle/$name" "$appdir/usr/share/doc/stemforge/$name"
+        install -m 0644 "$bundle/$name" "$appdir/usr/share/doc/warblekit/$name"
     fi
 done
 if [[ -d "$bundle/LICENSES" ]]; then
-    cp -a "$bundle/LICENSES" "$appdir/usr/share/doc/stemforge/LICENSES"
+    cp -a "$bundle/LICENSES" "$appdir/usr/share/doc/warblekit/LICENSES"
 fi
 
 (

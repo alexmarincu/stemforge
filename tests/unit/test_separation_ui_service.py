@@ -13,21 +13,21 @@ from pathlib import Path
 
 import pytest
 
-from stemforge import errors, i18n
-from stemforge.application import ServiceEngines, WorkspaceService
-from stemforge.artifacts import ArtifactStore
-from stemforge.domain.models import (
+from warblekit import errors, i18n
+from warblekit.application import ServiceEngines, WorkspaceService
+from warblekit.artifacts import ArtifactStore
+from warblekit.domain.models import (
     OriginKind,
     Source,
     SourceMetadata,
     Track,
 )
-from stemforge.domain.workspace import Workspace
-from stemforge.errors import StemForgeError
-from stemforge.jobs.runner import JobRunner
-from stemforge.models import ModelSpec, ModelStore, ModelWeightFile
-from stemforge.platform.paths import AppPaths
-from stemforge.settings import SettingsStore
+from warblekit.domain.workspace import Workspace
+from warblekit.errors import WarblekitError
+from warblekit.jobs.runner import JobRunner
+from warblekit.models import ModelSpec, ModelStore, ModelWeightFile
+from warblekit.platform.paths import AppPaths
+from warblekit.settings import SettingsStore
 
 SOURCE_ID = "source-separation-ui"
 TRACK_ID = "track-separation-ui"
@@ -362,7 +362,7 @@ def test_separate_requires_the_model_before_submitting_and_latches_once(tmp_path
     _commit_source(store)
     track = _track()
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         service.separate(track)
 
     assert raised.value.code == errors.SEPARATION_MODEL_MISSING
@@ -388,7 +388,7 @@ def test_resubmit_only_consumes_the_track_that_is_pending(tmp_path: Path) -> Non
     pending = _track()
     other = _track(track_id=OTHER_TRACK_ID, source_id="other-source")
 
-    with pytest.raises(StemForgeError):
+    with pytest.raises(WarblekitError):
         service.separate(pending)
 
     assert service.resubmit_pending_separation(other) is None
@@ -461,7 +461,7 @@ def test_a_job_level_model_missing_can_latch_the_pending_resubmit(tmp_path: Path
     service.remember_pending_separation(track.track_id)
 
     assert service.pending_separation_track_id() == track.track_id
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         service.resubmit_pending_separation(track)
     assert raised.value.code == errors.SEPARATION_MODEL_MISSING
     assert service.pending_separation_track_id() is None
@@ -479,7 +479,7 @@ def test_a_missing_engine_fails_without_latching_or_submitting(tmp_path: Path) -
         engines=ServiceEngines(),
     )
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         service.separate(_track())
 
     assert raised.value.code == errors.INTERNAL_UNEXPECTED

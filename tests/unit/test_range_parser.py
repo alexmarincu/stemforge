@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from stemforge.integration.media import ByteRange, RangeNotSatisfiable, parse_range_header
+from warblekit.integration.media import ByteRange, RangeNotSatisfiable, parse_range_header
 
 pytestmark = pytest.mark.unit
 

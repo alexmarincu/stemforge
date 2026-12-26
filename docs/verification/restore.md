@@ -1,7 +1,7 @@
 # Restore: launch offer, cache-only reopen, and the Windows gate
 
 This is the in-tree verification record for Restore, specified in
-[#138](https://github.com/alexmarincu/stemforge/issues/138), decided in
+[#138](https://github.com/alexmarincu/warblekit/issues/138), decided in
 [ADR-0028](../adr/0028-restore-offers-the-last-open-tracks.md), amended into
 [ADR-0006](../adr/0006-cache-outlives-workspace.md), and described in
 [Toasts and dialogs](../design/04.12-toasts-and-dialogs.md) and
@@ -105,8 +105,8 @@ the software GL path and the inspector server enabled:
 Xvfb :99 -screen 0 1440x900x24 -nolisten tcp
 DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1 PYTHONPATH=/usr/lib/python3.14/site-packages \
 WEBKIT_INSPECTOR_HTTP_SERVER=127.0.0.1:9224 \
-STEMFORGE_HOME=/tmp/opencode/sf-restore-200/home \
-uv run --no-sync stemforge
+WARBLEKIT_HOME=/tmp/opencode/sf-restore-200/home \
+uv run --no-sync warblekit
 ```
 
 The inspector exposed the page at
@@ -128,7 +128,7 @@ emptied:
 GST_PLUGIN_SYSTEM_PATH_1_0=/nonexistent GST_PLUGIN_PATH_1_0=/nonexistent
 ```
 
-`stemforge --preflight` reported `preview degraded GStreamer is missing wavparse,
+`warblekit --preflight` reported `preview degraded GStreamer is missing wavparse,
 mpg123audiodec, autoaudiosink` with that environment, while the window and the page
 still opened.
 
@@ -299,7 +299,7 @@ It completed with exit 0. The commands and results were:
 | `uv sync --frozen --inexact` | Passed. |
 | `uv run ruff format --check .` | 339 files already formatted. |
 | `uv run ruff check .` | All checks passed. |
-| `uv run mypy src/stemforge` | Success: no issues found in 105 source files. |
+| `uv run mypy src/warblekit` | Success: no issues found in 105 source files. |
 | `uv run lint-imports` | 4 contracts kept, 0 broken. |
 | `shellcheck -x …` | **Not run**: `shellcheck` is not installed on this host; `check.sh` skipped it with `check.sh: shellcheck not found; skipping the shell checks`. |
 | `pwsh` syntax check | **Not run**: `pwsh` is not usable on this host; `check.sh` skipped it with `check.sh: pwsh is not usable; skipping the PowerShell syntax check`. |
@@ -308,7 +308,7 @@ It completed with exit 0. The commands and results were:
 | `pytest -m licensing` | 28 passed. |
 | `pytest -m unit` | 1781 passed, 3 skipped. |
 | `pytest -m ui` | 378 passed. |
-| `stemforge --self-test` | 17 ok, 2 skipped, 0 failed; exit 0. |
+| `warblekit --self-test` | 17 ok, 2 skipped, 0 failed; exit 0. |
 | vendor verify | Skipped because `vendor/ffmpeg` and `vendor/deno` are not present; the development fallback resolves tools from `PATH`. |
 | `pytest -m integration` | 219 passed, 12 skipped. |
 

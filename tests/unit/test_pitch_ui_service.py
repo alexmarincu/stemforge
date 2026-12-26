@@ -17,24 +17,24 @@ import pytest
 from tests.unit.artifact_fixtures import commit_source as _shared_commit_source
 from tests.unit.artifact_fixtures import file_entry as _file_entry
 
-from stemforge.application import ServiceEngines, WorkspaceService
-from stemforge.artifacts import ArtifactStore
-from stemforge.domain.cancellation import CancelToken
-from stemforge.domain.models import (
+from warblekit.application import ServiceEngines, WorkspaceService
+from warblekit.artifacts import ArtifactStore
+from warblekit.domain.cancellation import CancelToken
+from warblekit.domain.models import (
     OriginKind,
     RenderScope,
     Source,
     SourceMetadata,
     Track,
 )
-from stemforge.domain.waveform import WAVEFORM_BUCKET_COUNT
-from stemforge.domain.workspace import Workspace
-from stemforge.engines.media import MediaInfo, WaveformMeasurement
-from stemforge.errors import StemForgeError
-from stemforge.jobs.runner import JobRunner
-from stemforge.platform.paths import AppPaths
-from stemforge.settings import SettingsStore
-from stemforge.ui import formatting
+from warblekit.domain.waveform import WAVEFORM_BUCKET_COUNT
+from warblekit.domain.workspace import Workspace
+from warblekit.engines.media import MediaInfo, WaveformMeasurement
+from warblekit.errors import WarblekitError
+from warblekit.jobs.runner import JobRunner
+from warblekit.platform.paths import AppPaths
+from warblekit.settings import SettingsStore
+from warblekit.ui import formatting
 
 SOURCE_ID = "source-pitch-ui"
 TRACK_ID = "track-pitch-ui"
@@ -793,7 +793,7 @@ def test_render_pitch_requires_a_configured_engine(tmp_path: Path) -> None:
     service, store = _service(tmp_path)
     _commit_source(store)
 
-    with pytest.raises(StemForgeError, match="not configured") as raised:
+    with pytest.raises(WarblekitError, match="not configured") as raised:
         service.render_pitch(_track(), 3, RenderScope.ORIGINAL)
 
     assert raised.value.code == "internal.unexpected"

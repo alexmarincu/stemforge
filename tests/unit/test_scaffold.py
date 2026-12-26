@@ -12,44 +12,44 @@ from pathlib import Path
 
 import pytest
 
-import stemforge
-import stemforge.__main__
-from stemforge import errors
+import warblekit
+import warblekit.__main__
+from warblekit import errors
 
 CORE_MODULES = [
-    "stemforge",
-    "stemforge.__main__",
-    "stemforge.application",
-    "stemforge.artifacts",
-    "stemforge.errors",
-    "stemforge.i18n",
-    "stemforge.logging_setup",
-    "stemforge.settings",
-    "stemforge.smoke",
-    "stemforge.worker_protocol",
-    "stemforge.domain.models",
-    "stemforge.domain.workspace",
-    "stemforge.jobs.job",
-    "stemforge.jobs.runner",
-    "stemforge.pipeline.export_job",
-    "stemforge.pipeline.gain",
-    "stemforge.pipeline.import_job",
-    "stemforge.pipeline.model_job",
-    "stemforge.pipeline.pitch_job",
-    "stemforge.pipeline.separation_job",
-    "stemforge.engines.media",
-    "stemforge.engines.pitch",
-    "stemforge.engines.separation",
-    "stemforge.engines.youtube",
-    "stemforge.workers",
-    "stemforge.workers.separation",
-    "stemforge.platform.binaries",
-    "stemforge.platform.environment",
-    "stemforge.platform.instance",
-    "stemforge.platform.paths",
-    "stemforge.platform.preflight",
-    "stemforge.platform.process",
-    "stemforge.platform.resources",
+    "warblekit",
+    "warblekit.__main__",
+    "warblekit.application",
+    "warblekit.artifacts",
+    "warblekit.errors",
+    "warblekit.i18n",
+    "warblekit.logging_setup",
+    "warblekit.settings",
+    "warblekit.smoke",
+    "warblekit.worker_protocol",
+    "warblekit.domain.models",
+    "warblekit.domain.workspace",
+    "warblekit.jobs.job",
+    "warblekit.jobs.runner",
+    "warblekit.pipeline.export_job",
+    "warblekit.pipeline.gain",
+    "warblekit.pipeline.import_job",
+    "warblekit.pipeline.model_job",
+    "warblekit.pipeline.pitch_job",
+    "warblekit.pipeline.separation_job",
+    "warblekit.engines.media",
+    "warblekit.engines.pitch",
+    "warblekit.engines.separation",
+    "warblekit.engines.youtube",
+    "warblekit.workers",
+    "warblekit.workers.separation",
+    "warblekit.platform.binaries",
+    "warblekit.platform.environment",
+    "warblekit.platform.instance",
+    "warblekit.platform.paths",
+    "warblekit.platform.preflight",
+    "warblekit.platform.process",
+    "warblekit.platform.resources",
 ]
 
 # An independent copy of the error taxonomy, so a rename here cannot silently
@@ -136,7 +136,7 @@ def _source(module: object) -> Path:
 
 
 def _main_module_source() -> str:
-    return (_source(stemforge.__main__).parent / "__main__.py").read_text(encoding="utf-8")
+    return (_source(warblekit.__main__).parent / "__main__.py").read_text(encoding="utf-8")
 
 
 def _import_roots(source: str) -> set[str]:
@@ -172,7 +172,7 @@ def _main_guard(source: str) -> ast.If:
 
 @pytest.mark.unit
 def test_version_is_a_release_semver() -> None:
-    assert re.fullmatch(r"\d+\.\d+\.\d+", stemforge.__version__)
+    assert re.fullmatch(r"\d+\.\d+\.\d+", warblekit.__version__)
 
 
 @pytest.mark.unit
@@ -182,7 +182,7 @@ def test_pyproject_reads_the_version_from_the_package() -> None:
 
     assert "version" not in payload["project"]
     assert payload["project"]["dynamic"] == ["version"]
-    assert payload["tool"]["hatch"]["version"]["path"] == "src/stemforge/__init__.py"
+    assert payload["tool"]["hatch"]["version"]["path"] == "src/warblekit/__init__.py"
 
 
 @pytest.mark.unit
@@ -200,7 +200,7 @@ def test_error_codes_are_namespaced() -> None:
 
 @pytest.mark.unit
 def test_error_carries_code_message_and_metadata() -> None:
-    error = errors.StemForgeError(
+    error = errors.WarblekitError(
         errors.IMPORT_NO_AUDIO_STREAM,
         "no audio stream",
         retryable=True,
@@ -218,7 +218,7 @@ def test_error_carries_code_message_and_metadata() -> None:
 
 @pytest.mark.unit
 def test_error_defaults_are_empty_and_not_retryable() -> None:
-    error = errors.StemForgeError(errors.INTERNAL_UNEXPECTED, "boom")
+    error = errors.WarblekitError(errors.INTERNAL_UNEXPECTED, "boom")
 
     assert error.retryable is False
     assert error.detail is None
@@ -227,17 +227,17 @@ def test_error_defaults_are_empty_and_not_retryable() -> None:
 
 @pytest.mark.unit
 def test_error_context_is_read_only() -> None:
-    error = errors.StemForgeError(errors.INTERNAL_UNEXPECTED, "boom")
+    error = errors.WarblekitError(errors.INTERNAL_UNEXPECTED, "boom")
 
     with pytest.raises(TypeError):
         error.context["injected"] = "value"  # type: ignore[index]
 
 
 @pytest.mark.unit
-def test_job_cancelled_is_a_coded_stemforge_error() -> None:
+def test_job_cancelled_is_a_coded_warblekit_error() -> None:
     cancelled = errors.JobCancelled()
 
-    assert isinstance(cancelled, errors.StemForgeError)
+    assert isinstance(cancelled, errors.WarblekitError)
     assert cancelled.code == errors.CANCELLED == "cancelled"
     assert cancelled.retryable is False
 
@@ -249,7 +249,7 @@ def test_job_cancelled_keeps_a_custom_message() -> None:
 
 @pytest.mark.unit
 def test_self_test_mode_exits_zero_with_a_message(capsys: pytest.CaptureFixture[str]) -> None:
-    assert stemforge.__main__.main(["--self-test"]) == 0
+    assert warblekit.__main__.main(["--self-test"]) == 0
     assert "self-test" in capsys.readouterr().out
 
 
@@ -263,13 +263,13 @@ def test_entry_point_only_imports_the_heavy_stack_lazily() -> None:
 
 @pytest.mark.unit
 def test_package_init_does_not_import_the_heavy_stack() -> None:
-    source = (_source(stemforge).parent / "__init__.py").read_text(encoding="utf-8")
+    source = (_source(warblekit).parent / "__init__.py").read_text(encoding="utf-8")
     assert not _import_roots(source) & HEAVY_MODULES
 
 
 @pytest.mark.unit
-def test_foundation_modules_do_not_import_other_stemforge_packages() -> None:
-    root = _source(stemforge).parent
+def test_foundation_modules_do_not_import_other_warblekit_packages() -> None:
+    root = _source(warblekit).parent
     foundation = [
         root / "errors.py",
         root / "worker_protocol.py",
@@ -281,7 +281,7 @@ def test_foundation_modules_do_not_import_other_stemforge_packages() -> None:
     for path in foundation:
         source = path.read_text(encoding="utf-8")
         roots = _module_scope_import_roots(source)
-        assert "stemforge" not in roots, f"{path.name} imports another stemforge module"
+        assert "warblekit" not in roots, f"{path.name} imports another warblekit module"
         unexpected = roots - sys.stdlib_module_names - ALLOWED_FOUNDATION_THIRD_PARTY
         assert not unexpected, f"{path.name} imports {sorted(unexpected)}"
 
@@ -298,6 +298,6 @@ def test_core_modules_are_importable(module_name: str) -> None:
 @pytest.mark.unit
 def test_session_home_is_a_temporary_directory() -> None:
     """Environment guard: no test may write into the real user profile."""
-    home = Path(os.environ["STEMFORGE_HOME"])
+    home = Path(os.environ["WARBLEKIT_HOME"])
     assert home.is_dir()
-    assert home.name.startswith("stemforge-tests-")
+    assert home.name.startswith("warblekit-tests-")

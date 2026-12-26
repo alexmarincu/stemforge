@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from stemforge.integration import linux_speech
-from stemforge.ui.announcements import AnnouncementLatch, FailureKey
-from stemforge.ui.failure import JobFailure
+from warblekit.integration import linux_speech
+from warblekit.ui.announcements import AnnouncementLatch, FailureKey
+from warblekit.ui.failure import JobFailure
 
 pytestmark = pytest.mark.unit
 

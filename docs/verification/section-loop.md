@@ -1,7 +1,7 @@
 # Section Loop: the native loop seam on WebKitGTK
 
 This is the in-tree verification record for the Section Loop seam prototype in
-[#175](https://github.com/alexmarincu/stemforge/issues/175) and the Section preview
+[#175](https://github.com/alexmarincu/warblekit/issues/175) and the Section preview
 amendment in [ADR-0023](../adr/0023-preview-renders-a-temporary-mix.md). It answers
 three questions:
 
@@ -26,7 +26,7 @@ benchmark suite.
 | Audio | PipeWire 1.6.12 packages; `pactl` reports the PulseAudio-compatible server on PipeWire 1.6.11 |
 | Python | venv 3.14.6, NiceGUI 4.0.0; system 3.14.10 supplies `gi` |
 | Tools | FFmpeg n9.1, Rubber Band 4.0.0, `parec` 17.0 (libpulse 17.0.0), `pw-record` 1.6.12 (libpipewire 1.6.12) |
-| App code | commit `e2ccf93` on the Loop-seam branch; a fresh `STEMFORGE_HOME` |
+| App code | commit `e2ccf93` on the Loop-seam branch; a fresh `WARBLEKIT_HOME` |
 
 The venv has no PyGObject. The probe gave it the system package locally, with no
 repository change:
@@ -73,7 +73,7 @@ Section code to call, so the files are already Section-length.
 The app page has exactly one `<audio>` (`.sf-player audio`, `preload=none`,
 `controls=false`). The probe confirmed `document.querySelectorAll('audio').length === 1`
 on every run. Files were copied into the probe home's cache at
-`$STEMFORGE_HOME/cache/loop/` and served by the existing cache-rooted route at
+`$WARBLEKIT_HOME/cache/loop/` and served by the existing cache-rooted route at
 `http://127.0.0.1:8000/media/loop/<name>`. The route's byte-range support was checked:
 
 ```sh
@@ -95,10 +95,10 @@ The app ran in its real native WebKitGTK window with the inspector server on por
 and its streams routed to that sink:
 
 ```sh
-STEMFORGE_HOME=/tmp/opencode/sf-loop-175/home \
+WARBLEKIT_HOME=/tmp/opencode/sf-loop-175/home \
 PULSE_SINK=sf_loop_175 \
 WEBKIT_INSPECTOR_HTTP_SERVER=127.0.0.1:9223 \
-.venv/bin/python -m stemforge
+.venv/bin/python -m warblekit
 ```
 
 The driver connected to `ws://127.0.0.1:9223/socket/1/1/WebPage`, discovered the
@@ -260,13 +260,13 @@ No Windows host was available here, so this is the exact procedure and gate for 
 maintainer on Windows 10 22H2 or Windows 11 x64. It is release-blocking: the release
 that claims Loop must not ship until it passes.
 
-1. **Record the host.** Windows build, `StemForge.exe` version, WebView2 Evergreen
+1. **Record the host.** Windows build, `Warblekit.exe` version, WebView2 Evergreen
    Runtime version (`Get-AppxPackage *WebView2*` or the
    `HKLM\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients` runtime entry), audio
    device, and driver. Use the same files and formats as the WebKitGTK matrix:
    `dry-100.flac`, `rendered-110.flac`, `mixer-100.flac`, and the WAV fallback
-   `mixer-100.wav`. From source, run `uv sync` and use `uv run stemforge` in place of
-   `.\StemForge.exe` below.
+   `mixer-100.wav`. From source, run `uv sync` and use `uv run warblekit` in place of
+   `.\Warblekit.exe` below.
 2. **Prepare the probe home.** In PowerShell:
 
    ```powershell
@@ -274,15 +274,15 @@ that claims Loop must not ship until it passes.
    New-Item -ItemType Directory -Force "$probeHome\cache\loop" | Out-Null
    Copy-Item -Path .\dry-100.flac, .\rendered-110.flac, .\mixer-100.flac, `
      .\mixer-100.wav -Destination "$probeHome\cache\loop\"
-   $env:STEMFORGE_HOME = $probeHome
+   $env:WARBLEKIT_HOME = $probeHome
    $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9222"
-   .\StemForge.exe
+   .\Warblekit.exe
    ```
 
    If pywebview's own browser arguments override the variable, use the documented
    per-app policy value
    `HKCU\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments`, string
-   name `StemForge.exe`, value `--remote-debugging-port=9222`, and remove it after the
+   name `Warblekit.exe`, value `--remote-debugging-port=9222`, and remove it after the
    run.
 3. **Verify the target.** `Invoke-RestMethod http://127.0.0.1:9222/json` lists the page
    at `http://127.0.0.1:8000/` with a `webSocketDebuggerUrl`. Connect directly with

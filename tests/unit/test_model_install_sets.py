@@ -12,14 +12,14 @@ from pathlib import Path
 
 import pytest
 
-from stemforge import errors
-from stemforge.domain.cancellation import CancelToken
-from stemforge.domain.models import JobKind, ModelConsent
-from stemforge.errors import StemForgeError
-from stemforge.jobs.job import JobContext
-from stemforge.models import ModelSpec, ModelStore, ModelWeightFile
-from stemforge.pipeline.model_job import ModelInstallJob
-from stemforge.platform.paths import AppPaths
+from warblekit import errors
+from warblekit.domain.cancellation import CancelToken
+from warblekit.domain.models import JobKind, ModelConsent
+from warblekit.errors import WarblekitError
+from warblekit.jobs.job import JobContext
+from warblekit.models import ModelSpec, ModelStore, ModelWeightFile
+from warblekit.pipeline.model_job import ModelInstallJob
+from warblekit.platform.paths import AppPaths
 
 pytestmark = pytest.mark.unit
 
@@ -197,7 +197,7 @@ def test_a_failed_file_keeps_its_partial_and_leaves_no_marker(home: AppPaths) ->
     transport.script("bass.safetensors", _Response(BASS, fail_after=512))
     ctx, _ = _context()
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         _job(store, transport).run(ctx)
 
     assert raised.value.code == errors.SEPARATION_MODEL_DOWNLOAD_FAILED
@@ -218,7 +218,7 @@ def test_a_retry_resumes_each_file_independently(home: AppPaths) -> None:
     first = _Transport(payloads)
     first.script("bass.safetensors", _Response(BASS, fail_after=512))
     ctx, _ = _context()
-    with pytest.raises(StemForgeError):
+    with pytest.raises(WarblekitError):
         _job(store, first).run(ctx)
 
     second = _Transport(payloads)
@@ -267,7 +267,7 @@ def test_a_checksum_failure_on_the_last_file_leaves_no_marker(home: AppPaths) ->
     transport = _Transport(payloads)
     ctx, _ = _context()
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         _job(store, transport).run(ctx)
 
     assert raised.value.code == errors.SEPARATION_MODEL_MISSING

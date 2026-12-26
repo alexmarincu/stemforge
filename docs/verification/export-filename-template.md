@@ -1,7 +1,7 @@
 # Export filename template: default parity, validation, and the Batch name list
 
 This is the in-tree verification record for the Export filename template specified in
-[#139](https://github.com/alexmarincu/stemforge/issues/139), decided in
+[#139](https://github.com/alexmarincu/warblekit/issues/139), decided in
 [ADR-0029](../adr/0029-export-filenames-come-from-one-token-template.md), and described in
 [Settings, format, and YouTube rows](../design/04.13-settings-format-and-youtube-rows.md)
 and the Export sheet in [Toasts and dialogs](../design/04.12-toasts-and-dialogs.md). The copy
@@ -111,9 +111,9 @@ for directly:
 
 ```sh
 grep -rniE 'naming convention|filename preset|naming pattern|filename scheme' \
-  src/stemforge/i18n/catalogs src/stemforge/ui
+  src/warblekit/i18n/catalogs src/warblekit/ui
 grep -rniE 'convenție de denumire|presetare nume fișier|model de denumire|schemă nume fișier' \
-  src/stemforge/i18n/catalogs src/stemforge/ui
+  src/warblekit/i18n/catalogs src/warblekit/ui
 ```
 
 Both commands exited 1 with no output. `tests/unit/test_copy_policy.py` scans both
@@ -237,7 +237,7 @@ The full gate was run from this worktree. The final run below exited 0:
 | `uv sync --frozen --inexact` | Passed; 97 packages checked (installed on the first run). |
 | `uv run ruff format --check .` | 343 files already formatted. |
 | `uv run ruff check .` | All checks passed. |
-| `uv run mypy src/stemforge` | Success: no issues found in 106 source files. |
+| `uv run mypy src/warblekit` | Success: no issues found in 106 source files. |
 | `uv run lint-imports` | 4 contracts kept, 0 broken. |
 | `shellcheck -x …` | **Not run**: `shellcheck` is not installed; `check.sh` skipped it. |
 | `pwsh` syntax check | **Not run**: `pwsh` is not usable; `check.sh` skipped it. |
@@ -246,7 +246,7 @@ The full gate was run from this worktree. The final run below exited 0:
 | `pytest -m licensing` | 28 passed. |
 | `pytest -m unit` | 1965 passed, 3 skipped. |
 | `pytest -m ui` | 398 passed. |
-| `stemforge --self-test` | 17 ok, 2 skipped, 0 failed; exit 0. |
+| `warblekit --self-test` | 17 ok, 2 skipped, 0 failed; exit 0. |
 | vendor verify | Skipped because `vendor/ffmpeg` and `vendor/deno` are not present; development tools resolve from `PATH`. |
 | `pytest -m integration` | 228 passed, 12 skipped. |
 

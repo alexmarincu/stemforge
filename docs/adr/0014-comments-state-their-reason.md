@@ -4,7 +4,7 @@ status: accepted
 
 # Comments state their reason in place; a citation is not a reason
 
-Five hundred and twelve comments and docstrings cited implementation work items by number and section. Those work items lived in `.scratch/stemforge/issues/`, which was deleted when the decision-record scaffolding left the product repository. A checkout could not resolve a single one of them: the pointer outlived its target, and the reason it stood for was gone with it. The same habit escaped the comment layer, into `--help` text, error messages, a marker file written into a Windows bundle, workflow-dispatch descriptions, an import-linter contract name, and the generated licence tree.
+Five hundred and twelve comments and docstrings cited implementation work items by number and section. Those work items lived in `.scratch/warblekit/issues/`, which was deleted when the decision-record scaffolding left the product repository. A checkout could not resolve a single one of them: the pointer outlived its target, and the reason it stood for was gone with it. The same habit escaped the comment layer, into `--help` text, error messages, a marker file written into a Windows bundle, workflow-dispatch descriptions, an import-linter contract name, and the generated licence tree.
 
 A comment earns its place by stating something the code cannot. A pointer does not: if the reason lives elsewhere, the reader is sent away from the line that needs it, and the line rots alone when the target moves.
 

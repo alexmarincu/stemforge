@@ -1,7 +1,7 @@
 # PyInstaller hooks for the Linux Bundle
 
 PyInstaller's built-in `gi.repository.*` hooks copy the GTK/WebKitGTK/Soup/
-GStreamer typelibs and shared libraries from the build machine. StemForge's
+GStreamer typelibs and shared libraries from the build machine. Warblekit's
 Linux Bundle is a thin wrapper (ADR 0011): it ships PyGObject itself, because
 the frozen CPython cannot import the host's `gi`, but every GUI library and
 typelib stays on the user's desktop.
@@ -15,5 +15,5 @@ typelib stays on the user's desktop.
   `libstdc++.so.6`/`libgcc_s.so.1`, and `verify_bundle.py` fails the build if
   any host GUI data or library leaks back in (`bundle.host_gui`).
 
-Do not replace these with the built-in hooks unless StemForge starts bundling
+Do not replace these with the built-in hooks unless Warblekit starts bundling
 the complete GTK/WebKit stack, which is a different ADR.

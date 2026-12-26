@@ -1,6 +1,6 @@
-# StemForge architecture
+# Warblekit architecture
 
-StemForge is a desktop application that separates a Track into the Stems its
+Warblekit is a desktop application that separates a Track into the Stems its
 Separation model declares and one Instrumental, renders one Pitch and Speed pair in a
 single Rubber Band pass that keeps Pitch's duration and Speed's pitch and formants, and
 exports the result through a native save dialog. It runs entirely on the user's machine: a

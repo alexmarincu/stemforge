@@ -21,18 +21,18 @@ from media_fake import FakeMedia
 from nicegui.testing.user_simulation import user_simulation
 from waits import SEE_RETRIES, finish_jobs, poll_page, settle_ui
 
-from stemforge import errors
-from stemforge.application import ServiceEngines, WorkspaceService
-from stemforge.artifacts import ArtifactStore
-from stemforge.domain.cancellation import CancelToken
-from stemforge.engines.pitch import validate_pitch_pair
-from stemforge.errors import StemForgeError
-from stemforge.integration.dialogs import normalize_selected_paths
-from stemforge.jobs.runner import JobRunner
-from stemforge.platform import preflight
-from stemforge.platform.paths import AppPaths
-from stemforge.settings import SettingsStore
-from stemforge.ui import formatting, page
+from warblekit import errors
+from warblekit.application import ServiceEngines, WorkspaceService
+from warblekit.artifacts import ArtifactStore
+from warblekit.domain.cancellation import CancelToken
+from warblekit.engines.pitch import validate_pitch_pair
+from warblekit.errors import WarblekitError
+from warblekit.integration.dialogs import normalize_selected_paths
+from warblekit.jobs.runner import JobRunner
+from warblekit.platform import preflight
+from warblekit.platform.paths import AppPaths
+from warblekit.settings import SettingsStore
+from warblekit.ui import formatting, page
 
 pytestmark = pytest.mark.ui
 
@@ -82,7 +82,7 @@ class FakePitch:
             emit(0.5, "Processing", "")
         if self.fail_next:
             self.fail_next = False
-            raise StemForgeError(
+            raise WarblekitError(
                 self.fail_code,
                 "fake render failure",
                 retryable=self.fail_retryable,
@@ -768,7 +768,7 @@ async def test_a_repeated_synchronous_render_failure_is_announced_again(
         await _step(user, 3)
 
         def fail_render(*args: object, **kwargs: object) -> str:
-            raise StemForgeError(
+            raise WarblekitError(
                 errors.PITCH_RENDER_FAILED,
                 "injected render failure",
                 retryable=True,

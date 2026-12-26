@@ -31,7 +31,7 @@ import pytest
 import yaml
 from scripts import fetch_sources, release_assets, release_notes, vendor_unpack
 
-import stemforge
+import warblekit
 
 pytestmark = pytest.mark.unit
 POSIX_ONLY = pytest.mark.skipif(os.name == "nt", reason="POSIX shell verifier")
@@ -45,13 +45,13 @@ TAG = f"v{VERSION}"
 
 # Names, not a computed pattern: a mismatch must fail.
 EXPECTED_ASSETS = {
-    f"StemForge-{VERSION}-linux-x86_64.tar.gz",
-    f"StemForge-{VERSION}-linux-x86_64.tar.zst",
-    f"StemForge-{VERSION}-linux-x86_64.AppImage",
-    f"StemForge-{VERSION}-win64-portable.zip",
-    f"StemForge-{VERSION}-win64-setup.exe",
-    f"StemForge-{VERSION}-src.tar.gz",
-    f"StemForge-{VERSION}-third-party-sources.tar.zst",
+    f"Warblekit-{VERSION}-linux-x86_64.tar.gz",
+    f"Warblekit-{VERSION}-linux-x86_64.tar.zst",
+    f"Warblekit-{VERSION}-linux-x86_64.AppImage",
+    f"Warblekit-{VERSION}-win64-portable.zip",
+    f"Warblekit-{VERSION}-win64-setup.exe",
+    f"Warblekit-{VERSION}-src.tar.gz",
+    f"Warblekit-{VERSION}-third-party-sources.tar.zst",
     "SHA256SUMS",
 }
 
@@ -59,23 +59,23 @@ RELEASE_TOML = """\
 schema = 1
 
 [project]
-name = "StemForge"
+name = "Warblekit"
 license = "GPL-3.0-only"
-copyright = "Copyright (C) 2026 the StemForge contributors"
-version_file = "src/stemforge/__init__.py"
+copyright = "Copyright (C) 2026 the Warblekit contributors"
+version_file = "src/warblekit/__init__.py"
 
 [repo]
-url = "https://github.com/alexmarincu/stemforge"
-releases_url = "https://github.com/alexmarincu/stemforge/releases"
-source_offer_contact = "https://github.com/alexmarincu/stemforge/issues"
+url = "https://github.com/alexmarincu/warblekit"
+releases_url = "https://github.com/alexmarincu/warblekit/releases"
+source_offer_contact = "https://github.com/alexmarincu/warblekit/issues"
 
 [source_offer]
 years = 3
 start_year = 2026
 
 [assets]
-source_archive = "StemForge-{version}-src.tar.gz"
-third_party_sources_archive = "StemForge-{version}-third-party-sources.tar.zst"
+source_archive = "Warblekit-{version}-src.tar.gz"
+third_party_sources_archive = "Warblekit-{version}-third-party-sources.tar.zst"
 
 [paths]
 license = "LICENSE"
@@ -164,7 +164,7 @@ def test_publish_verifies_with_the_project_python(workflow: dict[str, Any]) -> N
     # uv command runs, so the publish job must install it before finding it.
     assert "uv python install 3.14" in commands
     assert "uv python find 3.14" in commands
-    assert "STEMFORGE_PYTHON" in commands
+    assert "WARBLEKIT_PYTHON" in commands
 
 
 def test_prepare_asserts_the_tag_and_runs_the_notice_gates(workflow: dict[str, Any]) -> None:
@@ -177,7 +177,7 @@ def test_prepare_asserts_the_tag_and_runs_the_notice_gates(workflow: dict[str, A
     assert checkout["with"]["fetch-depth"] == 0
     text = yaml.safe_dump(prepare)
     assert "GITHUB_REF_NAME" in text
-    assert "stemforge.__version__" in text
+    assert "warblekit.__version__" in text
     assert "generate_notices.py --check" in text
     assert "--check-release" in text
     assert "gh release create" in text
@@ -186,7 +186,7 @@ def test_prepare_asserts_the_tag_and_runs_the_notice_gates(workflow: dict[str, A
 
 
 def test_separation_jobs_cache_the_model_lock(workflow: dict[str, Any]) -> None:
-    model_lock = "src/stemforge/models/models.lock.json"
+    model_lock = "src/warblekit/models/models.lock.json"
     for job in ("linux", "windows"):
         text = yaml.safe_dump(workflow["jobs"][job])
         assert "actions/cache" in text
@@ -199,7 +199,7 @@ def test_windows_steps_cannot_hang_the_whole_job(workflow: dict[str, Any]) -> No
     for name in (
         "Fetch and build the pinned vendor set",
         "Build the frozen bundle",
-        "Frozen smoke and separation in the temporary STEMFORGE_HOME",
+        "Frozen smoke and separation in the temporary WARBLEKIT_HOME",
         "Package the portable ZIP and Inno setup",
     ):
         assert steps[name]["timeout-minutes"] <= 25, name
@@ -234,7 +234,7 @@ def _tar_bytes(prefix: str, files: dict[str, bytes], *, mtime: int = 0) -> bytes
             info.mtime = mtime
             info.uid = info.gid = 0
             info.uname = info.gname = ""
-            info.mode = 0o755 if name.endswith((".sh", "StemForge", "deno", "ffmpeg")) else 0o644
+            info.mode = 0o755 if name.endswith((".sh", "Warblekit", "deno", "ffmpeg")) else 0o644
             archive.addfile(info, io.BytesIO(data))
     return buffer.getvalue()
 
@@ -249,7 +249,7 @@ def _zip_bytes(files: dict[str, bytes]) -> bytes:
 
 def _fake_appimage(payload: dict[str, bytes]) -> bytes:
     """A shell script that provides ``--appimage-extract`` like a real AppImage."""
-    root = "usr/lib/stemforge"
+    root = "usr/lib/warblekit"
     declarations = "\n".join(
         f"mkdir -p \"$(dirname 'squashfs-root/{root}/{name}')\" && "
         f"printf '%s' '{base64.b64encode(data).decode()}' | base64 -d "
@@ -279,8 +279,8 @@ def _bundle_files(
     bad_vendor: bool = False,
 ) -> dict[str, bytes]:
     files: dict[str, bytes] = {
-        "StemForge": b"launcher",
-        "_internal/stemforge.txt": b"payload",
+        "Warblekit": b"launcher",
+        "_internal/warblekit.txt": b"payload",
         "run.sh": b"#!/bin/sh\n",
         "README.txt": b"readme",
     }
@@ -311,7 +311,7 @@ def _bundle_files(
                 pass
             provenance.append(f"  installed: vendor/{install['to']} sha256={_sha256(data)}")
     files["vendor/PROVENANCE.txt"] = (
-        "StemForge vendor set\n" + "\n".join(provenance) + "\n"
+        "Warblekit vendor set\n" + "\n".join(provenance) + "\n"
     ).encode()
     return files
 
@@ -325,16 +325,16 @@ def _make_repo_root(tmp_path: Path, *, placeholder: bool = False) -> Path:
     root = tmp_path / "repo"
     (root / "scripts").mkdir(parents=True)
     (root / "packaging").mkdir()
-    (root / "src/stemforge").mkdir(parents=True)
+    (root / "src/warblekit").mkdir(parents=True)
     for name in ("generate_notices.py", "release_assets.py"):
         shutil.copy2(REPO_ROOT / "scripts" / name, root / "scripts" / name)
     text = RELEASE_TOML
     if placeholder:
         text = text.replace(
-            "https://github.com/alexmarincu/stemforge/releases", "https://example.com/releases"
+            "https://github.com/alexmarincu/warblekit/releases", "https://example.com/releases"
         )
     (root / "packaging" / "release.toml").write_text(text, encoding="utf-8")
-    (root / "src/stemforge/__init__.py").write_text(
+    (root / "src/warblekit/__init__.py").write_text(
         f'__version__ = "{VERSION}"\n', encoding="utf-8"
     )
     return root
@@ -385,7 +385,7 @@ def _make_assets(
 ) -> tuple[Path, Path]:
     assets = tmp_path / "assets"
     assets.mkdir()
-    bundle_name = f"StemForge-{VERSION}-linux-x86_64"
+    bundle_name = f"Warblekit-{VERSION}-linux-x86_64"
     empty_lock: dict[str, Any] = {"components": {}, "source_offer": {"sources": []}}
     linux_files = _bundle_files(
         empty_lock,
@@ -415,36 +415,36 @@ def _make_assets(
     )
     (assets / f"{bundle_name}.AppImage").write_bytes(_fake_appimage(linux_files))
 
-    windows_root = f"StemForge-{VERSION}-win64"
+    windows_root = f"Warblekit-{VERSION}-win64"
     windows_files = {
         f"{windows_root}/{name}": data
         for name, data in linux_files.items()
         if name.startswith(("LICENSE", "THIRD_PARTY", "SOURCE_", "LICENSES/"))
     }
-    windows_files[f"{windows_root}/StemForge.exe"] = b"MZ" + b"\0" * 200
+    windows_files[f"{windows_root}/Warblekit.exe"] = b"MZ" + b"\0" * 200
     windows_files[f"{windows_root}/vendor/ffmpeg/ffmpeg.exe"] = b"ffmpeg-binary"
-    (assets / f"StemForge-{VERSION}-win64-portable.zip").write_bytes(_zip_bytes(windows_files))
+    (assets / f"Warblekit-{VERSION}-win64-portable.zip").write_bytes(_zip_bytes(windows_files))
     setup_names = [
         "LICENSE",
         "THIRD_PARTY_NOTICES.md",
         "SOURCE_OFFER.md",
         "LICENSES\\",
-        "StemForge.exe",
+        "Warblekit.exe",
         "vendor\\ffmpeg\\ffmpeg.exe",
         "vendor\\rubberband\\rubberband.exe",
         "vendor\\rubberband\\sndfile.dll",
     ]
     setup = b"MZ" + b"\0" * 100 + "\n".join(setup_names).encode("utf-16-le")
-    (assets / f"StemForge-{VERSION}-win64-setup.exe").write_bytes(setup)
+    (assets / f"Warblekit-{VERSION}-win64-setup.exe").write_bytes(setup)
 
-    src_prefix = f"StemForge-{VERSION}"
+    src_prefix = f"Warblekit-{VERSION}"
     src_files = {
         "LICENSE": b"GPL",
         "packaging/release.toml": RELEASE_TOML.encode(),
         "packaging/vendor.lock.json": (tmp_path / "vendor.lock.json").read_bytes(),
         "scripts/vendor-fetch.sh": b"#!/bin/sh\n",
         "scripts/vendor-fetch.ps1": b"# ps1\n",
-        "src/stemforge/__init__.py": f'__version__ = "{VERSION}"\n'.encode(),
+        "src/warblekit/__init__.py": f'__version__ = "{VERSION}"\n'.encode(),
     }
     (assets / f"{src_prefix}-src.tar.gz").write_bytes(
         gzip.compress(_tar_bytes(src_prefix, src_files), mtime=0)
@@ -473,10 +473,10 @@ def _make_assets(
     if not missing_sums:
         (assets / "SHA256SUMS").write_text("\n".join(lines) + "\n", encoding="utf-8")
     if extra_asset:
-        (assets / f"StemForge-{VERSION}-linux-x86_64.deb").write_bytes(b"deb")
+        (assets / f"Warblekit-{VERSION}-linux-x86_64.deb").write_bytes(b"deb")
         if not missing_sums:
             with (assets / "SHA256SUMS").open("a", encoding="utf-8") as handle:
-                handle.write(f"{_sha256(b'deb')}  StemForge-{VERSION}-linux-x86_64.deb\n")
+                handle.write(f"{_sha256(b'deb')}  Warblekit-{VERSION}-linux-x86_64.deb\n")
     return assets, tmp_path / "vendor.lock.json"
 
 
@@ -786,7 +786,7 @@ def test_source_archive_name_prefers_the_lock_recorded_filename(tmp_path: Path) 
 def test_fetch_sources_builds_a_deterministic_verified_bundle(tmp_path: Path) -> None:
     entries = _source_entries(tmp_path)
     lock = _sources_lock(tmp_path, entries)
-    first = tmp_path / f"StemForge-{VERSION}-third-party-sources.tar.gz"
+    first = tmp_path / f"Warblekit-{VERSION}-third-party-sources.tar.gz"
     second = tmp_path / "second.tar.gz"
     result = subprocess.run(_sources_args(tmp_path, lock, first), capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
@@ -922,7 +922,7 @@ def test_sources_job_runs_the_project_python(workflow: dict[str, Any]) -> None:
 
 def test_release_notes_name_the_shipped_yt_dlp_and_unsigned_caveat() -> None:
     text = release_notes.render(REPO_ROOT)
-    assert f"StemForge {stemforge.__version__}" in text
+    assert f"Warblekit {warblekit.__version__}" in text
     assert "yt-dlp 2026.10.26" in text
     assert "unsigned" in text.lower()
     assert "SmartScreen" in text
@@ -996,7 +996,7 @@ def test_release_notes_name_the_frozen_cpython_minor() -> None:
 
 
 def _size_budget_file(directory: Path, suffix: str, size: int) -> None:
-    path = directory / f"StemForge-{VERSION}-{suffix}"
+    path = directory / f"Warblekit-{VERSION}-{suffix}"
     with path.open("wb") as handle:
         handle.truncate(size)
 

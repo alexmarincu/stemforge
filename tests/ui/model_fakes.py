@@ -12,7 +12,7 @@ import hashlib
 import threading
 from collections.abc import Mapping
 
-from stemforge.models import ModelSpec, ModelWeightFile
+from warblekit.models import ModelSpec, ModelWeightFile
 
 FOUR_STEMS = ("vocals", "drums", "bass", "other")
 SIX_STEMS = (*FOUR_STEMS, "guitar", "piano")

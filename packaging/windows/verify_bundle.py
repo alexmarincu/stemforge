@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify a Windows StemForge bundle before it becomes a release artifact.
+"""Verify a Windows Warblekit bundle before it becomes a release artifact.
 
 The checks are deliberately executable on Linux so
 the unit job can feed synthetic trees to the same code the Windows runner uses:
@@ -14,7 +14,7 @@ the unit job can feed synthetic trees to the same code the Windows runner uses:
   ``SOURCE_OFFER.md``, ``LICENSES/``) is complete; every curated component has
   a ``NOTICE.md`` and every shipped native file maps to a curated notice or a
   row in ``LICENSES/python/DEPENDENCIES.md``;
-* ``StemForge.exe`` is a GUI-subsystem PE with a ``VS_VERSION_INFO`` resource;
+* ``Warblekit.exe`` is a GUI-subsystem PE with a ``VS_VERSION_INFO`` resource;
 * the pinned WebView2 bootstrapper, when supplied, matches its lock.
 
 The release licence gate needs the full licence tree. A build may pass
@@ -41,7 +41,7 @@ DEFAULT_NATIVE_MANIFEST: Final = REPO_ROOT / "packaging" / "licenses" / "native.
 DEFAULT_WEBVIEW2_LOCK: Final = REPO_ROOT / "packaging" / "windows" / "webview2.lock.json"
 
 TARGET: Final = "windows-x64"
-BUNDLE_EXE: Final = "StemForge.exe"
+BUNDLE_EXE: Final = "Warblekit.exe"
 MIB: Final = 1024 * 1024
 
 ZIP_TARGET_BYTES: Final = 450 * MIB
@@ -335,7 +335,7 @@ def _check_layout(report: Report, bundle: Path) -> None:
     if missing:
         report.error("layout", "missing from the bundle: " + ", ".join(missing))
     else:
-        report.pass_("layout", "StemForge.exe, _internal/, and the frozen locks are present")
+        report.pass_("layout", "Warblekit.exe, _internal/, and the frozen locks are present")
 
     facts = pe_facts(bundle / BUNDLE_EXE)
     if facts is None:
@@ -515,7 +515,7 @@ def _dependency_names(text: str) -> set[str]:
 def _native_owner(relative: str) -> str | None:
     """Attribute one shipped native file to a curated notice or a package row."""
     lowered = relative.lower()
-    if lowered == "stemforge.exe":
+    if lowered == "warblekit.exe":
         return "pyinstaller"
     if lowered.startswith("vendor/ffmpeg/"):
         return "ffmpeg"

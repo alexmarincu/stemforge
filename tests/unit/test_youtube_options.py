@@ -16,14 +16,14 @@ from pathlib import Path
 
 import pytest
 
-from stemforge import errors
-from stemforge.engines.youtube import build_youtube_dl_options, classify_youtube_error
-from stemforge.errors import StemForgeError
+from warblekit import errors
+from warblekit.engines.youtube import build_youtube_dl_options, classify_youtube_error
+from warblekit.errors import WarblekitError
 
 pytestmark = pytest.mark.unit
 
-FFMPEG = Path("/opt/stemforge/vendor/ffmpeg/ffmpeg")
-DENO = Path("/opt/stemforge/vendor/deno/deno")
+FFMPEG = Path("/opt/warblekit/vendor/ffmpeg/ffmpeg")
+DENO = Path("/opt/warblekit/vendor/deno/deno")
 SECRET = "raw extractor text that must never reach the UI"
 
 
@@ -35,7 +35,7 @@ def _no_network(no_external_network: None, monkeypatch: pytest.MonkeyPatch) -> N
         del options
         raise AssertionError("these tests must not construct a real YoutubeDL")
 
-    monkeypatch.setattr("stemforge.engines.youtube._default_youtube_dl", refuse_youtube_dl)
+    monkeypatch.setattr("warblekit.engines.youtube._default_youtube_dl", refuse_youtube_dl)
 
 
 def _options(tmp_path: Path, *, hooks: list[object] | None = None) -> dict[str, object]:
@@ -128,9 +128,9 @@ def test_the_download_hook_raises_download_cancelled_when_the_token_is_set(
 ) -> None:
     from yt_dlp.utils import DownloadCancelled
 
-    from stemforge.domain.cancellation import CancelToken
-    from stemforge.engines.youtube import YouTubeVideo, YtDlpImporter
-    from stemforge.errors import JobCancelled
+    from warblekit.domain.cancellation import CancelToken
+    from warblekit.engines.youtube import YouTubeVideo, YtDlpImporter
+    from warblekit.errors import JobCancelled
 
     token = CancelToken()
     seen: dict[str, object] = {}
@@ -183,7 +183,7 @@ def test_the_download_hook_raises_download_cancelled_when_the_token_is_set(
 
 
 def test_the_adapter_source_has_no_cookie_or_login_path() -> None:
-    source = Path("src/stemforge/engines/youtube.py").read_text(encoding="utf-8")
+    source = Path("src/warblekit/engines/youtube.py").read_text(encoding="utf-8")
 
     for forbidden in (
         "cookiefile",
@@ -194,7 +194,7 @@ def test_the_adapter_source_has_no_cookie_or_login_path() -> None:
 
 
 def test_the_adapter_lives_with_the_parser_and_imports_yt_dlp_lazily() -> None:
-    source = Path("src/stemforge/engines/youtube.py").read_text(encoding="utf-8")
+    source = Path("src/warblekit/engines/youtube.py").read_text(encoding="utf-8")
     tree = ast.parse(source)
 
     module_imports = {
@@ -222,9 +222,9 @@ def test_the_adapter_lives_with_the_parser_and_imports_yt_dlp_lazily() -> None:
     assert "yt_dlp" in all_imports
 
 
-def _mapped(exc: BaseException) -> StemForgeError:
+def _mapped(exc: BaseException) -> WarblekitError:
     error = classify_youtube_error(exc)
-    assert isinstance(error, StemForgeError)
+    assert isinstance(error, WarblekitError)
     assert error.code in errors.ALL_CODES
     assert SECRET not in error.message
     assert SECRET not in (error.detail or "")
@@ -349,7 +349,7 @@ def test_importing_the_engine_does_not_import_yt_dlp() -> None:
         [
             sys.executable,
             "-c",
-            "import sys; import stemforge.engines.youtube; "
+            "import sys; import warblekit.engines.youtube; "
             "assert 'yt_dlp' not in sys.modules, sorted(m for m in sys.modules if 'yt' in m)",
         ],
         cwd=Path(__file__).resolve().parents[2],

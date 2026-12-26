@@ -1,6 +1,6 @@
 # Icon sources
 
-`src/stemforge/assets/stemforge.ico` is generated from the Badge sources here.
+`src/warblekit/assets/warblekit.ico` is generated from the Badge sources here.
 Edit a source and run:
 
 ```sh
@@ -11,7 +11,7 @@ python packaging/icon/build.py
 | --- | --- | --- |
 | 16, 20, 24 | `badge-<size>.svg` | hand-hinted so the bars land on whole pixels |
 | 32, 40, 48 | 16, 20, 24 | exact nearest-neighbour 2x, so a halved frame stays sharp |
-| 64, 96, 128, 256 | `../../src/stemforge/assets/stemforge.svg` | vector render |
+| 64, 96, 128, 256 | `../../src/warblekit/assets/warblekit.svg` | vector render |
 
 The 2x frames matter because the Windows window icon is one HICON: at 100%, 125%,
 and 150% display scaling the system loads the 32, 40, or 48 px frame and draws

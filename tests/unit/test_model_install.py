@@ -17,12 +17,12 @@ from pathlib import Path
 
 import pytest
 
-from stemforge import errors
-from stemforge.domain.cancellation import CancelToken
-from stemforge.domain.models import JobKind
-from stemforge.errors import JobCancelled, StemForgeError
-from stemforge.jobs.job import JobContext
-from stemforge.models import (
+from warblekit import errors
+from warblekit.domain.cancellation import CancelToken
+from warblekit.domain.models import JobKind
+from warblekit.errors import JobCancelled, WarblekitError
+from warblekit.jobs.job import JobContext
+from warblekit.models import (
     ModelConsent,
     ModelSpec,
     ModelStore,
@@ -30,9 +30,9 @@ from stemforge.models import (
     default_spec,
     load_spec,
 )
-from stemforge.pipeline.model_job import ModelInstallJob, ModelInstallResult
-from stemforge.platform.paths import AppPaths
-from stemforge.ui import formatting
+from warblekit.pipeline.model_job import ModelInstallJob, ModelInstallResult
+from warblekit.platform.paths import AppPaths
+from warblekit.ui import formatting
 
 pytestmark = pytest.mark.unit
 
@@ -44,10 +44,10 @@ WEIGHT_SUFFIXES = frozenset(
 # A 4096-byte fixture and its literal SHA-256, independent of the code path.
 PAYLOAD = bytes(range(256)) * 16
 PAYLOAD_SHA256 = "c8f5d0341d54d951a71b136e6e2afcb14d11ed8489a7ae126a8fee0df6ecf193"
-PROGRESS_PAYLOAD = b"stemforge-model-progress\n" * (3 * 1024 * 1024 // 25)
-PROGRESS_SHA256 = "3730739d7c47dd6ea5a466d1b0db609d3a7280418c40c6bf61fa287bcca7abd3"
+PROGRESS_PAYLOAD = b"warblekit-model-progress\n" * (3 * 1024 * 1024 // 25)
+PROGRESS_SHA256 = "397f5b700ae474333fa0216e75060acbcd546f03f469ce2df024e222dd969eb3"
 
-_LOG = logging.getLogger("stemforge.tests.model")
+_LOG = logging.getLogger("warblekit.tests.model")
 
 
 def _weight_files() -> tuple[Path, ...]:
@@ -216,7 +216,7 @@ def test_pins_match_the_decision_record() -> None:
 
 
 def test_bundled_lock_is_marked_not_distributed() -> None:
-    from stemforge.platform import resources
+    from warblekit.platform import resources
 
     payload = json.loads(resources.models_lock_path().read_text(encoding="utf-8"))
     record = payload["models"]["htdemucs"]
@@ -225,7 +225,7 @@ def test_bundled_lock_is_marked_not_distributed() -> None:
     assert record["distributed"] is False
     assert file["sha256"] == default_spec().primary_file.sha256
     assert file["download_url"] == default_spec().primary_file.download_url
-    assert "not covered by StemForge's GPL-3.0 licence" in record["licence_notice"]
+    assert "not covered by Warblekit's GPL-3.0 licence" in record["licence_notice"]
 
 
 def test_repository_ships_no_model_weights() -> None:
@@ -239,8 +239,8 @@ def test_model_licence_copy_states_the_unclear_licence() -> None:
     assert "84 MB" in copy.summary
     assert "verified by SHA-256" in copy.summary
     assert copy.files == "1 file · 955717e8.safetensors"
-    assert "not part of StemForge" in copy.notice
-    assert "not covered by StemForge's GPL-3.0 licence" in copy.notice
+    assert "not part of Warblekit" in copy.notice
+    assert "not covered by Warblekit's GPL-3.0 licence" in copy.notice
     assert "likely non-commercial" in copy.notice
     assert copy.accept_label == "Download model"
     assert copy.details_label == "Licence details"
@@ -280,7 +280,7 @@ def test_install_bytes_writes_weights_then_the_marker(store: ModelStore) -> None
 
 
 def test_install_bytes_refuses_a_bad_hash_and_leaves_nothing(store: ModelStore) -> None:
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         store.install_bytes(b"not the pinned bytes")
 
     assert raised.value.code == errors.SEPARATION_MODEL_MISSING
@@ -436,7 +436,7 @@ def test_an_interrupted_download_resumes_from_the_retained_partial(store: ModelS
     transport = _ScriptedTransport([first, second])
     ctx, _ = _context()
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         _job(store, transport).run(ctx)
 
     assert raised.value.code == errors.SEPARATION_MODEL_DOWNLOAD_FAILED
@@ -456,7 +456,7 @@ def test_a_server_that_ignores_range_restarts_the_partial(store: ModelStore) -> 
     transport = _ScriptedTransport([first, second])
     ctx, _ = _context()
 
-    with pytest.raises(StemForgeError):
+    with pytest.raises(WarblekitError):
         _job(store, transport).run(ctx)
 
     _job(store, transport).run(ctx)
@@ -486,7 +486,7 @@ def test_a_transient_network_failure_is_not_retried(store: ModelStore) -> None:
     )
     ctx, _ = _context()
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         _job(store, transport).run(ctx)
 
     assert raised.value.code == errors.SEPARATION_MODEL_DOWNLOAD_FAILED
@@ -501,7 +501,7 @@ def test_persistent_offline_failure_is_coded_and_leaves_no_partial(store: ModelS
     transport = _ScriptedTransport([urllib.error.URLError(OSError("no route to host"))])
     ctx, _ = _context()
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         _job(store, transport).run(ctx)
 
     assert raised.value.code == errors.SEPARATION_MODEL_DOWNLOAD_FAILED
@@ -517,7 +517,7 @@ def test_http_error_is_coded_as_an_http_failure(store: ModelStore) -> None:
     )
     ctx, _ = _context()
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         _job(store, transport).run(ctx)
 
     assert raised.value.code == errors.SEPARATION_MODEL_DOWNLOAD_FAILED
@@ -536,7 +536,7 @@ def test_a_transient_5xx_is_not_retried(store: ModelStore) -> None:
     )
     ctx, _ = _context()
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         _job(store, transport).run(ctx)
 
     assert raised.value.code == errors.SEPARATION_MODEL_DOWNLOAD_FAILED
@@ -550,7 +550,7 @@ def test_an_incomplete_stream_is_retryable_and_keeps_the_partial(store: ModelSto
     transport = _ScriptedTransport([_Response(PAYLOAD)])
     ctx, _ = _context()
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         _job(store, transport).run(ctx)
 
     assert raised.value.code == errors.SEPARATION_MODEL_DOWNLOAD_FAILED
@@ -565,7 +565,7 @@ def test_sha_mismatch_is_a_checksum_failure_and_leaves_no_files(store: ModelStor
     transport = _ScriptedTransport([_Response(PAYLOAD)])
     ctx, _ = _context()
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         _job(store, transport).run(ctx)
 
     assert raised.value.code == errors.SEPARATION_MODEL_MISSING
@@ -578,7 +578,7 @@ def test_consent_is_required_before_any_download(store: ModelStore) -> None:
     transport = _ScriptedTransport([_Response(PAYLOAD)])
     ctx, _ = _context()
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         _job(store, transport, give_consent=False).run(ctx)
 
     assert raised.value.code == errors.SEPARATION_MODEL_MISSING
@@ -591,7 +591,7 @@ def test_a_stale_consent_version_is_refused(store: ModelStore) -> None:
     transport = _ScriptedTransport([_Response(PAYLOAD)])
     ctx, _ = _context()
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         _job(store, transport, consent=_consent(version=0)).run(ctx)
 
     assert raised.value.detail == "reason=consent"

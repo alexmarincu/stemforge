@@ -11,10 +11,10 @@ from pathlib import Path
 
 import pytest
 
-from stemforge.application import WorkspaceService
-from stemforge.domain.section import SECTION_MIN_SAMPLES, Section
-from stemforge.platform.paths import AppPaths
-from stemforge.settings import SettingsStore
+from warblekit.application import WorkspaceService
+from warblekit.domain.section import SECTION_MIN_SAMPLES, Section
+from warblekit.platform.paths import AppPaths
+from warblekit.settings import SettingsStore
 
 pytestmark = pytest.mark.unit
 

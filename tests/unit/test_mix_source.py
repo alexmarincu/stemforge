@@ -21,14 +21,14 @@ from tests.unit.test_mix_preview_service import (
     _deps,
 )
 
-from stemforge.application.collaborators.mix import MixPreviewService
-from stemforge.artifacts import ArtifactStore, ManifestFile
-from stemforge.pipeline.mix_source import (
+from warblekit.application.collaborators.mix import MixPreviewService
+from warblekit.artifacts import ArtifactStore, ManifestFile
+from warblekit.pipeline.mix_source import (
     input_set_fingerprint,
     mix_source_roles,
     resolve_mix_source,
 )
-from stemforge.platform.paths import AppPaths
+from warblekit.platform.paths import AppPaths
 
 pytestmark = pytest.mark.unit
 
@@ -315,7 +315,7 @@ def test_the_preview_service_resolves_through_the_shared_resolver(
     store, workspace, track = _deps(tmp_path)
     _commit_separation(store, gain_db=-1.0)
     calls: list[tuple[dict[str, object], object]] = []
-    from stemforge.pipeline import mix_source as shared
+    from warblekit.pipeline import mix_source as shared
 
     def spy(*_args: object, **kwargs: object):
         result = shared.resolve_mix_source(*_args, **kwargs)
@@ -323,7 +323,7 @@ def test_the_preview_service_resolves_through_the_shared_resolver(
         return result
 
     monkeypatch.setattr(
-        "stemforge.application.collaborators.mix.resolve_mix_source",
+        "warblekit.application.collaborators.mix.resolve_mix_source",
         spy,
     )
     service = MixPreviewService(store, workspace, None)

@@ -25,14 +25,14 @@ from settings_about_harness import (
 )
 from waits import settle_ui, wait_until
 
-from stemforge import errors, i18n
-from stemforge.domain.export_template import DEFAULT_EXPORT_FILENAME_TEMPLATE
-from stemforge.domain.section import Section
-from stemforge.jobs import Job, JobKind, JobState
-from stemforge.pipeline.export_names import MAX_BASE_CHARS
-from stemforge.settings import RestoreEntry, SettingsStore
-from stemforge.ui import formatting, page
-from stemforge.ui.components import settings as settings_component
+from warblekit import errors, i18n
+from warblekit.domain.export_template import DEFAULT_EXPORT_FILENAME_TEMPLATE
+from warblekit.domain.section import Section
+from warblekit.jobs import Job, JobKind, JobState
+from warblekit.pipeline.export_names import MAX_BASE_CHARS
+from warblekit.settings import RestoreEntry, SettingsStore
+from warblekit.ui import formatting, page
+from warblekit.ui.components import settings as settings_component
 
 pytestmark = pytest.mark.ui
 

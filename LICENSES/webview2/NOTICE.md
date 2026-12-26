@@ -8,6 +8,6 @@
 
 The Windows installer and portable ZIP may convey Microsoft's unmodified
 WebView2 Evergreen Bootstrapper (about 2 MB). It is a Microsoft redistributable
-governed by Microsoft's terms, **not** by StemForge's GPL-3.0 licence, and is
-never signed with a StemForge certificate. The WebView2 Runtime itself is a
+governed by Microsoft's terms, **not** by Warblekit's GPL-3.0 licence, and is
+never signed with a Warblekit certificate. The WebView2 Runtime itself is a
 host dependency and is not bundled.

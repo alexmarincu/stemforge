@@ -2,7 +2,7 @@
 
 ``DESIGN.md`` is the agent-facing entry point to the shell's visual language, and
 its chapter pages under ``docs/design/`` carry the account. The palette chapter's
-token table must quote :mod:`stemforge.ui.theme` exactly. A stale table would
+token table must quote :mod:`warblekit.ui.theme` exactly. A stale table would
 teach the next change the wrong palette, and the failure names the token that
 drifted instead of leaving the mismatch to review.
 """
@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from stemforge.ui import theme
+from warblekit.ui import theme
 
 pytestmark = pytest.mark.unit
 

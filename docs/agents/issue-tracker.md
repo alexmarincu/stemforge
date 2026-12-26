@@ -1,6 +1,6 @@
 # Issue tracker: GitHub
 
-Issues, specs, and implementation tickets for this repo live as GitHub issues in `alexmarincu/stemforge`. Use the `gh` CLI for all operations.
+Issues, specs, and implementation tickets for this repo live as GitHub issues in `alexmarincu/warblekit`. Use the `gh` CLI for all operations.
 
 ## Conventions
 

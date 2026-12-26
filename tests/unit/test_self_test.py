@@ -21,9 +21,9 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 def _environment(home: Path, *, harness: Path | None = None) -> dict[str, str]:
     env = os.environ.copy()
-    env["STEMFORGE_HOME"] = str(home)
+    env["WARBLEKIT_HOME"] = str(home)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
-    env.pop("STEMFORGE_LOG_LEVEL", None)
+    env.pop("WARBLEKIT_LOG_LEVEL", None)
     if harness is not None:
         existing = env.get("PYTHONPATH")
         env["PYTHONPATH"] = f"{harness}{os.pathsep}{existing}" if existing else str(harness)
@@ -34,7 +34,7 @@ def _run(
     *args: str, home: Path, cwd: Path, harness: Path | None = None
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [sys.executable, "-m", "stemforge", *args],
+        [sys.executable, "-m", "warblekit", *args],
         cwd=cwd,
         env=_environment(home, harness=harness),
         capture_output=True,
@@ -84,7 +84,7 @@ def test_self_test_writes_the_settings_file_and_log(tmp_path: Path) -> None:
 
     assert result.returncode == 0, result.stderr
     assert (home / "config" / "settings.json").is_file()
-    log_text = (home / "logs" / "stemforge.log").read_text(encoding="utf-8")
+    log_text = (home / "logs" / "warblekit.log").read_text(encoding="utf-8")
     assert "self-test" in log_text
 
 
@@ -124,12 +124,12 @@ def test_self_test_requires_vendor_binaries_when_asked(tmp_path: Path) -> None:
     empty_path.mkdir()
 
     result = subprocess.run(
-        [sys.executable, "-m", "stemforge", "--self-test"],
+        [sys.executable, "-m", "warblekit", "--self-test"],
         cwd=tmp_path,
         env={
             **_environment(home),
             "PATH": str(empty_path),
-            "STEMFORGE_REQUIRE_VENDOR": "1",
+            "WARBLEKIT_REQUIRE_VENDOR": "1",
         },
         capture_output=True,
         text=True,
@@ -174,7 +174,7 @@ def test_self_test_imports_the_gui_stack_but_not_demucs(tmp_path: Path) -> None:
                 "        {name.split('.', 1)[0] for name in sys.modules}",
                 "        & {'nicegui', 'torch', 'demucs'}",
                 "    )",
-                "    print('STEMFORGE_HEAVY_MODULES=' + ','.join(heavy))",
+                "    print('WARBLEKIT_HEAVY_MODULES=' + ','.join(heavy))",
                 "",
                 "atexit.register(_report_heavy_modules)",
                 "",
@@ -187,7 +187,7 @@ def test_self_test_imports_the_gui_stack_but_not_demucs(tmp_path: Path) -> None:
 
     assert result.returncode == 0, result.stderr
     reports = [
-        line for line in result.stdout.splitlines() if line.startswith("STEMFORGE_HEAVY_MODULES=")
+        line for line in result.stdout.splitlines() if line.startswith("WARBLEKIT_HEAVY_MODULES=")
     ]
     assert len(reports) == 1
     imported = set(reports[0].split("=", 1)[1].split(",")) - {""}
@@ -269,12 +269,12 @@ def test_smoke_pipeline_reports_missing_vendor_binaries_clearly(tmp_path: Path) 
     empty_path = tmp_path / "empty-path"
     empty_path.mkdir()
     environment = _environment(tmp_path / "home")
-    for name in ("STEMFORGE_FFMPEG", "STEMFORGE_FFPROBE", "STEMFORGE_RUBBERBAND"):
+    for name in ("WARBLEKIT_FFMPEG", "WARBLEKIT_FFPROBE", "WARBLEKIT_RUBBERBAND"):
         environment.pop(name, None)
     environment["PATH"] = str(empty_path)
 
     result = subprocess.run(
-        [sys.executable, "-m", "stemforge", "--smoke-pipeline"],
+        [sys.executable, "-m", "warblekit", "--smoke-pipeline"],
         cwd=tmp_path,
         env=environment,
         capture_output=True,

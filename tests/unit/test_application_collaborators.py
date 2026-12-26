@@ -11,16 +11,16 @@ from typing import cast
 
 import pytest
 
-from stemforge.application.collaborators.importing import ImportService
-from stemforge.application.collaborators.youtube import YouTubeService
-from stemforge.application.state import JobLedger, WorkspaceState
-from stemforge.artifacts import ArtifactStore
-from stemforge.domain.models import JobKind, OriginKind, Source, SourceMetadata, Track
-from stemforge.engines.media import MediaTool
-from stemforge.engines.youtube import YouTubeTool
-from stemforge.jobs.runner import JobRunner
-from stemforge.platform.paths import AppPaths
-from stemforge.settings import SettingsStore
+from warblekit.application.collaborators.importing import ImportService
+from warblekit.application.collaborators.youtube import YouTubeService
+from warblekit.application.state import JobLedger, WorkspaceState
+from warblekit.artifacts import ArtifactStore
+from warblekit.domain.models import JobKind, OriginKind, Source, SourceMetadata, Track
+from warblekit.engines.media import MediaTool
+from warblekit.engines.youtube import YouTubeTool
+from warblekit.jobs.runner import JobRunner
+from warblekit.platform.paths import AppPaths
+from warblekit.settings import SettingsStore
 
 pytestmark = pytest.mark.unit
 

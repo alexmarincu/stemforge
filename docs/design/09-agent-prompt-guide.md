@@ -4,8 +4,8 @@
 
 Before adding or changing UI, work through this list:
 
-1. Read `src/stemforge/ui/theme.py`, the relevant rules in `SHELL_CSS` in
-   `src/stemforge/ui/page.py`, and the design pages linked from [`DESIGN.md`](../../DESIGN.md).
+1. Read `src/warblekit/ui/theme.py`, the relevant rules in `SHELL_CSS` in
+   `src/warblekit/ui/page.py`, and the design pages linked from [`DESIGN.md`](../../DESIGN.md).
 2. Reuse a token and an existing `sf-` pattern. Name the pattern in the change; do not invent a
    parallel class for the same job.
 3. If a genuinely new token is needed, add it to the token block (`theme.TOKENS_CSS`) first and

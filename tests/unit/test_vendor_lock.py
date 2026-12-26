@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from stemforge.platform import binaries, preflight
+from warblekit.platform import binaries, preflight
 
 pytestmark = pytest.mark.unit
 
@@ -27,7 +27,7 @@ TOOLS = ("ffmpeg", "ffprobe", "rubberband", "deno")
 COMPONENTS = (*TOOLS, "libsndfile")
 
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
-MIRROR_BASE = "https://github.com/alexmarincu/stemforge/releases/download/archive-pins-2026-12-18/"
+MIRROR_BASE = "https://github.com/alexmarincu/warblekit/releases/download/archive-pins-2026-12-18/"
 FFMPEG_UPSTREAM_BASE = (
     "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-18-12-47/"
 )
@@ -333,8 +333,8 @@ def test_source_offer_records_the_written_offer_and_every_archive(lock: dict[str
     offer = lock["source_offer"]
     assert isinstance(offer, dict)
     assert offer["offer_years"] == 3
-    assert offer["contact"] == "https://github.com/alexmarincu/stemforge/issues"
-    assert offer["release_page"] == "https://github.com/alexmarincu/stemforge/releases"
+    assert offer["contact"] == "https://github.com/alexmarincu/warblekit/issues"
+    assert offer["release_page"] == "https://github.com/alexmarincu/warblekit/releases"
     assert "GPL-3.0" in str(offer["written_offer"])
     assert "three years" in str(offer["written_offer"])
 
@@ -369,5 +369,5 @@ def test_sources_markdown_captures_the_source_offer_inputs() -> None:
         assert filename in text
         assert sha256 in text
     assert "three years" in text
-    assert "https://github.com/alexmarincu/stemforge/issues" in text
+    assert "https://github.com/alexmarincu/warblekit/issues" in text
     assert "source-offer" in text.lower()

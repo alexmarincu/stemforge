@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tag to build, e.g. v0.0.9 (must equal v<stemforge.__version__>)"
+        description: "Tag to build, e.g. v0.0.9 (must equal v<warblekit.__version__>)"
         required: true
         type: string
 
@@ -25,7 +25,7 @@ permissions:
 
 env:
   PYTHONUTF8: "1"
-  STEMFORGE_REQUIRE_VENDOR: "1"
+  WARBLEKIT_REQUIRE_VENDOR: "1"
 
 jobs:
   prepare:
@@ -49,7 +49,7 @@ jobs:
           enable-cache: true
       - name: Install the full locked environment for the notice check
         run: uv sync --frozen
-      - name: Assert the tag is v<stemforge.__version__>
+      - name: Assert the tag is v<warblekit.__version__>
         id: version
         run: |
           set -euo pipefail
@@ -58,13 +58,13 @@ jobs:
             v*) ;;
             *) echo "prepare: tag '$tag' must start with v" >&2; exit 1 ;;
           esac
-          version="$(uv run --frozen python -c 'import stemforge; print(stemforge.__version__)')"
+          version="$(uv run --frozen python -c 'import warblekit; print(warblekit.__version__)')"
           case "$version" in
             [0-9]*.[0-9]*.[0-9]*) ;;
             *) echo "prepare: '$version' is not a release semver" >&2; exit 1 ;;
           esac
           if [ "$tag" != "v$version" ]; then
-            echo "prepare: GITHUB_REF_NAME/tag '$tag' != v<stemforge.__version__> 'v$version'" >&2
+            echo "prepare: GITHUB_REF_NAME/tag '$tag' != v<warblekit.__version__> 'v$version'" >&2
             exit 1
           fi
           if [ "${GITHUB_EVENT_NAME:-}" = "push" ]; then
@@ -88,7 +88,7 @@ jobs:
           set -euo pipefail
           tag="${{ steps.version.outputs.tag }}"
           version="${{ steps.version.outputs.version }}"
-          title="StemForge $version"
+          title="Warblekit $version"
           if gh release view "$tag" >/dev/null 2>&1; then
             draft="$(gh release view "$tag" --json isDraft --jq .isDraft)"
             if [ "$draft" != "true" ]; then
@@ -118,7 +118,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ needs.prepare.outputs.tag }}
       VERSION: ${{ needs.prepare.outputs.version }}
-      STEMFORGE_HOME: ${{ github.workspace }}/build/smoke-home
+      WARBLEKIT_HOME: ${{ github.workspace }}/build/smoke-home
     steps:
       - uses: actions/checkout@v7
         with:
@@ -175,7 +175,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: build/smoke-home/data/models
-          key: hf-${{ runner.os }}-${{ hashFiles('src/stemforge/models/models.lock.json') }}
+          key: hf-${{ runner.os }}-${{ hashFiles('src/warblekit/models/models.lock.json') }}
       - name: Fetch and verify the pinned vendor set
         run: |
           bash scripts/vendor-fetch.sh
@@ -184,32 +184,32 @@ jobs:
         run: bash packaging/linux/build.sh
       - name: Assert the frozen native window is available
         run: |
-          bundle="dist/StemForge-${VERSION}-linux-x86_64"
-          "$bundle/StemForge" --preflight --json --report build/reports/preflight.json
-      - name: Install the pinned model into the temporary STEMFORGE_HOME
+          bundle="dist/Warblekit-${VERSION}-linux-x86_64"
+          "$bundle/Warblekit" --preflight --json --report build/reports/preflight.json
+      - name: Install the pinned model into the temporary WARBLEKIT_HOME
         run: |
-          bundle="dist/StemForge-${VERSION}-linux-x86_64"
-          mkdir -p "$STEMFORGE_HOME" build/reports
-          "$bundle/StemForge" --install-model --accept-model-licence \
+          bundle="dist/Warblekit-${VERSION}-linux-x86_64"
+          mkdir -p "$WARBLEKIT_HOME" build/reports
+          "$bundle/Warblekit" --install-model --accept-model-licence \
             --report build/reports/model-install.json
       - name: Frozen smoke, separation, and AppImage extraction
         run: |
           bash packaging/linux/smoke-test.sh \
-            --bundle "dist/StemForge-${VERSION}-linux-x86_64" \
+            --bundle "dist/Warblekit-${VERSION}-linux-x86_64" \
             --with-separation \
-            --appimage "dist/StemForge-${VERSION}-linux-x86_64.AppImage"
+            --appimage "dist/Warblekit-${VERSION}-linux-x86_64.AppImage"
       - name: Upload the Linux assets to the draft
         run: |
           set -euo pipefail
-          bundle="dist/StemForge-${VERSION}-linux-x86_64"
+          bundle="dist/Warblekit-${VERSION}-linux-x86_64"
           gh release upload "$TAG" \
             "$bundle.tar.gz" "$bundle.tar.zst" "$bundle.AppImage" --clobber
           (
             cd dist
             sha256sum \
-              "StemForge-${VERSION}-linux-x86_64.tar.gz" \
-              "StemForge-${VERSION}-linux-x86_64.tar.zst" \
-              "StemForge-${VERSION}-linux-x86_64.AppImage" >SHA256SUMS
+              "Warblekit-${VERSION}-linux-x86_64.tar.gz" \
+              "Warblekit-${VERSION}-linux-x86_64.tar.zst" \
+              "Warblekit-${VERSION}-linux-x86_64.AppImage" >SHA256SUMS
           )
           gh release upload "$TAG" dist/SHA256SUMS --clobber
       - name: Keep the frozen reports on failure
@@ -291,7 +291,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: build\smoke-home\data\models
-          key: hf-${{ runner.os }}-${{ hashFiles('src/stemforge/models/models.lock.json') }}
+          key: hf-${{ runner.os }}-${{ hashFiles('src/warblekit/models/models.lock.json') }}
       - name: Fetch and build the pinned vendor set
         shell: pwsh
         timeout-minutes: 25
@@ -307,7 +307,7 @@ jobs:
           powershell.exe -NoProfile -ExecutionPolicy Bypass `
             -File packaging/windows/build.ps1 -SkipVendorFetch
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Frozen smoke and separation in the temporary STEMFORGE_HOME
+      - name: Frozen smoke and separation in the temporary WARBLEKIT_HOME
         shell: pwsh
         timeout-minutes: 10
         run: |
@@ -327,8 +327,8 @@ jobs:
         shell: pwsh
         run: |
           $assets = @(
-            (Join-Path 'dist' "StemForge-$env:VERSION-win64-portable.zip"),
-            (Join-Path 'dist' "StemForge-$env:VERSION-win64-setup.exe"),
+            (Join-Path 'dist' "Warblekit-$env:VERSION-win64-portable.zip"),
+            (Join-Path 'dist' "Warblekit-$env:VERSION-win64-setup.exe"),
             (Join-Path 'dist' 'SHA256SUMS')
           )
           gh release upload $env:TAG @assets --clobber
@@ -371,27 +371,27 @@ jobs:
             --root . \
             --version "$VERSION" \
             --cache build/sources-cache \
-            --output "dist/StemForge-${VERSION}-third-party-sources.tar.zst"
+            --output "dist/Warblekit-${VERSION}-third-party-sources.tar.zst"
           uv run --no-project --python 3.14 python scripts/fetch_sources.py \
             --lock packaging/vendor.lock.json \
             --sources-md packaging/vendor/SOURCES.md \
             --root . \
             --version "$VERSION" \
             --cache build/sources-cache \
-            --output "dist/StemForge-${VERSION}-third-party-sources.tar.zst" \
+            --output "dist/Warblekit-${VERSION}-third-party-sources.tar.zst" \
             --verify
       - name: Archive the tagged first-party source
         run: |
           mkdir -p dist
-          git archive --format=tar.gz --prefix="StemForge-${VERSION}/" \
-            -o "dist/StemForge-${VERSION}-src.tar.gz" "$TAG"
-          tar -tzf "dist/StemForge-${VERSION}-src.tar.gz" >/dev/null
-          test -s "dist/StemForge-${VERSION}-src.tar.gz"
+          git archive --format=tar.gz --prefix="Warblekit-${VERSION}/" \
+            -o "dist/Warblekit-${VERSION}-src.tar.gz" "$TAG"
+          tar -tzf "dist/Warblekit-${VERSION}-src.tar.gz" >/dev/null
+          test -s "dist/Warblekit-${VERSION}-src.tar.gz"
       - name: Upload the source assets to the draft
         run: |
           gh release upload "$TAG" \
-            "dist/StemForge-${VERSION}-src.tar.gz" \
-            "dist/StemForge-${VERSION}-third-party-sources.tar.zst" --clobber
+            "dist/Warblekit-${VERSION}-src.tar.gz" \
+            "dist/Warblekit-${VERSION}-third-party-sources.tar.zst" --clobber
 
   publish:
     name: publish (protected release environment)
@@ -417,7 +417,7 @@ jobs:
           uv python install 3.14
           python="$(uv python find 3.14)"
           test -n "$python"
-          echo "STEMFORGE_PYTHON=$python" >> "$GITHUB_ENV"
+          echo "WARBLEKIT_PYTHON=$python" >> "$GITHUB_ENV"
       - name: Install the verification tools
         run: |
           sudo apt-get update
@@ -457,7 +457,7 @@ jobs:
     needs: prepare
     continue-on-error: true
     env:
-      STEMFORGE_HOME: ${{ github.workspace }}/build/next-home
+      WARBLEKIT_HOME: ${{ github.workspace }}/build/next-home
     steps:
       - uses: actions/checkout@v7
         with:
@@ -496,8 +496,8 @@ jobs:
         run: bash packaging/linux/build.sh --skip-host-abi
       - name: Next-image frozen self-test
         run: |
-          mkdir -p "$STEMFORGE_HOME"
-          "dist/StemForge-${VERSION}-linux-x86_64/StemForge" --self-test
+          mkdir -p "$WARBLEKIT_HOME"
+          "dist/Warblekit-${VERSION}-linux-x86_64/Warblekit" --self-test
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
 
@@ -509,7 +509,7 @@ jobs:
     continue-on-error: true
     env:
       PYTHONUTF8: "1"
-      STEMFORGE_HOME: ${{ github.workspace }}\build\next-home
+      WARBLEKIT_HOME: ${{ github.workspace }}\build\next-home
     steps:
       - uses: actions/checkout@v7
         with:
@@ -565,6 +565,6 @@ jobs:
       - name: Next-image frozen self-test
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path $env:STEMFORGE_HOME | Out-Null
-          & dist\StemForge\StemForge.exe --self-test
+          New-Item -ItemType Directory -Force -Path $env:WARBLEKIT_HOME | Out-Null
+          & dist\Warblekit\Warblekit.exe --self-test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

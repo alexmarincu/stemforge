@@ -1,4 +1,4 @@
-# StemForge
+# Warblekit
 
 ## Before changing code
 
@@ -18,7 +18,7 @@ that updates a ref runs the full gate.
 
 ### Issue tracker
 
-Implementation tickets live as GitHub issues in `alexmarincu/stemforge`. See `docs/agents/issue-tracker.md`.
+Implementation tickets live as GitHub issues in `alexmarincu/warblekit`. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
@@ -44,8 +44,8 @@ Tooling-enforced rules stay in `pyproject.toml`.
 
 ### Design
 
-Start at `DESIGN.md`, the entry index, before changing `src/stemforge/ui/`, and read
-the chapter and pattern pages for the area you are changing. `src/stemforge/ui/theme.py`
+Start at `DESIGN.md`, the entry index, before changing `src/warblekit/ui/`, and read
+the chapter and pattern pages for the area you are changing. `src/warblekit/ui/theme.py`
 is canonical; `tests/unit/test_design_doc.py` keeps the design pages' token table in
 sync.
 

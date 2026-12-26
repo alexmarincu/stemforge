@@ -40,8 +40,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Final
 
-from stemforge import i18n
-from stemforge.integration.window import DEFAULT_WINDOW_SIZE, WEBKIT_DMABUF_ENV
+from warblekit import i18n
+from warblekit.integration.window import DEFAULT_WINDOW_SIZE, WEBKIT_DMABUF_ENV
 
 TITLE: Final = i18n.t("app.name")
 DEFAULT_SIZES: Final = ("default", "1920x1080", "maximized")
@@ -56,7 +56,7 @@ CONDITIONS: Final[dict[str, dict[str, str]]] = {
     "no-guard": {WEBKIT_DMABUF_ENV: "0", LEGACY_SHM_ENV: "0"},
     # BROWSER points webbrowser at a no-op so the control window is the one the
     # harness sizes, not a tab in the maintainer's session.
-    "browser": {"STEMFORGE_BROWSER": "1", "BROWSER": "/bin/true"},
+    "browser": {"WARBLEKIT_BROWSER": "1", "BROWSER": "/bin/true"},
 }
 CONDITION_ORDER: Final = (
     "default",
@@ -279,9 +279,9 @@ def format_cell_row(cell: Cell) -> str:
                 cell.size,
                 asked,
                 got,
-                _percent(cell.idle_cpu.get("stemforge")),
+                _percent(cell.idle_cpu.get("warblekit")),
                 _renderer_percent(cell.idle_cpu),
-                _percent(cell.scroll_cpu.get("stemforge")),
+                _percent(cell.scroll_cpu.get("warblekit")),
                 _renderer_percent(cell.scroll_cpu),
                 _renderer_percent(cell.resize_cpu),
                 _percent(cell.gpu_idle.util_percent),
@@ -723,10 +723,10 @@ def _write_tone(path: Path, frequency: int) -> None:
 
 
 def launch(home: Path, condition: str, log: Path) -> subprocess.Popen[bytes]:
-    environment = os.environ | {"STEMFORGE_HOME": str(home)} | CONDITIONS[condition]
+    environment = os.environ | {"WARBLEKIT_HOME": str(home)} | CONDITIONS[condition]
     handle = log.open("wb")
     return subprocess.Popen(
-        [sys.executable, "-m", "stemforge"],
+        [sys.executable, "-m", "warblekit"],
         stdout=handle,
         stderr=subprocess.STDOUT,
         env=environment,
@@ -831,13 +831,13 @@ def run_cell(
             # busy for several seconds after the title changes.
             time.sleep(12)
         pids = {
-            "stemforge": [process.pid],
+            "warblekit": [process.pid],
             "webkit": pids_by_marker(process.pid, "WebKitWebProcess"),
             "network": pids_by_marker(process.pid, "WebKitNetworkProcess"),
         }
         if browser is not None:
             pids = {
-                "stemforge": [process.pid],
+                "warblekit": [process.pid],
                 "browser": sorted(descendants(browser.pid)),
                 "network": [],
             }
@@ -845,7 +845,7 @@ def run_cell(
 
         screenshot: str | None = None
         web_capture: Capture | None = None
-        with tempfile.TemporaryDirectory(prefix="stemforge-shot-") as scratch:
+        with tempfile.TemporaryDirectory(prefix="warblekit-shot-") as scratch:
             path = Path(scratch) / "window.ppm"
             try:
                 web_capture = capture(window, path)
@@ -905,7 +905,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--size", action="append", help="repeatable: WxH, default, or maximized")
     parser.add_argument("--condition", action="append", choices=CONDITION_ORDER, help="repeatable")
     parser.add_argument(
-        "--home", type=Path, default=Path(tempfile.gettempdir()) / "stemforge-window-measurement"
+        "--home", type=Path, default=Path(tempfile.gettempdir()) / "warblekit-window-measurement"
     )
     parser.add_argument(
         "--tracks",

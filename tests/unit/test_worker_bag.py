@@ -16,7 +16,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from stemforge.workers.separation import (
+from warblekit.workers.separation import (
     _bag_weights,
     _Block,
     _load_bag,

@@ -16,7 +16,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from stemforge.integration import linux_speech
+from warblekit.integration import linux_speech
 
 pytestmark = pytest.mark.unit
 
@@ -68,7 +68,7 @@ def test_disabling_the_bridge_closes_its_sender(
 ) -> None:
     start_args: dict[str, object] = {"func": linux_speech.receive_announcements}
     monkeypatch.setattr(linux_speech, "_is_linux", lambda: True)
-    monkeypatch.setattr(linux_speech, "_new_address", lambda: "\0stemforge-test")
+    monkeypatch.setattr(linux_speech, "_new_address", lambda: "\0warblekit-test")
     monkeypatch.setattr(
         linux_speech,
         "_Sender",
@@ -77,7 +77,7 @@ def test_disabling_the_bridge_closes_its_sender(
 
     linux_speech.configure_speech(start_args, enabled=True)
     assert start_args["func"] is linux_speech.receive_announcements
-    assert start_args["args"] == ("\0stemforge-test",)
+    assert start_args["args"] == ("\0warblekit-test",)
     linux_speech.configure_speech(start_args, enabled=False)
     assert start_args == {}
 
@@ -96,7 +96,7 @@ def test_a_sender_failure_falls_back_to_aria_without_a_receiver(
 ) -> None:
     start_args: dict[str, object] = {"func": linux_speech.receive_announcements}
     monkeypatch.setattr(linux_speech, "_is_linux", lambda: True)
-    monkeypatch.setattr(linux_speech, "_new_address", lambda: "\0stemforge-test")
+    monkeypatch.setattr(linux_speech, "_new_address", lambda: "\0warblekit-test")
 
     def no_af_unix(address: str) -> object:
         raise AttributeError("module 'socket' has no attribute 'AF_UNIX'")
@@ -115,7 +115,7 @@ def test_the_receiver_returns_quietly_without_gtk(
     monkeypatch.setattr(linux_speech, "_is_linux", lambda: True)
     monkeypatch.setattr(linux_speech, "_load_gtk", lambda: None)
 
-    linux_speech.receive_announcements("\0stemforge-test")
+    linux_speech.receive_announcements("\0warblekit-test")
 
 
 def test_the_main_loop_dispatcher_emits_atk_notifications() -> None:
@@ -194,7 +194,7 @@ def test_configured_sender_reaches_the_receiver_over_an_abstract_socket() -> Non
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="abstract Unix sockets")
 def test_the_receiver_ignores_malformed_datagrams_and_stops_cleanly() -> None:
-    address = f"\0stemforge-test-{time.time_ns()}"
+    address = f"\0warblekit-test-{time.time_ns()}"
     received: list[tuple[str, bool]] = []
     stop = threading.Event()
     ready = threading.Event()

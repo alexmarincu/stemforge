@@ -4,7 +4,7 @@ status: accepted
 
 # One Source keeps one Separation, tagged with its model
 
-StemForge offers three Separation models — Standard, Fine-tuned, and Six stems — with different quality, speed, and Stem sets. A Source can still hold only one Separation. The committed set records the Separation model and its revision, and choosing a different model replaces the set only after an explicit confirmation. Render sets built on the replaced Separation become stale; they are marked, never deleted.
+Warblekit offers three Separation models — Standard, Fine-tuned, and Six stems — with different quality, speed, and Stem sets. A Source can still hold only one Separation. The committed set records the Separation model and its revision, and choosing a different model replaces the set only after an explicit confirmation. Render sets built on the replaced Separation become stale; they are marked, never deleted.
 
 **Considered options:** keeping one Separation per `(Source, model)`, like Render sets (rejected — the cache layout, eviction unit, Outputs versioning, and batch Export planning would all grow a second dimension, and Pitch Render would have to answer "which Separation does this set belong to" for every request); keeping a bounded history of replaced Separations (rejected — the Cache is a rebuildable store, not a project library, and nothing else in it keeps superseded versions); replacing silently (rejected — a user who compares models would lose the set they were listening to without being told).
 

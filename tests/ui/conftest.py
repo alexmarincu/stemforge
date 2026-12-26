@@ -10,7 +10,7 @@ import settings_about_harness as dialog_switches
 import test_mixer_flow as mixer_flow
 from media_fake import FakeMedia
 
-from stemforge.integration import linux_speech
+from warblekit.integration import linux_speech
 
 
 @pytest.fixture

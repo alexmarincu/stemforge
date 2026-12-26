@@ -23,7 +23,7 @@ on:
       - scripts/release_assets.py
       - scripts/release_notes.py
       - scripts/verify-release.sh
-      - src/stemforge/__init__.py
+      - src/warblekit/__init__.py
       - tests/unit/test_release_pipeline.py
       - tests/unit/test_notices.py
       - .github/workflows/release.yml
@@ -70,9 +70,9 @@ jobs:
       - name: Build and verify the third-party corresponding-source bundle
         run: |
           set -euo pipefail
-          version="$(uv run --frozen python -c 'import stemforge; print(stemforge.__version__)')"
+          version="$(uv run --frozen python -c 'import warblekit; print(warblekit.__version__)')"
           mkdir -p build/sources-cache dist
-          output="dist/StemForge-${version}-third-party-sources.tar.zst"
+          output="dist/Warblekit-${version}-third-party-sources.tar.zst"
           uv run --no-project --python 3.14 python scripts/fetch_sources.py \
             --lock packaging/vendor.lock.json \
             --sources-md packaging/vendor/SOURCES.md \

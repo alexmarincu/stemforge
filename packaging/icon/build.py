@@ -1,4 +1,4 @@
-"""Rebuild ``src/stemforge/assets/stemforge.ico`` from the Badge sources.
+"""Rebuild ``src/warblekit/assets/warblekit.ico`` from the Badge sources.
 
 The 16, 20, and 24 px frames are hand-hinted so the four bars land on whole
 pixels; 32, 40, and 48 are exact 2x copies of them, because Windows loads one
@@ -18,9 +18,9 @@ import tempfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-ASSETS = REPO_ROOT / "src" / "stemforge" / "assets"
-ICON = ASSETS / "stemforge.ico"
-VECTOR = ASSETS / "stemforge.svg"
+ASSETS = REPO_ROOT / "src" / "warblekit" / "assets"
+ICON = ASSETS / "warblekit.ico"
+VECTOR = ASSETS / "warblekit.svg"
 HINTED = {
     16: Path(__file__).with_name("badge-16.svg"),
     20: Path(__file__).with_name("badge-20.svg"),

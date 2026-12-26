@@ -180,7 +180,7 @@ are **„…“**. Technical units and symbols keep their invariant form: `MB`, 
 
 ## Stays English
 
-Product and vendor names (**StemForge**, **yt-dlp**, **yt-dlp-ejs**, **Deno**,
+Product and vendor names (**Warblekit**, **yt-dlp**, **yt-dlp-ejs**, **Deno**,
 **Demucs**, **htdemucs**, **Rubber Band**, **FFmpeg**, **WebKitGTK**, **GTK**,
 **GStreamer**, **WebView2**, **YouTube**); audio formats and technical units
 (**WAV**, **FLAC**, **MP3**, **M4A**, **CPU**, **glibc**); command lines and

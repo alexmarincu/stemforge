@@ -33,12 +33,12 @@ from test_mixer_flow import _open_page as open_mixer_page
 from test_mixer_flow import _select_track as select_mixer_track
 from waits import NOT_SEE_RETRIES, SEE_RETRIES, finish_jobs, poll_page, settle_ui, wait_until
 
-from stemforge import errors, i18n
-from stemforge.errors import StemForgeError
-from stemforge.pipeline import export_job
-from stemforge.ui import page, semantics
-from stemforge.ui.components.export import SaveOriginalFailure, SaveOriginalSpec
-from stemforge.ui.failure import JobFailure
+from warblekit import errors, i18n
+from warblekit.errors import WarblekitError
+from warblekit.pipeline import export_job
+from warblekit.ui import page, semantics
+from warblekit.ui.components.export import SaveOriginalFailure, SaveOriginalSpec
+from warblekit.ui.failure import JobFailure
 
 pytestmark = pytest.mark.ui
 
@@ -100,7 +100,7 @@ def _fail_native_dialog(
     message: str,
 ) -> None:
     async def fail(**_kwargs: object) -> None:
-        raise StemForgeError(errors.INTERNAL_UNEXPECTED, message)
+        raise WarblekitError(errors.INTERNAL_UNEXPECTED, message)
 
     monkeypatch.setattr(target, method, fail)
 
@@ -624,7 +624,7 @@ async def test_save_original_choose_location_errors_restore_focus(
         export_harness.save_backend.results = [str(export_harness.root / "Song.wav")]
 
         def fail_submit(*_args: object, **_kwargs: object) -> str:
-            raise StemForgeError(errors.INTERNAL_UNEXPECTED, "submit failed")
+            raise WarblekitError(errors.INTERNAL_UNEXPECTED, "submit failed")
 
         monkeypatch.setattr(export_harness.service, "submit_save_original", fail_submit)
         recorded.clear()

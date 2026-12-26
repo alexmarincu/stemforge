@@ -1,4 +1,4 @@
-# Curated notices for everything StemForge conveys that is not a Python wheel.
+# Curated notices for everything Warblekit conveys that is not a Python wheel.
 #
 # `scripts/generate_notices.py` merges these entries with `uv.lock` and the
 # build virtualenv's dist-info. Versions for vendored executables come from
@@ -70,7 +70,7 @@ Rubber Band 4.0.0 is built from tag `v4.0.0` (commit
 Only the command-line tool is shipped; it statically contains `librubberband`
 and dynamically links the co-located `libsndfile`. The Meson configure line is
 recorded in `LICENSES/rubberband/BUILDINFO.txt`. Used under the "or later"
-option of GPL-2.0, which is compatible with StemForge's GPL-3.0-only licence.
+option of GPL-2.0, which is compatible with Warblekit's GPL-3.0-only licence.
 """
 
 [[component]]
@@ -120,7 +120,7 @@ notice = """
 `yt-dlp` (Unlicense) performs the YouTube download and `yt-dlp-ejs` (Unlicense
 AND MIT AND ISC) provides the JavaScript challenge solver, which runs on the
 bundled Deno. Both ship as Python wheels inside the frozen payload; neither
-contacts a StemForge server and neither is updated at runtime.
+contacts a Warblekit server and neither is updated at runtime.
 """
 
 [[component]]
@@ -168,7 +168,7 @@ homepage = "https://www.python.org/"
 source = "https://github.com/python/cpython/tree/{python}"
 texts = ["PSF-2.0"]
 notice = """
-StemForge's frozen payload embeds CPython {python} under the Python Software
+Warblekit's frozen payload embeds CPython {python} under the Python Software
 Foundation License 2.0. The Windows runtime also conveys OpenSSL
 (`libssl`/`libcrypto`, Apache-2.0) and the Microsoft Visual C++ runtime, which
 are noticed below.
@@ -224,7 +224,7 @@ The Linux PyTorch and NumPy wheels convey `libgomp`, `libgfortran`, and
 `libquadmath` from the GCC runtime. They are covered by GPL-3.0-or-later with
 the GCC Runtime Library Exception 3.1 and are treated as System Libraries under
 GPLv3 section 1: they are noticed here and excluded from the Corresponding
-Source bundle. StemForge deliberately does not bundle `libstdc++.so.6` or
+Source bundle. Warblekit deliberately does not bundle `libstdc++.so.6` or
 `libgcc_s.so.1`: host WebKitGTK/ICU must resolve their C++ ABI against the
 distribution's runtime. If you believe a stricter offer is required, contact us
 through the source offer.
@@ -271,7 +271,7 @@ source = "https://github.com/openssl/openssl"
 texts = ["Apache-2.0"]
 notice = """
 The Windows CPython runtime conveys OpenSSL (`libssl`/`libcrypto`) under
-Apache-2.0. It is part of the platform runtime, not StemForge's own code.
+Apache-2.0. It is part of the platform runtime, not Warblekit's own code.
 """
 
 [[component]]
@@ -285,8 +285,8 @@ source = "https://developer.microsoft.com/microsoft-edge/webview2/"
 notice = """
 The Windows installer and portable ZIP may convey Microsoft's unmodified
 WebView2 Evergreen Bootstrapper (about 2 MB). It is a Microsoft redistributable
-governed by Microsoft's terms, **not** by StemForge's GPL-3.0 licence, and is
-never signed with a StemForge certificate. The WebView2 Runtime itself is a
+governed by Microsoft's terms, **not** by Warblekit's GPL-3.0 licence, and is
+never signed with a Warblekit certificate. The WebView2 Runtime itself is a
 host dependency and is not bundled.
 """
 

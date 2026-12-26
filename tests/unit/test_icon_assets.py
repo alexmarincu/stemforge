@@ -14,7 +14,7 @@ from functools import cached_property
 
 import pytest
 
-from stemforge.platform import resources
+from warblekit.platform import resources
 
 pytestmark = pytest.mark.unit
 

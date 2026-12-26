@@ -17,21 +17,21 @@ import pytest
 from tests.unit.artifact_fixtures import commit_source as _commit_source
 from tests.unit.artifact_fixtures import file_entry as _entry
 
-from stemforge import errors
-from stemforge.application.collaborators.mix import MixPreviewService
-from stemforge.application.state import WorkspaceState
-from stemforge.application.views import (
+from warblekit import errors
+from warblekit.application.collaborators.mix import MixPreviewService
+from warblekit.application.state import WorkspaceState
+from warblekit.application.views import (
     MixerChannelState,
     MixerState,
     MixPreviewTarget,
 )
-from stemforge.artifacts import ArtifactStore
-from stemforge.domain.cancellation import CancelToken
-from stemforge.domain.models import OriginKind, Source, SourceMetadata, Track
-from stemforge.domain.roles import ALL_STEM_ROLES
-from stemforge.engines.media import MixFormat, MixResult, StemMixInput
-from stemforge.errors import StemForgeError
-from stemforge.platform.paths import AppPaths
+from warblekit.artifacts import ArtifactStore
+from warblekit.domain.cancellation import CancelToken
+from warblekit.domain.models import OriginKind, Source, SourceMetadata, Track
+from warblekit.domain.roles import ALL_STEM_ROLES
+from warblekit.engines.media import MixFormat, MixResult, StemMixInput
+from warblekit.errors import WarblekitError
+from warblekit.platform.paths import AppPaths
 
 pytestmark = pytest.mark.unit
 
@@ -45,7 +45,7 @@ SIX_STEMS = (*FOUR_STEMS, "guitar", "piano")
 def _ample_free_space(monkeypatch: pytest.MonkeyPatch) -> None:
     """The service's free-space check is pinned by its own test, not the host disk."""
     monkeypatch.setattr(
-        "stemforge.application.collaborators.mix.require_free_space",
+        "warblekit.application.collaborators.mix.require_free_space",
         lambda *_args, **_kwargs: None,
     )
 
@@ -229,7 +229,7 @@ def test_mute_wins_when_a_channel_carries_both_mute_and_solo() -> None:
 
 
 def test_a_mixer_channel_gain_stays_within_the_shared_range() -> None:
-    from stemforge.application.views import (
+    from warblekit.application.views import (
         MAX_MIXER_GAIN_DB,
         MIN_MIXER_GAIN_DB,
         MIXER_GAIN_STEP_DB,
@@ -530,9 +530,9 @@ def test_a_free_space_failure_keeps_the_previous_target(
     assert previous.status == "ready"
 
     def full(*_args: object, **_kwargs: object) -> None:
-        raise StemForgeError(errors.STORAGE_DISK_FULL, "not enough room")
+        raise WarblekitError(errors.STORAGE_DISK_FULL, "not enough room")
 
-    monkeypatch.setattr("stemforge.application.collaborators.mix.require_free_space", full)
+    monkeypatch.setattr("warblekit.application.collaborators.mix.require_free_space", full)
     louder = MixerState.neutral(FOUR_STEMS).with_channel("vocals", MixerChannelState(gain_db=6.0))
     service.request_mix_preview(track, "original", louder)
     target = _wait(service)
@@ -561,7 +561,7 @@ def test_a_failed_render_for_a_new_version_drops_the_previous_versions_mix(
     assert previous_path.is_file()
 
     def fail(*_args: object, **_kwargs: object) -> MixResult:
-        raise StemForgeError(errors.MEDIA_ENCODE_FAILED, "fake mix failure")
+        raise WarblekitError(errors.MEDIA_ENCODE_FAILED, "fake mix failure")
 
     monkeypatch.setattr(media, "mix_stems", fail)
     service.request_mix_preview(track, "render-stems", MixerState.neutral(FOUR_STEMS))
@@ -670,7 +670,7 @@ def test_a_failed_replacement_reports_the_peak_only_for_the_balance_that_measure
     assert _wait(service).status == "ready"
 
     def fail(*_args: object, **_kwargs: object) -> MixResult:
-        raise StemForgeError(errors.MEDIA_ENCODE_FAILED, "fake mix failure")
+        raise WarblekitError(errors.MEDIA_ENCODE_FAILED, "fake mix failure")
 
     monkeypatch.setattr(media, "mix_stems", fail)
     quieter = neutral.with_channel("vocals", MixerChannelState(gain_db=-6.0))

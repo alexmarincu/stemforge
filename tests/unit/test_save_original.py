@@ -9,19 +9,19 @@ from pathlib import Path
 
 import pytest
 
-from stemforge import errors
-from stemforge.artifacts import ArtifactStore
-from stemforge.domain.cancellation import CancelToken
-from stemforge.domain.models import JobKind, OriginKind
-from stemforge.errors import JobCancelled, StemForgeError
-from stemforge.jobs.job import JobContext
-from stemforge.pipeline import save_original_job
-from stemforge.pipeline.save_original_job import (
+from warblekit import errors
+from warblekit.artifacts import ArtifactStore
+from warblekit.domain.cancellation import CancelToken
+from warblekit.domain.models import JobKind, OriginKind
+from warblekit.errors import JobCancelled, WarblekitError
+from warblekit.jobs.job import JobContext
+from warblekit.pipeline import save_original_job
+from warblekit.pipeline.save_original_job import (
     NativeFile,
     require_native_file,
     run_save_original_job,
 )
-from stemforge.platform.paths import AppPaths
+from warblekit.platform.paths import AppPaths
 
 pytestmark = pytest.mark.unit
 
@@ -156,7 +156,7 @@ def test_a_missing_native_role_is_coded_missing_and_writes_nothing(tmp_path: Pat
     destination = tmp_path / "exports"
     destination.mkdir()
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         run_save_original_job(
             _context(),
             artifacts=store,
@@ -175,7 +175,7 @@ def test_a_youtube_source_is_coded_not_local(tmp_path: Path) -> None:
     store = _store(tmp_path)
     _commit_source(store, origin_kind=OriginKind.YOUTUBE)
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         require_native_file(store, SOURCE_ID)
 
     assert raised.value.code == errors.EXPORT_ORIGINAL_UNAVAILABLE
@@ -190,7 +190,7 @@ def test_a_changed_native_file_is_removed_before_the_final_name(tmp_path: Path) 
     destination = tmp_path / "exports"
     destination.mkdir()
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         run_save_original_job(
             _context(),
             artifacts=store,
@@ -212,7 +212,7 @@ def test_a_same_size_hash_mismatch_removes_the_partial(tmp_path: Path) -> None:
     destination = tmp_path / "exports"
     destination.mkdir()
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         run_save_original_job(
             _context(),
             artifacts=store,
@@ -234,7 +234,7 @@ def test_a_changed_size_is_caught_before_the_copy_starts(tmp_path: Path) -> None
     destination = tmp_path / "exports"
     destination.mkdir()
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         run_save_original_job(
             _context(),
             artifacts=store,
@@ -339,7 +339,7 @@ def test_a_full_destination_fails_before_any_file_is_written(
 
     def full(path: Path, needed: int, *, floor: int = 0) -> None:
         del path, needed, floor
-        raise StemForgeError(
+        raise WarblekitError(
             errors.STORAGE_DISK_FULL,
             "full",
             retryable=True,
@@ -348,7 +348,7 @@ def test_a_full_destination_fails_before_any_file_is_written(
 
     monkeypatch.setattr(save_original_job, "require_free_space", full)
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         run_save_original_job(
             _context(),
             artifacts=store,
@@ -366,7 +366,7 @@ def test_a_missing_native_file_is_coded_missing(tmp_path: Path) -> None:
     _commit_source(store)
     (store.sources_dir / SOURCE_ID / "native.flac").unlink()
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         require_native_file(store, SOURCE_ID)
 
     assert raised.value.detail == "missing"

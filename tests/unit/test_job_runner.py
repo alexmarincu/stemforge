@@ -17,9 +17,9 @@ from pathlib import Path
 
 import pytest
 
-from stemforge import errors
-from stemforge.errors import StemForgeError
-from stemforge.jobs import (
+from warblekit import errors
+from warblekit.errors import WarblekitError
+from warblekit.jobs import (
     Job,
     JobContext,
     JobKind,
@@ -27,8 +27,8 @@ from stemforge.jobs import (
     JobSnapshot,
     JobState,
 )
-from stemforge.logging_setup import JOB_LOG_MAX_AGE_DAYS, JOB_LOG_RETENTION, sweep_job_logs
-from stemforge.platform.paths import AppPaths
+from warblekit.logging_setup import JOB_LOG_MAX_AGE_DAYS, JOB_LOG_RETENTION, sweep_job_logs
+from warblekit.platform.paths import AppPaths
 
 pytestmark = pytest.mark.unit
 
@@ -312,7 +312,7 @@ def test_a_failed_job_is_coded_and_isolated_from_the_next_job(runner: JobRunner)
 
     def fail(ctx: JobContext) -> Mapping[str, str] | None:
         ctx.progress(0.4, stage="Decoding")
-        raise StemForgeError(
+        raise WarblekitError(
             errors.DECODE_FAILED,
             "ffmpeg could not decode the source",
             retryable=True,
@@ -345,7 +345,7 @@ def test_a_retryable_failure_is_not_automatically_retried(runner: JobRunner) -> 
         nonlocal runs
         with lock:
             runs += 1
-        raise StemForgeError(errors.DECODE_FAILED, "boom", retryable=True)
+        raise WarblekitError(errors.DECODE_FAILED, "boom", retryable=True)
 
     runner.start()
     job_id = runner.submit(_job(("retryable",), fail))

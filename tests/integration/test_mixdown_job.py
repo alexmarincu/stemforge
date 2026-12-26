@@ -1,7 +1,7 @@
 """Integration: the Mixdown Job through real FFmpeg and real manifests.
 
 Audio and cover fixtures are generated at test time; no binary media is
-committed. Every cache write stays under a ``STEMFORGE_HOME`` in ``tmp_path``;
+committed. Every cache write stays under a ``WARBLEKIT_HOME`` in ``tmp_path``;
 destination writes stay in the test's own directories.
 """
 
@@ -18,12 +18,12 @@ from pathlib import Path
 
 import pytest
 
-from stemforge import errors
-from stemforge.application import MixerState, ServiceEngines, WorkspaceService
-from stemforge.artifacts import ArtifactStore
-from stemforge.domain.cancellation import CancelToken
-from stemforge.domain.export_template import DEFAULT_EXPORT_FILENAME_TEMPLATE
-from stemforge.domain.models import (
+from warblekit import errors
+from warblekit.application import MixerState, ServiceEngines, WorkspaceService
+from warblekit.artifacts import ArtifactStore
+from warblekit.domain.cancellation import CancelToken
+from warblekit.domain.export_template import DEFAULT_EXPORT_FILENAME_TEMPLATE
+from warblekit.domain.models import (
     JobKind,
     JobState,
     OriginKind,
@@ -31,21 +31,21 @@ from stemforge.domain.models import (
     SourceMetadata,
     Track,
 )
-from stemforge.domain.section import Section
-from stemforge.domain.workspace import Workspace
-from stemforge.engines.media import ExportFormat, FfmpegTool, MixFormat
-from stemforge.errors import JobCancelled, StemForgeError
-from stemforge.jobs.job import JobContext
-from stemforge.jobs.runner import JobRunner
-from stemforge.pipeline import export_job, mix_source
-from stemforge.pipeline.mixdown_job import (
+from warblekit.domain.section import Section
+from warblekit.domain.workspace import Workspace
+from warblekit.engines.media import ExportFormat, FfmpegTool, MixFormat
+from warblekit.errors import JobCancelled, WarblekitError
+from warblekit.jobs.job import JobContext
+from warblekit.jobs.runner import JobRunner
+from warblekit.pipeline import export_job, mix_source
+from warblekit.pipeline.mixdown_job import (
     MixdownChannel,
     MixdownSnapshot,
     run_mixdown_job,
 )
-from stemforge.platform import binaries
-from stemforge.platform.paths import AppPaths
-from stemforge.settings import SettingsStore
+from warblekit.platform import binaries
+from warblekit.platform.paths import AppPaths
+from warblekit.settings import SettingsStore
 
 pytestmark = pytest.mark.integration
 
@@ -1088,7 +1088,7 @@ def test_a_destination_failure_removes_staging_and_the_partial(
 
     monkeypatch.setattr(export_job, "_commit_without_overwrite", fail_commit)
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         _mixdown(store, media, _snapshot(store), ExportFormat.WAV24, destination)
 
     assert raised.value.code == errors.EXPORT_WRITE_FAILED

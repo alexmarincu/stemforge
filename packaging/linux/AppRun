@@ -4,4 +4,4 @@
 set -eu
 
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-exec "$here/usr/lib/stemforge/run.sh" "$@"
+exec "$here/usr/lib/warblekit/run.sh" "$@"

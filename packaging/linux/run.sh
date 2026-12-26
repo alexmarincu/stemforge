@@ -18,8 +18,8 @@ if [ -d "$here/vendor/rubberband" ]; then
 fi
 
 # The browser escape hatch skips the native probe entirely.
-case "${STEMFORGE_BROWSER:-}" in
-    1 | true | TRUE | yes | YES | on | ON) exec "$here/StemForge" "$@" ;;
+case "${WARBLEKIT_BROWSER:-}" in
+    1 | true | TRUE | yes | YES | on | ON) exec "$here/Warblekit" "$@" ;;
 esac
 
 # Diagnostics and headless modes never open the workspace window. Run them
@@ -29,13 +29,13 @@ for argument in "$@"; do
         --self-test | --smoke-test | --smoke-separation | --smoke-pipeline | \
             --preflight | --worker | --import | --install-model | --report | \
             --help | -h)
-            exec "$here/StemForge" "$@"
+            exec "$here/Warblekit" "$@"
             ;;
     esac
 done
 
-if "$here/StemForge" --preflight --quiet; then
-    exec "$here/StemForge" "$@"
+if "$here/Warblekit" --preflight --quiet; then
+    exec "$here/Warblekit" "$@"
 else
     status=$?
 fi
@@ -45,7 +45,7 @@ case "$status" in
     *) exit "$status" ;;
 esac
 
-echo "StemForge: native window unavailable; starting in browser mode." >&2
-STEMFORGE_BROWSER=1
-export STEMFORGE_BROWSER
-exec "$here/StemForge" "$@"
+echo "Warblekit: native window unavailable; starting in browser mode." >&2
+WARBLEKIT_BROWSER=1
+export WARBLEKIT_BROWSER
+exec "$here/Warblekit" "$@"

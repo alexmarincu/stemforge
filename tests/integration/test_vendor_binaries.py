@@ -21,10 +21,10 @@ from pathlib import Path
 
 import pytest
 
-from stemforge.domain.cancellation import CancelToken
-from stemforge.engines.media import FfmpegTool
-from stemforge.engines.pitch import RubberBandEngine
-from stemforge.platform import binaries
+from warblekit.domain.cancellation import CancelToken
+from warblekit.engines.media import FfmpegTool
+from warblekit.engines.pitch import RubberBandEngine
+from warblekit.platform import binaries
 
 pytestmark = [
     pytest.mark.integration,

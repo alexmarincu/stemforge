@@ -8,10 +8,10 @@ from pathlib import Path
 
 import pytest
 
-from stemforge import errors
-from stemforge.platform import preflight
-from stemforge.platform.paths import AppPaths
-from stemforge.ui import formatting
+from warblekit import errors
+from warblekit.platform import preflight
+from warblekit.platform.paths import AppPaths
+from warblekit.ui import formatting
 
 
 def _check(
@@ -29,7 +29,7 @@ def _report(*checks: preflight.CheckResult, **kwargs: object) -> preflight.Prefl
 
 
 def _chrome() -> preflight.NativeChrome:
-    from stemforge import __main__ as entry
+    from warblekit import __main__ as entry
 
     return entry._native_chrome()
 
@@ -167,18 +167,18 @@ def test_report_file_is_written_with_the_same_json(tmp_path: Path) -> None:
 def test_fatal_message_body_and_copy_include_the_log_path() -> None:
     message = preflight.build_fatal_message(
         code=errors.PREFLIGHT_WINDOW_UNAVAILABLE,
-        sentence="StemForge needs GTK 3 and WebKitGTK 4.1 to open its window.",
+        sentence="Warblekit needs GTK 3 and WebKitGTK 4.1 to open its window.",
         fix_line="Install GTK 3 and WebKitGTK 4.1.",
-        log_path=Path("/logs/stemforge.log"),
+        log_path=Path("/logs/warblekit.log"),
         copy_text="{diagnostics}",
         chrome=_chrome(),
     )
 
-    assert message.title == "StemForge can't start"
+    assert message.title == "Warblekit can't start"
     assert message.body == (
-        "StemForge needs GTK 3 and WebKitGTK 4.1 to open its window.\n\n"
+        "Warblekit needs GTK 3 and WebKitGTK 4.1 to open its window.\n\n"
         "Install GTK 3 and WebKitGTK 4.1.\n\n"
-        f"Details: {Path('/logs/stemforge.log')}"
+        f"Details: {Path('/logs/warblekit.log')}"
     )
     assert message.code == errors.PREFLIGHT_WINDOW_UNAVAILABLE
     assert message.copy_text == "{diagnostics}"
@@ -188,8 +188,8 @@ def test_fatal_message_body_and_copy_include_the_log_path() -> None:
 def test_fatal_message_says_logs_are_unavailable_without_a_log() -> None:
     message = preflight.build_fatal_message(
         code=errors.PREFLIGHT_BUNDLE_DAMAGED,
-        sentence="StemForge is missing files from its installation.",
-        fix_line="Reinstall StemForge.",
+        sentence="Warblekit is missing files from its installation.",
+        fix_line="Reinstall Warblekit.",
         log_path=None,
         copy_text="json",
         chrome=_chrome(),
@@ -202,7 +202,7 @@ def test_fatal_message_says_logs_are_unavailable_without_a_log() -> None:
 def test_fatal_box_uses_the_injected_backend() -> None:
     message = preflight.build_fatal_message(
         code=errors.PREFLIGHT_PLATFORM_UNSUPPORTED,
-        sentence="StemForge runs on 64-bit Linux and 64-bit Windows.",
+        sentence="Warblekit runs on 64-bit Linux and 64-bit Windows.",
         fix_line="Use a supported system.",
         log_path=None,
         copy_text="diagnostics",
@@ -215,7 +215,7 @@ def test_fatal_box_uses_the_injected_backend() -> None:
 
     preflight.show_fatal_message(message, backend=backend)
 
-    assert calls == [("StemForge can't start", message.body, "diagnostics")]
+    assert calls == [("Warblekit can't start", message.body, "diagnostics")]
 
 
 @pytest.mark.unit
@@ -229,8 +229,8 @@ def test_already_running_message_uses_the_injected_backend() -> None:
 
     assert calls == [
         (
-            "StemForge is already running",
-            "StemForge is already running. Only one copy can run at a time.",
+            "Warblekit is already running",
+            "Warblekit is already running. Only one copy can run at a time.",
             None,
         )
     ]
@@ -240,15 +240,15 @@ def test_already_running_message_uses_the_injected_backend() -> None:
 def test_the_english_catalog_supplies_the_native_chrome() -> None:
     chrome = _chrome()
 
-    assert chrome.fatal_title == "StemForge can't start"
+    assert chrome.fatal_title == "Warblekit can't start"
     assert chrome.details_label == "Details:"
     assert chrome.logs_unavailable == "Logs are unavailable."
     assert chrome.copy_details_label == "Copy details"
     assert chrome.ok_label == "OK"
-    assert chrome.already_running_title == "StemForge is already running"
+    assert chrome.already_running_title == "Warblekit is already running"
     assert (
         chrome.already_running_body
-        == "StemForge is already running. Only one copy can run at a time."
+        == "Warblekit is already running. Only one copy can run at a time."
     )
 
 
@@ -256,17 +256,17 @@ def test_the_english_catalog_supplies_the_native_chrome() -> None:
 def test_a_romanian_startup_translates_the_native_chrome_but_not_report_messages(
     app_paths: AppPaths, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from stemforge import __main__ as entry
-    from stemforge import i18n
+    from warblekit import __main__ as entry
+    from warblekit import i18n
 
     i18n.set_language("ro", system_locale="ro_RO.UTF-8")
     chrome = entry._native_chrome()
 
-    assert chrome.fatal_title == "StemForge nu poate porni"
+    assert chrome.fatal_title == "Warblekit nu poate porni"
     assert chrome.details_label == "Detalii:"
     assert chrome.logs_unavailable == "Jurnalele nu sunt disponibile."
     assert chrome.copy_details_label == "Copiază detaliile"
-    assert chrome.already_running_title == "StemForge rulează deja"
+    assert chrome.already_running_title == "Warblekit rulează deja"
     assert "o singură copie" in chrome.already_running_body
 
     running: list[tuple[str, str, str | None]] = []
@@ -294,7 +294,7 @@ def test_a_romanian_startup_translates_the_native_chrome_but_not_report_messages
     entry._show_fatal(report, app_paths, diagnostics="english diagnostics")
 
     assert "gi is missing" in preflight.format_human(report)
-    assert shown[0].title == "StemForge nu poate porni"
+    assert shown[0].title == "Warblekit nu poate porni"
     assert shown[0].chrome.ok_label == "OK"
     assert shown[0].chrome.copy_details_label == "Copiază detaliile"
     assert shown[0].copy_text == "english diagnostics"
@@ -303,28 +303,28 @@ def test_a_romanian_startup_translates_the_native_chrome_but_not_report_messages
 @pytest.mark.unit
 def test_fatal_message_accepts_translated_chrome() -> None:
     chrome = preflight.NativeChrome(
-        fatal_title="StemForge nu poate porni",
+        fatal_title="Warblekit nu poate porni",
         details_label="Detalii:",
         logs_unavailable="Jurnalele nu sunt disponibile.",
         copy_details_label="Copiază detaliile",
         ok_label="OK",
-        already_running_title="StemForge rulează deja",
-        already_running_body="StemForge rulează deja. O singură copie poate rula.",
+        already_running_title="Warblekit rulează deja",
+        already_running_body="Warblekit rulează deja. O singură copie poate rula.",
     )
     message = preflight.build_fatal_message(
         code=errors.PREFLIGHT_WINDOW_UNAVAILABLE,
-        sentence="StemForge are nevoie de GTK 3.",
+        sentence="Warblekit are nevoie de GTK 3.",
         fix_line="Instalează GTK 3.",
-        log_path=Path("/logs/stemforge.log"),
+        log_path=Path("/logs/warblekit.log"),
         copy_text="diagnostic",
         chrome=chrome,
     )
 
-    assert message.title == "StemForge nu poate porni"
+    assert message.title == "Warblekit nu poate porni"
     assert message.body == (
-        "StemForge are nevoie de GTK 3.\n\n"
+        "Warblekit are nevoie de GTK 3.\n\n"
         "Instalează GTK 3.\n\n"
-        f"Detalii: {Path('/logs/stemforge.log')}"
+        f"Detalii: {Path('/logs/warblekit.log')}"
     )
 
     without_log = preflight.build_fatal_message(
@@ -341,12 +341,12 @@ def test_fatal_message_accepts_translated_chrome() -> None:
 @pytest.mark.unit
 def test_already_running_accepts_translated_chrome() -> None:
     chrome = preflight.NativeChrome(
-        fatal_title="StemForge nu poate porni",
+        fatal_title="Warblekit nu poate porni",
         details_label="Detalii:",
         logs_unavailable="Jurnalele nu sunt disponibile.",
         copy_details_label="Copiază detaliile",
         ok_label="OK",
-        already_running_title="StemForge rulează deja",
+        already_running_title="Warblekit rulează deja",
         already_running_body="O singură copie poate rula.",
     )
     calls: list[tuple[str, str, str | None]] = []
@@ -356,7 +356,7 @@ def test_already_running_accepts_translated_chrome() -> None:
 
     preflight.show_already_running(backend=backend, chrome=chrome)
 
-    assert calls == [("StemForge rulează deja", "O singură copie poate rula.", None)]
+    assert calls == [("Warblekit rulează deja", "O singură copie poate rula.", None)]
 
 
 @pytest.mark.unit
@@ -364,12 +364,12 @@ def test_fatal_box_passes_translated_button_labels_to_gtk(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     chrome = preflight.NativeChrome(
-        fatal_title="StemForge nu poate porni",
+        fatal_title="Warblekit nu poate porni",
         details_label="Detalii:",
         logs_unavailable="Jurnalele nu sunt disponibile.",
         copy_details_label="Copiază detaliile",
         ok_label="Bine",
-        already_running_title="StemForge rulează deja",
+        already_running_title="Warblekit rulează deja",
         already_running_body="O singură copie poate rula.",
     )
     message = preflight.build_fatal_message(
@@ -402,7 +402,7 @@ def test_fatal_box_passes_translated_button_labels_to_gtk(
 
     assert calls == [
         (
-            "StemForge nu poate porni",
+            "Warblekit nu poate porni",
             message.body,
             "diagnostic",
             "Copiază detaliile",
@@ -415,8 +415,8 @@ def test_fatal_box_passes_translated_button_labels_to_gtk(
 def test_main_resolves_the_fatal_chrome_through_the_catalog(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    from stemforge import __main__ as entry
-    from stemforge import i18n
+    from warblekit import __main__ as entry
+    from warblekit import i18n
 
     report = _report(
         _check("window", status=preflight.STATUS_FAIL, message="gi is missing", fatal=True),
@@ -440,20 +440,20 @@ def test_main_resolves_the_fatal_chrome_through_the_catalog(
 @pytest.mark.unit
 def test_fatal_copy_matches_the_catalogue_exactly() -> None:
     window = formatting.fatal_copy(errors.PREFLIGHT_WINDOW_UNAVAILABLE)
-    storage = formatting.fatal_copy(errors.PREFLIGHT_STORAGE_UNWRITABLE, path="/tmp/stemforge")
+    storage = formatting.fatal_copy(errors.PREFLIGHT_STORAGE_UNWRITABLE, path="/tmp/warblekit")
     bundle = formatting.fatal_copy(errors.PREFLIGHT_BUNDLE_DAMAGED)
     webview = formatting.fatal_copy(errors.PREFLIGHT_WEBVIEW2_MISSING)
     platform = formatting.fatal_copy(errors.PREFLIGHT_PLATFORM_UNSUPPORTED)
 
-    assert window.headline == "StemForge needs GTK 3 and WebKitGTK 4.1 to open its window."
+    assert window.headline == "Warblekit needs GTK 3 and WebKitGTK 4.1 to open its window."
     assert "libwebkit2gtk-4.1-0" in window.action
-    assert storage.headline == "StemForge can't write to /tmp/stemforge."
-    assert "STEMFORGE_HOME" in storage.action
-    assert bundle.headline == "StemForge is missing files from its installation."
+    assert storage.headline == "Warblekit can't write to /tmp/warblekit."
+    assert "WARBLEKIT_HOME" in storage.action
+    assert bundle.headline == "Warblekit is missing files from its installation."
     assert "extract the archive again" in bundle.action
-    assert webview.headline == "StemForge needs the Microsoft Edge WebView2 Runtime."
+    assert webview.headline == "Warblekit needs the Microsoft Edge WebView2 Runtime."
     assert "developer.microsoft.com/microsoft-edge/webview2" in webview.action
-    assert platform.headline == "StemForge runs on 64-bit Linux and 64-bit Windows."
+    assert platform.headline == "Warblekit runs on 64-bit Linux and 64-bit Windows."
     assert "glibc 2.35" in platform.action
 
 
@@ -1040,7 +1040,7 @@ def test_resources_below_the_disk_floor_still_do_not_fail(app_paths: AppPaths) -
 def test_cli_json_prints_the_schema_and_reports_the_exit_code(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from stemforge import __main__ as entry
+    from warblekit import __main__ as entry
 
     report = _report(
         _check("platform"),
@@ -1063,11 +1063,11 @@ def test_preflight_stdout_stays_english_when_the_interface_is_romanian(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    from stemforge import __main__ as entry
-    from stemforge.settings import SettingsStore
+    from warblekit import __main__ as entry
+    from warblekit.settings import SettingsStore
 
     home = tmp_path / "home"
-    monkeypatch.setenv("STEMFORGE_HOME", str(home))
+    monkeypatch.setenv("WARBLEKIT_HOME", str(home))
     SettingsStore(AppPaths.from_environment().ensure()).set_language("ro")
     report = _report(
         _check("platform"),
@@ -1083,18 +1083,18 @@ def test_preflight_stdout_stays_english_when_the_interface_is_romanian(
     assert entry.main(["--preflight"]) == preflight.EXIT_WINDOW_UNAVAILABLE
 
     out = capsys.readouterr().out
-    assert "StemForge needs GTK 3 and WebKitGTK 4.1 to open its window." in out
-    assert "StemForge necesită GTK 3" not in out
+    assert "Warblekit needs GTK 3 and WebKitGTK 4.1 to open its window." in out
+    assert "Warblekit necesită GTK 3" not in out
     assert len(shown) == 1
-    assert shown[0].title == "StemForge nu poate porni"
-    assert "StemForge necesită GTK 3 și WebKitGTK 4.1" in shown[0].body
+    assert shown[0].title == "Warblekit nu poate porni"
+    assert "Warblekit necesită GTK 3 și WebKitGTK 4.1" in shown[0].body
 
 
 @pytest.mark.unit
 def test_cli_degraded_preview_exits_four_and_prints_the_hint(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from stemforge import __main__ as entry
+    from warblekit import __main__ as entry
 
     report = _report(
         _check("platform"),
@@ -1116,14 +1116,14 @@ def test_cli_degraded_preview_exits_four_and_prints_the_hint(
 
 
 @pytest.mark.unit
-def test_cli_turns_an_unwritable_stemforge_home_into_exit_six(
+def test_cli_turns_an_unwritable_warblekit_home_into_exit_six(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from stemforge import __main__ as entry
+    from warblekit import __main__ as entry
 
     home = tmp_path / "blocked"
     home.write_text("", encoding="utf-8")
-    monkeypatch.setenv("STEMFORGE_HOME", str(home))
+    monkeypatch.setenv("WARBLEKIT_HOME", str(home))
     shown: list[preflight.FatalMessage] = []
     monkeypatch.setattr(
         entry.preflight, "show_fatal_message", lambda message, **k: shown.append(message)
@@ -1134,7 +1134,7 @@ def test_cli_turns_an_unwritable_stemforge_home_into_exit_six(
     assert code == preflight.EXIT_STORAGE_UNWRITABLE
     assert len(shown) == 1
     assert str(home) in shown[0].body
-    assert "STEMFORGE_HOME" in shown[0].body
+    assert "WARBLEKIT_HOME" in shown[0].body
     assert capsys.readouterr().out == ""
 
 
@@ -1142,7 +1142,7 @@ def test_cli_turns_an_unwritable_stemforge_home_into_exit_six(
 def test_cli_human_output_is_one_line_per_check(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from stemforge import __main__ as entry
+    from warblekit import __main__ as entry
 
     report = _report(_check("platform"), _check("window"))
     monkeypatch.setattr(entry.preflight, "run_preflight", lambda *a, **k: report)
@@ -1158,7 +1158,7 @@ def test_cli_human_output_is_one_line_per_check(
 def test_cli_writes_the_report_file(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from stemforge import __main__ as entry
+    from warblekit import __main__ as entry
 
     report = _report(_check("platform"))
     target = tmp_path / "preflight.json"
@@ -1175,7 +1175,7 @@ def test_cli_writes_the_report_file(
 def test_fatal_cli_writes_the_report_before_the_box_and_copies_diagnostics(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from stemforge import __main__ as entry
+    from warblekit import __main__ as entry
 
     report = _report(
         _check("platform"),
@@ -1202,7 +1202,7 @@ def test_fatal_cli_writes_the_report_before_the_box_and_copies_diagnostics(
         "warnings",
     ]
     assert len(shown) == 1
-    assert shown[0].copy_text.startswith("StemForge ")
+    assert shown[0].copy_text.startswith("Warblekit ")
     assert "--- app log (last 200 lines) ---" in shown[0].copy_text
     assert capsys.readouterr().out == ""
 
@@ -1211,7 +1211,7 @@ def test_fatal_cli_writes_the_report_before_the_box_and_copies_diagnostics(
 def test_no_window_opens_on_a_fatal_preflight(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from stemforge import __main__ as entry
+    from warblekit import __main__ as entry
 
     report = _report(
         _check("window", status=preflight.STATUS_FAIL, message="gi is missing", fatal=True),
@@ -1231,8 +1231,8 @@ def test_no_window_opens_on_a_fatal_preflight(
     assert code == preflight.EXIT_WINDOW_UNAVAILABLE
     assert run_ui == []
     assert len(shown) == 1
-    assert shown[0].title == "StemForge can't start"
-    assert "StemForge needs GTK 3 and WebKitGTK 4.1" in shown[0].body
+    assert shown[0].title == "Warblekit can't start"
+    assert "Warblekit needs GTK 3 and WebKitGTK 4.1" in shown[0].body
     assert captured.out == ""
 
 
@@ -1240,12 +1240,12 @@ def test_no_window_opens_on_a_fatal_preflight(
 def test_a_configuration_failure_uses_the_saved_language_for_the_fatal_box(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from stemforge import __main__ as entry
-    from stemforge import i18n
-    from stemforge.settings import SettingsStore
+    from warblekit import __main__ as entry
+    from warblekit import i18n
+    from warblekit.settings import SettingsStore
 
     home = tmp_path / "home"
-    monkeypatch.setenv("STEMFORGE_HOME", str(home))
+    monkeypatch.setenv("WARBLEKIT_HOME", str(home))
     SettingsStore(AppPaths.from_environment().ensure()).set_language("en")
     monkeypatch.setattr(i18n, "system_locale", lambda: "ro_RO.UTF-8")
     shown: list[preflight.FatalMessage] = []
@@ -1258,18 +1258,18 @@ def test_a_configuration_failure_uses_the_saved_language_for_the_fatal_box(
 
     assert code == preflight.EXIT_STORAGE_UNWRITABLE
     assert len(shown) == 1
-    assert shown[0].title == "StemForge can't start"
-    assert shown[0].body.startswith("StemForge can't write to ")
+    assert shown[0].title == "Warblekit can't start"
+    assert shown[0].body.startswith("Warblekit can't write to ")
 
 
 @pytest.mark.unit
 def test_a_configuration_failure_falls_back_to_system_without_readable_settings(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from stemforge import __main__ as entry
-    from stemforge import i18n
+    from warblekit import __main__ as entry
+    from warblekit import i18n
 
-    monkeypatch.setenv("STEMFORGE_HOME", str(tmp_path / "empty-home"))
+    monkeypatch.setenv("WARBLEKIT_HOME", str(tmp_path / "empty-home"))
     monkeypatch.setattr(i18n, "system_locale", lambda: "ro_RO.UTF-8")
     shown: list[preflight.FatalMessage] = []
     monkeypatch.setattr(
@@ -1279,18 +1279,18 @@ def test_a_configuration_failure_falls_back_to_system_without_readable_settings(
     args = entry._build_parser().parse_args([])
     entry._configuration_failure(args, OSError("blocked"))
 
-    assert shown[0].title == "StemForge nu poate porni"
+    assert shown[0].title == "Warblekit nu poate porni"
 
 
 @pytest.mark.unit
 def test_second_instance_shows_the_native_message_and_exits_zero(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from stemforge import __main__ as entry
+    from warblekit import __main__ as entry
 
     shown: list[bool] = []
     run_ui: list[object] = []
-    monkeypatch.setattr("stemforge.platform.instance.InstanceLock.acquire", lambda self: False)
+    monkeypatch.setattr("warblekit.platform.instance.InstanceLock.acquire", lambda self: False)
     monkeypatch.setattr(entry.preflight, "show_already_running", lambda **k: shown.append(True))
     monkeypatch.setattr(entry, "_run_ui", lambda *a, **k: run_ui.append(object()) or 0)
 
@@ -1304,7 +1304,7 @@ def test_second_instance_shows_the_native_message_and_exits_zero(
 def test_missing_preview_only_degrades_a_normal_launch(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from stemforge import __main__ as entry
+    from warblekit import __main__ as entry
 
     report = _report(
         _check("platform"),
@@ -1326,7 +1326,7 @@ def test_missing_preview_only_degrades_a_normal_launch(
 def test_browser_mode_keeps_a_missing_native_window_from_blocking_the_launch(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from stemforge import __main__ as entry
+    from warblekit import __main__ as entry
 
     report = _report(
         _check("platform"),
@@ -1336,13 +1336,13 @@ def test_browser_mode_keeps_a_missing_native_window_from_blocking_the_launch(
         fail_on_degraded=False,
     )
     run_ui: list[preflight.PreflightReport] = []
-    monkeypatch.setenv("STEMFORGE_BROWSER", "1")
+    monkeypatch.setenv("WARBLEKIT_BROWSER", "1")
     monkeypatch.setattr(entry.preflight, "run_preflight", lambda *a, **k: report)
     monkeypatch.setattr(
         entry, "_run_ui", lambda paths, report, **kwargs: run_ui.append(report) or 0
     )
-    monkeypatch.setattr("stemforge.platform.instance.InstanceLock.acquire", lambda self: True)
-    monkeypatch.setattr("stemforge.platform.instance.InstanceLock.release", lambda self: None)
+    monkeypatch.setattr("warblekit.platform.instance.InstanceLock.acquire", lambda self: True)
+    monkeypatch.setattr("warblekit.platform.instance.InstanceLock.release", lambda self: None)
 
     assert entry.main([]) == preflight.EXIT_OK
     assert len(run_ui) == 1
@@ -1356,7 +1356,7 @@ def test_browser_mode_keeps_a_missing_native_window_from_blocking_the_launch(
 def test_browser_mode_never_hides_a_non_window_fatal(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from stemforge import __main__ as entry
+    from warblekit import __main__ as entry
 
     report = _report(
         _check("bundle", status=preflight.STATUS_FAIL, message="vendor is missing", fatal=True),
@@ -1364,14 +1364,14 @@ def test_browser_mode_never_hides_a_non_window_fatal(
     )
     shown: list[preflight.FatalMessage] = []
     run_ui: list[object] = []
-    monkeypatch.setenv("STEMFORGE_BROWSER", "1")
+    monkeypatch.setenv("WARBLEKIT_BROWSER", "1")
     monkeypatch.setattr(entry.preflight, "run_preflight", lambda *a, **k: report)
     monkeypatch.setattr(
         entry.preflight, "show_fatal_message", lambda message, **k: shown.append(message)
     )
     monkeypatch.setattr(entry, "_run_ui", lambda *a, **k: run_ui.append(object()) or 0)
-    monkeypatch.setattr("stemforge.platform.instance.InstanceLock.acquire", lambda self: True)
-    monkeypatch.setattr("stemforge.platform.instance.InstanceLock.release", lambda self: None)
+    monkeypatch.setattr("warblekit.platform.instance.InstanceLock.acquire", lambda self: True)
+    monkeypatch.setattr("warblekit.platform.instance.InstanceLock.release", lambda self: None)
 
     assert entry.main([]) == preflight.EXIT_BUNDLE_DAMAGED
     assert run_ui == []

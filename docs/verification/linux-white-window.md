@@ -39,7 +39,7 @@ recorded on the host after its session was unlocked.
 
 ## Decision
 
-StemForge sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` by default on Linux, under
+Warblekit sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` by default on Linux, under
 `setdefault`, so an explicit user value wins. The choice and its host scope are
 recorded in [ADR-0015](../adr/0015-linux-disables-the-webkit-dmabuf-renderer.md).
 
@@ -68,7 +68,7 @@ uv run python scripts/measure_window_rendering.py \
   --json /tmp/window.json --artifacts /tmp/window-shots
 ```
 
-The harness keeps its `STEMFORGE_HOME` under the system temp directory and drives
+The harness keeps its `WARBLEKIT_HOME` under the system temp directory and drives
 the real import dialog to put eight one-second tones into the session Workspace,
 because the Workspace is session-only and a clean launch is always empty. The
 default launch behaviour is unchanged; the harness supplies only the environment,
@@ -86,7 +86,7 @@ control is `no-guard`. The historical names stay in the tables they measured.
 | `shm-0` | `WEBKIT_DMABUF_RENDERER_FORCE_SHM=0` | The workaround removed. Zero replaces the default, so the variable is read by value. |
 | `disable-dmabuf` | `WEBKIT_DISABLE_DMABUF_RENDERER=1` | The renderer disabled through the documented user override; the workaround is still set by the app. |
 | `disable-dmabuf-only` | `WEBKIT_DMABUF_RENDERER_FORCE_SHM=0`, `WEBKIT_DISABLE_DMABUF_RENDERER=1` | What a default that stops forcing shared memory would leave behind: the renderer off and no forced value. |
-| `browser` | `STEMFORGE_BROWSER=1`, `BROWSER=/bin/true` | The same page in a Chromium app window, no WebKitGTK. The no-op browser command stops the app opening a tab in the maintainer's own session. |
+| `browser` | `WARBLEKIT_BROWSER=1`, `BROWSER=/bin/true` | The same page in a Chromium app window, no WebKitGTK. The no-op browser command stops the app opening a tab in the maintainer's own session. |
 
 Each cell samples six seconds at idle, 300 alternating wheel events over the
 track rail, and 24 window resizes back and forth by 160x120 with 120 ms between
@@ -226,7 +226,7 @@ configuration.
 | app, default, two tracks, picom glx | 547.7 ms | the xrender backend is not the cause |
 | app, `WEBKIT_DISABLE_COMPOSITING_MODE=1`, eight tracks | 574-1220 ms | disabling accelerated compositing is not the fix |
 
-The Chrome control started the app in browser mode (`STEMFORGE_BROWSER=1`,
+The Chrome control started the app in browser mode (`WARBLEKIT_BROWSER=1`,
 `BROWSER=/bin/true`) and opened `google-chrome-stable --app=http://127.0.0.1:8080
 --window-size=3640,1920` with a fresh profile. The minimal page is a frameless
 GTK window with one `WebKit2.WebView` loading a 292x59 hover row and a

@@ -12,8 +12,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from stemforge import errors
-from stemforge.application import (
+from warblekit import errors
+from warblekit.application import (
     ExportBatchItem,
     ExportBatchItemState,
     ExportBatchResult,
@@ -27,14 +27,14 @@ from stemforge.application import (
     ServiceEngines,
     WorkspaceService,
 )
-from stemforge.artifacts import ArtifactStore
-from stemforge.domain.cancellation import CancelToken
-from stemforge.domain.display import LabelRef
-from stemforge.domain.export_template import (
+from warblekit.artifacts import ArtifactStore
+from warblekit.domain.cancellation import CancelToken
+from warblekit.domain.display import LabelRef
+from warblekit.domain.export_template import (
     DEFAULT_EXPORT_FILENAME_TEMPLATE,
     ExportFilenameTemplateError,
 )
-from stemforge.domain.models import (
+from warblekit.domain.models import (
     JobKind,
     JobState,
     OriginKind,
@@ -42,25 +42,25 @@ from stemforge.domain.models import (
     SourceMetadata,
     Track,
 )
-from stemforge.domain.section import Section, section_length_samples
-from stemforge.domain.workspace import Workspace
-from stemforge.engines.media import CanonicalMetadata, ExportFormat, MediaInfo, MediaTool
-from stemforge.errors import StemForgeError
-from stemforge.jobs.job import Job, JobContext
-from stemforge.jobs.models import JobSnapshot
-from stemforge.pipeline.export_job import ExportTarget as ExportJobTarget
-from stemforge.pipeline.export_job import (
+from warblekit.domain.section import Section, section_length_samples
+from warblekit.domain.workspace import Workspace
+from warblekit.engines.media import CanonicalMetadata, ExportFormat, MediaInfo, MediaTool
+from warblekit.errors import WarblekitError
+from warblekit.jobs.job import Job, JobContext
+from warblekit.jobs.models import JobSnapshot
+from warblekit.pipeline.export_job import ExportTarget as ExportJobTarget
+from warblekit.pipeline.export_job import (
     english_target_label,
     resolve_export_target,
     run_export_job,
 )
-from stemforge.pipeline.export_names import (
+from warblekit.pipeline.export_names import (
     MAX_BASE_CHARS,
     MAX_FILENAME_BYTES,
     section_suffix,
 )
-from stemforge.platform.paths import AppPaths
-from stemforge.settings import SettingsStore
+from warblekit.platform.paths import AppPaths
+from warblekit.settings import SettingsStore
 
 pytestmark = pytest.mark.unit
 
@@ -775,7 +775,7 @@ def test_submit_export_refuses_a_target_that_does_not_belong_to_the_track(
         title=TITLE,
     )
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         service.submit_export(
             track,
             foreign,
@@ -792,7 +792,7 @@ def test_submit_export_needs_a_media_engine(tmp_path: Path) -> None:
     _commit_source(store)
     track = _add_track(store, workspace)
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         service.submit_export(track, "master", ExportFormat.WAV24, tmp_path / "exports")
 
     assert raised.value.code == errors.INTERNAL_UNEXPECTED
@@ -1047,7 +1047,7 @@ def test_submit_save_original_refuses_a_youtube_source_before_queueing(tmp_path:
     _commit_source(store, native=b"downloaded webm", origin_kind=OriginKind.YOUTUBE)
     track = _add_track(store, workspace)
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         service.submit_save_original(track, tmp_path)
 
     assert raised.value.code == errors.EXPORT_ORIGINAL_UNAVAILABLE
@@ -1060,7 +1060,7 @@ def test_submit_save_original_refuses_a_missing_native_file(tmp_path: Path) -> N
     _commit_source(store)
     track = _add_track(store, workspace)
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         service.submit_save_original(track, tmp_path)
 
     assert raised.value.code == errors.EXPORT_ORIGINAL_UNAVAILABLE
@@ -1242,8 +1242,8 @@ def test_a_custom_template_names_the_written_export(tmp_path: Path) -> None:
 def test_a_section_export_checks_free_space_for_the_section_length(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from stemforge.pipeline import export_job
-    from stemforge.pipeline.export_names import required_export_space
+    from warblekit.pipeline import export_job
+    from warblekit.pipeline.export_names import required_export_space
 
     store = ArtifactStore(AppPaths.for_home(tmp_path / "home").ensure())
     _commit_source(store)
@@ -1273,7 +1273,7 @@ def test_a_section_outside_the_target_is_rejected_before_writing(tmp_path: Path)
     destination = tmp_path / "exports"
     destination.mkdir()
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         _export_section(
             store,
             _SectionMedia(),
@@ -1334,7 +1334,7 @@ def test_a_tag_verification_failure_is_coded_and_leaves_no_file(tmp_path: Path) 
         update=update,
     )
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         run_export_job(
             context,
             artifacts=store,
@@ -1354,8 +1354,8 @@ def test_a_tag_verification_failure_is_coded_and_leaves_no_file(tmp_path: Path) 
 def test_mp3_verification_covers_every_tag_field_the_writer_writes(
     tmp_path: Path,
 ) -> None:
-    from stemforge.engines.media import CanonicalMetadata, MediaInfo
-    from stemforge.pipeline import export_job
+    from warblekit.engines.media import CanonicalMetadata, MediaInfo
+    from warblekit.pipeline import export_job
 
     metadata = CanonicalMetadata(
         title="Title",
@@ -1387,7 +1387,7 @@ def test_mp3_verification_covers_every_tag_field_the_writer_writes(
     media = Mock(spec=MediaTool)
     media.probe.return_value = info
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         export_job._verify_output(
             media,
             tmp_path / "out.mp3",
@@ -1544,7 +1544,7 @@ def test_submit_export_batch_forwards_the_full_plan_and_the_normalize_choice(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from stemforge.application.collaborators import export as export_collaborator
+    from warblekit.application.collaborators import export as export_collaborator
 
     service, store, runner, workspace = _service(tmp_path, media=object())
     _commit_source(store)
@@ -1691,7 +1691,7 @@ def test_a_queued_batch_keeps_the_template_frozen_at_submission(
 ) -> None:
     from types import SimpleNamespace
 
-    from stemforge.pipeline import export_batch_job
+    from warblekit.pipeline import export_batch_job
 
     class Probe:
         def probe(self, path: Path) -> MediaInfo:
@@ -1826,7 +1826,7 @@ def test_submit_export_batch_refuses_the_original_or_a_missing_target(
     destination = tmp_path / "exports"
     destination.mkdir()
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         service.submit_export_batch(
             track,
             "original",
@@ -1846,7 +1846,7 @@ def test_submit_export_batch_refuses_a_version_with_fewer_than_one_output(
     _commit_source(store)
     track = _add_track(store, workspace)
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         service.submit_export_batch(
             track,
             "original",
@@ -1904,7 +1904,7 @@ def test_a_batch_submission_without_media_is_coded_internal(tmp_path: Path) -> N
     _commit_separation(store)
     track = _add_track(store, workspace)
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         service.submit_export_batch(
             track,
             "original",
@@ -1922,10 +1922,10 @@ def test_the_batch_run_writes_outcomes_into_the_service_record(
 ) -> None:
     from types import SimpleNamespace
 
-    from stemforge.domain.cancellation import CancelToken
-    from stemforge.engines.media import MediaInfo
-    from stemforge.jobs.job import JobContext
-    from stemforge.pipeline import export_batch_job
+    from warblekit.domain.cancellation import CancelToken
+    from warblekit.engines.media import MediaInfo
+    from warblekit.jobs.job import JobContext
+    from warblekit.pipeline import export_batch_job
 
     class Probe:
         def probe(self, path: Path) -> MediaInfo:
@@ -2144,7 +2144,7 @@ def test_submitting_a_mixdown_refuses_an_empty_audible_set(tmp_path: Path) -> No
         ),
     )
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         service.submit_mixdown(track, muted, ExportFormat.WAV24, tmp_path / "dest")
 
     assert raised.value.code == errors.EXPORT_MIXDOWN_SILENT
@@ -2159,7 +2159,7 @@ def test_submitting_a_mixdown_requires_a_media_engine(tmp_path: Path) -> None:
     snapshot = service.freeze_mixdown(track, "original", _mixer(), None)
     assert snapshot is not None
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         service.submit_mixdown(track, snapshot, ExportFormat.WAV24, tmp_path / "dest")
 
     assert raised.value.code == errors.INTERNAL_UNEXPECTED

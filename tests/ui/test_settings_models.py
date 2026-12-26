@@ -38,12 +38,12 @@ from settings_about_harness import (
 )
 from waits import settle_ui, wait_until
 
-from stemforge import errors, i18n
-from stemforge.errors import StemForgeError
-from stemforge.jobs import Job, JobKind
-from stemforge.models import ModelSpec, ModelWeightFile
-from stemforge.ui import formatting
-from stemforge.ui.components import settings as settings_component
+from warblekit import errors, i18n
+from warblekit.errors import WarblekitError
+from warblekit.jobs import Job, JobKind
+from warblekit.models import ModelSpec, ModelWeightFile
+from warblekit.ui import formatting
+from warblekit.ui.components import settings as settings_component
 
 pytestmark = pytest.mark.ui
 
@@ -72,7 +72,7 @@ def _download_harness(
 
 
 def test_hiding_a_model_failure_clears_its_announcement_latch() -> None:
-    from stemforge.ui.announcements import AnnouncementLatch
+    from warblekit.ui.announcements import AnnouncementLatch
 
     class Failure:
         visible = True
@@ -216,8 +216,8 @@ async def test_opening_settings_never_re_hashes_model_weights(
     def unexpected(*args: object, **kwargs: object) -> None:
         raise AssertionError("opening Settings re-hashed the model weights")
 
-    monkeypatch.setattr("stemforge.models.store.sha256_file", unexpected)
-    monkeypatch.setattr("stemforge.models.store.ModelStore.verify", unexpected)
+    monkeypatch.setattr("warblekit.models.store.sha256_file", unexpected)
+    monkeypatch.setattr("warblekit.models.store.ModelStore.verify", unexpected)
 
     async for user, _workspace_page in open_page(harness):
         await open_settings(user)
@@ -498,7 +498,7 @@ async def test_a_repeated_synchronous_model_download_failure_is_announced_again(
     spoken: list[tuple[str, bool]],
 ) -> None:
     def fail_install(*args: object, **kwargs: object) -> str:
-        raise StemForgeError(
+        raise WarblekitError(
             errors.SEPARATION_MODEL_DOWNLOAD_FAILED,
             "injected download failure",
             detail="reason=offline",
@@ -652,7 +652,7 @@ async def test_a_permission_failure_keeps_the_installed_state_and_shows_details(
 
         await user.should_not_see(marker="settings-model-remove-dialog")
         await user.should_see(marker="settings-model-error-htdemucs")
-        await user.should_see("StemForge can't write to")
+        await user.should_see("Warblekit can't write to")
         assert (
             errors.STORAGE_PERMISSION_DENIED
             in only_element(user, "settings-model-error-details-htdemucs-code").text
@@ -714,7 +714,7 @@ async def test_a_partial_removal_shows_the_generic_failure_and_download_recovers
 
     def partial_delete() -> bool:
         store.path("vocals.safetensors").unlink()
-        raise StemForgeError(errors.SEPARATION_ENGINE_ERROR, "could not delete the cached model")
+        raise WarblekitError(errors.SEPARATION_ENGINE_ERROR, "could not delete the cached model")
 
     monkeypatch.setattr(store, "delete", partial_delete)
     try:
@@ -771,7 +771,7 @@ async def test_a_removal_failure_stays_visible_while_another_model_downloads(
     store.install_bytes(STANDARD_PAYLOAD)
 
     def denied() -> bool:
-        raise StemForgeError(errors.STORAGE_PERMISSION_DENIED, "could not delete the cached model")
+        raise WarblekitError(errors.STORAGE_PERMISSION_DENIED, "could not delete the cached model")
 
     monkeypatch.setattr(store, "delete", denied)
     try:

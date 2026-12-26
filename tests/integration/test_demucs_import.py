@@ -34,8 +34,8 @@ def test_demucs_api_imports_on_the_pinned_cpu_stack() -> None:
 def test_a_verified_local_bag_loads_without_the_hub() -> None:
     """A pinned model set loads from local files when a test home supplies one.
 
-    The suite redirects ``STEMFORGE_HOME`` to a temporary directory, so this
-    check reads an explicit ``STEMFORGE_TEST_MODEL_ROOT`` portable home instead.
+    The suite redirects ``WARBLEKIT_HOME`` to a temporary directory, so this
+    check reads an explicit ``WARBLEKIT_TEST_MODEL_ROOT`` portable home instead.
     Nightly can point it at the home its install step populated; without one the
     test is skipped rather than downloading.
     """
@@ -44,13 +44,13 @@ def test_a_verified_local_bag_loads_without_the_hub() -> None:
     from demucs.apply import BagOfModels
     from demucs.hf import load_safetensors_model
 
-    from stemforge.models import ModelStore, load_spec
-    from stemforge.platform.paths import AppPaths
-    from stemforge.workers.separation import _bag_weights
+    from warblekit.models import ModelStore, load_spec
+    from warblekit.platform.paths import AppPaths
+    from warblekit.workers.separation import _bag_weights
 
-    root = os.environ.get("STEMFORGE_TEST_MODEL_ROOT")
+    root = os.environ.get("WARBLEKIT_TEST_MODEL_ROOT")
     if not root:
-        pytest.skip("STEMFORGE_TEST_MODEL_ROOT is not set")
+        pytest.skip("WARBLEKIT_TEST_MODEL_ROOT is not set")
     paths = AppPaths.for_home(root)
     loaded = False
     for name in ("htdemucs", "htdemucs_ft", "htdemucs_6s"):

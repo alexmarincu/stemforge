@@ -14,9 +14,9 @@ from pathlib import Path
 
 import pytest
 
-from stemforge.artifacts import ArtifactStore, require_free_space
-from stemforge.errors import StemForgeError
-from stemforge.platform.paths import AppPaths
+from warblekit.artifacts import ArtifactStore, require_free_space
+from warblekit.errors import WarblekitError
+from warblekit.platform.paths import AppPaths
 
 
 def _entry(name: str, data: bytes, role: str | None = None) -> dict[str, object]:
@@ -100,8 +100,8 @@ def test_a_crash_between_stage_and_commit_leaves_no_visible_artifact(tmp_path: P
         import os
         import sys
 
-        from stemforge.artifacts import ArtifactStore
-        from stemforge.platform.paths import AppPaths
+        from warblekit.artifacts import ArtifactStore
+        from warblekit.platform.paths import AppPaths
 
         store = ArtifactStore(AppPaths.for_home(sys.argv[1]))
         staging = store.stage("crashed-job")
@@ -182,7 +182,7 @@ def test_remove_source_and_clear_cache_on_a_real_cache(tmp_path: Path) -> None:
 
 
 @pytest.mark.integration
-def test_stemforge_home_subprocess_writes_only_under_the_portable_root(tmp_path: Path) -> None:
+def test_warblekit_home_subprocess_writes_only_under_the_portable_root(tmp_path: Path) -> None:
     home = tmp_path / "portable"
     work = tmp_path / "work"
     work.mkdir()
@@ -190,8 +190,8 @@ def test_stemforge_home_subprocess_writes_only_under_the_portable_root(tmp_path:
         """
         import sys
 
-        from stemforge.artifacts import ArtifactStore
-        from stemforge.platform.paths import AppPaths
+        from warblekit.artifacts import ArtifactStore
+        from warblekit.platform.paths import AppPaths
 
         paths = AppPaths.from_environment()
         store = ArtifactStore(paths)
@@ -211,7 +211,7 @@ def test_stemforge_home_subprocess_writes_only_under_the_portable_root(tmp_path:
         """
     )
     env = os.environ.copy()
-    env["STEMFORGE_HOME"] = str(home)
+    env["WARBLEKIT_HOME"] = str(home)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
 
     result = subprocess.run(
@@ -238,7 +238,7 @@ def test_free_space_check_measures_the_real_cache_volume(tmp_path: Path) -> None
 
     require_free_space(paths.cache, free // 2, floor=0)
 
-    with pytest.raises(StemForgeError) as caught:
+    with pytest.raises(WarblekitError) as caught:
         require_free_space(paths.cache, 2 * free + 1, floor=0)
 
     assert caught.value.code == "storage.disk_full"

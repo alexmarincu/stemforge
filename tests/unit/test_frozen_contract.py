@@ -18,10 +18,10 @@ from pathlib import Path
 
 import pytest
 
-from stemforge.platform import binaries, resources
+from warblekit.platform import binaries, resources
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-SRC = PROJECT_ROOT / "src" / "stemforge"
+SRC = PROJECT_ROOT / "src" / "warblekit"
 HEAVY_MODULES = frozenset({"torch", "demucs"})
 SEPARATION_WORKER = SRC / "workers" / "separation.py"
 
@@ -123,11 +123,11 @@ def test_the_separation_worker_imports_torch_and_demucs_only_inside_run() -> Non
 @pytest.mark.unit
 def test_development_roots_are_the_package_and_the_repository() -> None:
     assert resources.is_frozen() is False
-    assert resources.data_root() == PROJECT_ROOT / "src" / "stemforge"
+    assert resources.data_root() == PROJECT_ROOT / "src" / "warblekit"
     assert resources.bundle_root() == PROJECT_ROOT
-    assert resources.assets_dir() == PROJECT_ROOT / "src" / "stemforge" / "assets"
+    assert resources.assets_dir() == PROJECT_ROOT / "src" / "warblekit" / "assets"
     assert resources.models_lock_path() == SRC / "models" / "models.lock.json"
-    assert (resources.assets_dir() / "stemforge.ico").is_file()
+    assert (resources.assets_dir() / "warblekit.ico").is_file()
     assert resources.models_lock_path().is_file()
 
 
@@ -137,13 +137,13 @@ def test_frozen_roots_come_from_meipass_and_the_executable(
 ) -> None:
     data_root = tmp_path / "_internal"
     (data_root / "assets").mkdir(parents=True)
-    (data_root / "assets" / "stemforge.ico").write_bytes(b"ico")
+    (data_root / "assets" / "warblekit.ico").write_bytes(b"ico")
     (data_root / "models").mkdir()
     (data_root / "models" / "models.lock.json").write_text("{}", encoding="utf-8")
 
     bundle_root = tmp_path / "bundle"
     bundle_root.mkdir()
-    executable = bundle_root / "StemForge"
+    executable = bundle_root / "Warblekit"
     executable.write_text("", encoding="utf-8")
 
     monkeypatch.setattr(sys, "frozen", True, raising=False)
@@ -167,13 +167,13 @@ def test_frozen_binaries_resolve_from_the_bundle_root(
     ffmpeg = bundle_root / "vendor" / "ffmpeg" / "ffmpeg"
     ffmpeg.parent.mkdir(parents=True)
     ffmpeg.write_text("", encoding="utf-8")
-    executable = bundle_root / "StemForge"
+    executable = bundle_root / "Warblekit"
     executable.write_text("", encoding="utf-8")
 
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(sys, "_MEIPASS", str(data_root), raising=False)
     monkeypatch.setattr(sys, "executable", str(executable))
-    monkeypatch.delenv("STEMFORGE_TEST_FFMPEG", raising=False)
+    monkeypatch.delenv("WARBLEKIT_TEST_FFMPEG", raising=False)
 
     assert binaries.find_vendor("ffmpeg/ffmpeg") == ffmpeg
 
@@ -186,13 +186,13 @@ def test_frozen_missing_binary_raises_bundle_damaged(
     data_root.mkdir()
     bundle_root = tmp_path / "bundle"
     bundle_root.mkdir()
-    executable = bundle_root / "StemForge"
+    executable = bundle_root / "Warblekit"
     executable.write_text("", encoding="utf-8")
 
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(sys, "_MEIPASS", str(data_root), raising=False)
     monkeypatch.setattr(sys, "executable", str(executable))
-    monkeypatch.delenv("STEMFORGE_TEST_FFMPEG", raising=False)
+    monkeypatch.delenv("WARBLEKIT_TEST_FFMPEG", raising=False)
 
     with pytest.raises(binaries.BundleDamagedError) as raised:
         binaries.find_vendor("ffmpeg/ffmpeg")
@@ -207,9 +207,9 @@ def test_development_binary_prefers_an_env_override(
 ) -> None:
     candidate = tmp_path / "ffmpeg"
     candidate.write_text("", encoding="utf-8")
-    monkeypatch.setenv("STEMFORGE_TEST_FFMPEG", str(candidate))
+    monkeypatch.setenv("WARBLEKIT_TEST_FFMPEG", str(candidate))
 
-    assert binaries.find_vendor("missing/tool", "STEMFORGE_TEST_FFMPEG") == candidate
+    assert binaries.find_vendor("missing/tool", "WARBLEKIT_TEST_FFMPEG") == candidate
 
 
 @pytest.mark.unit
@@ -219,7 +219,7 @@ def test_development_missing_binary_falls_back_to_path(
     def fake_which(name: str) -> str | None:
         return "/usr/bin/ffmpeg" if name == "ffmpeg" else None
 
-    monkeypatch.delenv("STEMFORGE_TEST_FFMPEG", raising=False)
+    monkeypatch.delenv("WARBLEKIT_TEST_FFMPEG", raising=False)
     # A developer checkout may carry an optional vendor/ tree; this test is
     # about the fallback when that tree is absent.
     monkeypatch.setattr(binaries, "bundle_root", lambda: tmp_path)
@@ -238,7 +238,7 @@ def test_worker_command_uses_the_frozen_flag_or_the_module_in_development(
     assert binaries.worker_command(argv) == [
         sys.executable,
         "-m",
-        "stemforge.workers.separation",
+        "warblekit.workers.separation",
         "--input",
         "in.wav",
         "--out",
@@ -268,7 +268,7 @@ def test_worker_command_requires_a_worker_name() -> None:
 @pytest.mark.unit
 def test_the_frozen_linux_spec_excludes_the_gstreamer_gi_namespaces() -> None:
     """A frozen Gst node adds pyi_rth_gstreamer, hiding host plugins from WebKit."""
-    spec = PROJECT_ROOT / "packaging" / "pyinstaller" / "stemforge_linux.spec"
+    spec = PROJECT_ROOT / "packaging" / "pyinstaller" / "warblekit_linux.spec"
     tree = ast.parse(spec.read_text(encoding="utf-8"))
     analysis = next(
         node
@@ -293,15 +293,15 @@ def test_the_frozen_linux_spec_excludes_the_gstreamer_gi_namespaces() -> None:
 
 @pytest.mark.unit
 def test_the_frozen_runtime_hook_guards_nicegui_imports(tmp_path: Path) -> None:
-    hook = PROJECT_ROOT / "packaging" / "pyinstaller" / "runtime-hooks" / "rthook_stemforge_env.py"
+    hook = PROJECT_ROOT / "packaging" / "pyinstaller" / "runtime-hooks" / "rthook_warblekit_env.py"
     script = "\n".join(
         [
             "import importlib.util",
             "import sys",
-            f"spec = importlib.util.spec_from_file_location('stemforge_rthook', {str(hook)!r})",
+            f"spec = importlib.util.spec_from_file_location('warblekit_rthook', {str(hook)!r})",
             "module = importlib.util.module_from_spec(spec)",
             "spec.loader.exec_module(module)",
-            "assert sys.stemforge_frozen_env_guard is True",
+            "assert sys.warblekit_frozen_env_guard is True",
             "try:",
             "    import nicegui",
             "except RuntimeError as exc:",
@@ -327,4 +327,4 @@ def test_the_frozen_runtime_hook_guards_nicegui_imports(tmp_path: Path) -> None:
     )
 
     assert result.returncode == 0, result.stderr
-    assert "GUARDED: StemForge frozen build:" in result.stdout
+    assert "GUARDED: Warblekit frozen build:" in result.stdout

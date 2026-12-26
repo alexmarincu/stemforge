@@ -5,15 +5,15 @@ Judgement calls only. Formatting, typing, and import direction are enforced by
 
 ## Copy
 
-- The English catalogue at `src/stemforge/i18n/catalogs/en.json` is the only
+- The English catalogue at `src/warblekit/i18n/catalogs/en.json` is the only
   source of user-visible copy. Use flat semantic message IDs and named
   placeholders; the page shell, components, preflight dialog chrome, and fatal
   message resolve keys at render time with `i18n.t`. No inline prose and no
   parallel English constant table.
-- `src/stemforge/i18n/catalogs/ro.json` translates every English key with the
+- `src/warblekit/i18n/catalogs/ro.json` translates every English key with the
   same named placeholders and the Romanian plural shape. English is the source
   locale and the per-key fallback.
-- `src/stemforge/ui/formatting.py` owns formatting helpers, the `(code, reason)`
+- `src/warblekit/ui/formatting.py` owns formatting helpers, the `(code, reason)`
   to catalogue-key mapping, sentence composition, and display-key realisation; it
   owns no prose. Views carry a stable `LabelRef` (`key` plus `context`), never a
   pre-rendered label. Job snapshots carry `CodedText` (`text`, `code`, `context`),

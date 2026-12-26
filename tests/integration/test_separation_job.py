@@ -21,24 +21,24 @@ from pathlib import Path
 
 import pytest
 
-from stemforge import errors
-from stemforge.artifacts import ArtifactStore
-from stemforge.domain.cancellation import CancelToken
-from stemforge.domain.models import JobKind
-from stemforge.domain.waveform import (
+from warblekit import errors
+from warblekit.artifacts import ArtifactStore
+from warblekit.domain.cancellation import CancelToken
+from warblekit.domain.models import JobKind
+from warblekit.domain.waveform import (
     WAVEFORM_BUCKET_COUNT,
     waveform_role,
     waveform_sidecar_name,
 )
-from stemforge.engines.media import FfmpegTool
-from stemforge.engines.separation import WorkerSeparationEngine
-from stemforge.errors import JobCancelled, StemForgeError
-from stemforge.jobs.job import JobContext
-from stemforge.models import ModelSpec, ModelStore, ModelWeightFile
-from stemforge.pipeline.separation_job import SeparationSet, run_separation_job
-from stemforge.pipeline.waveform import read_waveform_sidecar
-from stemforge.platform import binaries
-from stemforge.platform.paths import AppPaths
+from warblekit.engines.media import FfmpegTool
+from warblekit.engines.separation import WorkerSeparationEngine
+from warblekit.errors import JobCancelled, WarblekitError
+from warblekit.jobs.job import JobContext
+from warblekit.models import ModelSpec, ModelStore, ModelWeightFile
+from warblekit.pipeline.separation_job import SeparationSet, run_separation_job
+from warblekit.pipeline.waveform import read_waveform_sidecar
+from warblekit.platform import binaries
+from warblekit.platform.paths import AppPaths
 
 pytestmark = pytest.mark.integration
 
@@ -46,7 +46,7 @@ LOG = logging.getLogger("test.separation-job")
 FAKE_WORKER = Path(__file__).resolve().parents[1] / "fixtures" / "fake_separation_worker.py"
 STEMS = ("vocals", "drums", "bass", "other")
 NON_VOCAL = ("drums", "bass", "other")
-WEIGHTS = b"stemforge fake htdemucs weights for integration tests\n" * 4
+WEIGHTS = b"warblekit fake htdemucs weights for integration tests\n" * 4
 
 
 def _run(argv: Sequence[str | Path]) -> None:
@@ -196,7 +196,7 @@ def commit_source(store: ArtifactStore, canonical: Path, source_id: str = "src-s
             "kind": "source",
             "source_id": source_id,
             "created_at": datetime(2026, 11, 16, 12, 0, tzinfo=UTC).isoformat(),
-            "metadata": {"title": "Separation Fixture", "artist": "StemForge Tests"},
+            "metadata": {"title": "Separation Fixture", "artist": "Warblekit Tests"},
             "files": [entry(target, "canonical")],
         },
     )
@@ -249,7 +249,7 @@ def separate(
         source_id=source_id,
         threads=1,
         title="Separation Fixture",
-        artist="StemForge Tests",
+        artist="Warblekit Tests",
     )
 
 
@@ -418,7 +418,7 @@ def test_a_bag_manifest_records_every_file_and_its_designated_stem(
     tone: Path,
     media: FfmpegTool,
 ) -> None:
-    from stemforge.pipeline.separation_job import weights_fingerprint
+    from warblekit.pipeline.separation_job import weights_fingerprint
 
     store = make_store(tmp_path)
     source_id = commit_source(store, tone)
@@ -449,7 +449,7 @@ def test_a_bag_manifest_records_every_file_and_its_designated_stem(
 def test_the_block_plan_fingerprint_changes_when_any_weight_file_changes() -> None:
     import dataclasses
 
-    from stemforge.pipeline.separation_job import weights_fingerprint
+    from warblekit.pipeline.separation_job import weights_fingerprint
 
     baseline = make_bag_spec_for_fingerprint()
     changed = dataclasses.replace(
@@ -492,7 +492,7 @@ def test_the_job_rejects_an_output_set_the_model_does_not_declare(
     tone: Path,
     media: FfmpegTool,
 ) -> None:
-    from stemforge.engines.separation import SeparationOutputs
+    from warblekit.engines.separation import SeparationOutputs
 
     class ExtraOutputEngine:
         block_seconds = 480.0
@@ -520,7 +520,7 @@ def test_the_job_rejects_an_output_set_the_model_does_not_declare(
     models = make_models(store)
     models.install_bytes(WEIGHTS)
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         separate(
             store,
             ExtraOutputEngine(),  # type: ignore[arg-type]
@@ -652,7 +652,7 @@ def test_a_missing_model_is_refused_before_the_worker_spawns(
     models = make_models(store)
     marker = tmp_path / "worker-spawned"
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         separate(store, fake_engine("ok", marker), media, models, source_id)
 
     assert raised.value.code == errors.SEPARATION_MODEL_MISSING
@@ -674,7 +674,7 @@ def test_a_tampered_model_is_refused_before_the_worker_spawns(
     models.path().write_bytes(WEIGHTS + b"tampered")
     marker = tmp_path / "worker-spawned"
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         separate(store, fake_engine("ok", marker), media, models, source_id)
 
     assert raised.value.code == errors.SEPARATION_MODEL_MISSING
@@ -694,7 +694,7 @@ def test_invalid_worker_output_fails_output_invalid_and_discards_staging(
     models = make_models(store)
     models.install_bytes(WEIGHTS)
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         separate(store, fake_engine("bad-output"), media, models, source_id)
 
     assert raised.value.code == errors.SEPARATION_OUTPUT_INVALID
@@ -713,9 +713,9 @@ class _WaveformMedia:
 
     def measure_waveform(self, path: Path, *, cancel=None, log=None):
         if self._fail_on is not None and path.stem == self._fail_on:
-            raise StemForgeError(errors.INTERNAL_UNEXPECTED, "injected Waveform failure")
+            raise WarblekitError(errors.INTERNAL_UNEXPECTED, "injected Waveform failure")
         if self._peaks is not None:
-            from stemforge.engines.media import WaveformMeasurement
+            from warblekit.engines.media import WaveformMeasurement
 
             return WaveformMeasurement(peak_dbfs=-6.0, duration_s=1.0, peaks=self._peaks)
         return self._inner.measure_waveform(path, cancel=cancel, log=log)
@@ -734,7 +734,7 @@ def test_a_waveform_measurement_failure_fails_the_job_and_discards_staging(
     models = make_models(store)
     models.install_bytes(WEIGHTS)
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         separate(
             store,
             fake_engine("ok"),
@@ -772,7 +772,7 @@ def test_a_sidecar_write_failure_fails_the_job_and_discards_staging(
 
 
 def test_block_plan_fingerprint_changes_with_the_engine_plan() -> None:
-    from stemforge.pipeline.separation_job import block_plan
+    from warblekit.pipeline.separation_job import block_plan
 
     baseline = block_plan(
         duration_s=60.0,
@@ -790,7 +790,7 @@ def test_block_plan_fingerprint_changes_with_the_engine_plan() -> None:
 
 
 def test_block_count_uses_eight_minute_blocks_with_a_one_second_hop() -> None:
-    from stemforge.pipeline.separation_job import block_plan
+    from warblekit.pipeline.separation_job import block_plan
 
     plan = block_plan(duration_s=1800.0)
 

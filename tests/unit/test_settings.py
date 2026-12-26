@@ -12,14 +12,14 @@ from pathlib import Path
 
 import pytest
 
-from stemforge.domain.export_template import (
+from warblekit.domain.export_template import (
     DEFAULT_EXPORT_FILENAME_TEMPLATE,
     ExportFilenameTemplateError,
 )
-from stemforge.domain.models import OriginKind
-from stemforge.platform import resources
-from stemforge.platform.paths import AppPaths
-from stemforge.settings import (
+from warblekit.domain.models import OriginKind
+from warblekit.platform import resources
+from warblekit.platform.paths import AppPaths
+from warblekit.settings import (
     MAX_RECENT_FILES,
     RESTORE_MAX_ENTRIES,
     RestoreEntry,
@@ -175,7 +175,7 @@ def test_a_bad_persisted_export_filename_template_falls_back_to_the_default(
         encoding="utf-8",
     )
 
-    with caplog.at_level(logging.WARNING, logger="stemforge.settings"):
+    with caplog.at_level(logging.WARNING, logger="warblekit.settings"):
         store = SettingsStore(paths)
 
     assert store.export_filename_template == DEFAULT_EXPORT_FILENAME_TEMPLATE
@@ -569,7 +569,7 @@ def test_atomic_replace_leaves_the_old_file_intact_when_replace_fails(
     def crash(source: object, destination: object) -> None:
         raise OSError("simulated crash between write and replace")
 
-    monkeypatch.setattr("stemforge.settings.os.replace", crash)
+    monkeypatch.setattr("warblekit.settings.os.replace", crash)
 
     with pytest.raises(OSError, match="simulated crash"):
         store.set_export_dir(paths.data / "second")
@@ -591,7 +591,7 @@ def test_corrupt_json_is_renamed_and_defaults_are_recreated(paths: AppPaths) -> 
         def emit(self, record: logging.LogRecord) -> None:
             records.append(record)
 
-    logger = logging.getLogger("stemforge.settings")
+    logger = logging.getLogger("warblekit.settings")
     previous_level = logger.level
     logger.setLevel(logging.WARNING)
     handler = Collector()

@@ -10,14 +10,14 @@ from string import Formatter
 
 import pytest
 
-from stemforge import errors, i18n
-from stemforge.domain import display, progress
-from stemforge.domain.roles import ALL_STEM_ROLES, INSTRUMENTAL_ROLE
-from stemforge.ui import formatting, shortcuts
+from warblekit import errors, i18n
+from warblekit.domain import display, progress
+from warblekit.domain.roles import ALL_STEM_ROLES, INSTRUMENTAL_ROLE
+from warblekit.ui import formatting, shortcuts
 
 pytestmark = pytest.mark.unit
 
-CATALOG_DIR = Path(__file__).resolve().parents[2] / "src" / "stemforge" / "i18n" / "catalogs"
+CATALOG_DIR = Path(__file__).resolve().parents[2] / "src" / "warblekit" / "i18n" / "catalogs"
 ENGLISH = json.loads((CATALOG_DIR / "en.json").read_text(encoding="utf-8"))
 ROMANIAN = json.loads((CATALOG_DIR / "ro.json").read_text(encoding="utf-8"))
 

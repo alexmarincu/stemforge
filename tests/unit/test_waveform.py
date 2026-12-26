@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from stemforge.domain.cancellation import CancelToken
-from stemforge.domain.waveform import (
+from warblekit.domain.cancellation import CancelToken
+from warblekit.domain.waveform import (
     WAVEFORM_BUCKET_COUNT,
     WAVEFORM_SCHEMA_VERSION,
     Waveform,
@@ -19,8 +19,8 @@ from stemforge.domain.waveform import (
     waveform_role,
     waveform_sidecar_name,
 )
-from stemforge.engines.media import WaveformMeasurement
-from stemforge.pipeline.waveform import measure_and_write_waveform
+from warblekit.engines.media import WaveformMeasurement
+from warblekit.pipeline.waveform import measure_and_write_waveform
 
 pytestmark = pytest.mark.unit
 

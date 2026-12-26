@@ -20,14 +20,14 @@ from media_fake import FakeMedia
 from nicegui.testing.user_simulation import user_simulation
 from tests.unit.artifact_fixtures import commit_render_set, commit_source
 
-from stemforge import i18n
-from stemforge.application import ServiceEngines, WorkspaceService
-from stemforge.artifacts import ArtifactStore
-from stemforge.domain.models import OriginKind
-from stemforge.jobs.runner import JobRunner
-from stemforge.platform.paths import AppPaths
-from stemforge.settings import RestoreEntry, SettingsStore
-from stemforge.ui import page
+from warblekit import i18n
+from warblekit.application import ServiceEngines, WorkspaceService
+from warblekit.artifacts import ArtifactStore
+from warblekit.domain.models import OriginKind
+from warblekit.jobs.runner import JobRunner
+from warblekit.platform.paths import AppPaths
+from warblekit.settings import RestoreEntry, SettingsStore
+from warblekit.ui import page
 
 pytestmark = pytest.mark.ui
 

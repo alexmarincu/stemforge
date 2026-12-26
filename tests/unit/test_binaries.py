@@ -6,7 +6,7 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 
-from stemforge.platform import binaries
+from warblekit.platform import binaries
 
 pytestmark = pytest.mark.unit
 

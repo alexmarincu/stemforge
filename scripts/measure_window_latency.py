@@ -238,7 +238,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--probe", choices=PROBES, default="row")
     parser.add_argument("--trials", type=int, default=8)
     parser.add_argument("--tracks", type=int, default=8)
-    parser.add_argument("--home", type=Path, default=Path("/tmp/stemforge-window-latency"))
+    parser.add_argument("--home", type=Path, default=Path("/tmp/warblekit-window-latency"))
     parser.add_argument("--json", type=Path)
     args = parser.parse_args(argv)
 

@@ -22,21 +22,21 @@ from pathlib import Path
 
 import pytest
 
-from stemforge import __main__ as entry
-from stemforge import artifacts as artifact_module
-from stemforge import errors
-from stemforge.application import ServiceEngines, WorkspaceService
-from stemforge.artifacts import ArtifactStore
-from stemforge.domain.cancellation import CancelToken
-from stemforge.domain.models import JobKind
-from stemforge.engines import media, pitch, separation, youtube
-from stemforge.engines.media import MediaInfo
-from stemforge.errors import JobCancelled, StemForgeError
-from stemforge.integration import shell
-from stemforge.integration.shell import SystemPathOpener
-from stemforge.jobs.job import JobContext
-from stemforge.models import ModelConsent, ModelStore
-from stemforge.pipeline import (
+from warblekit import __main__ as entry
+from warblekit import artifacts as artifact_module
+from warblekit import errors
+from warblekit.application import ServiceEngines, WorkspaceService
+from warblekit.artifacts import ArtifactStore
+from warblekit.domain.cancellation import CancelToken
+from warblekit.domain.models import JobKind
+from warblekit.engines import media, pitch, separation, youtube
+from warblekit.engines.media import MediaInfo
+from warblekit.errors import JobCancelled, WarblekitError
+from warblekit.integration import shell
+from warblekit.integration.shell import SystemPathOpener
+from warblekit.jobs.job import JobContext
+from warblekit.models import ModelConsent, ModelStore
+from warblekit.pipeline import (
     export_job,
     import_job,
     mix_source,
@@ -44,11 +44,11 @@ from stemforge.pipeline import (
     model_job,
     save_original_job,
 )
-from stemforge.platform import preflight
-from stemforge.platform.paths import AppPaths
-from stemforge.settings import SettingsStore
-from stemforge.ui import formatting
-from stemforge.worker_protocol import ProtocolError, WorkerEvent
+from warblekit.platform import preflight
+from warblekit.platform.paths import AppPaths
+from warblekit.settings import SettingsStore
+from warblekit.ui import formatting
+from warblekit.worker_protocol import ProtocolError, WorkerEvent
 
 pytestmark = pytest.mark.unit
 
@@ -83,7 +83,7 @@ class Probe:
 
 
 def _raised(call: Callable[[], object]) -> str:
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         call()
     return raised.value.code
 
@@ -206,7 +206,7 @@ class _FakeProcess:
 def _worker_crashed(probe: Probe) -> str:
     model = probe.tmp / "weights.bin"
     model.write_bytes(b"weights")
-    engine = separation.WorkerSeparationEngine(argv=["stemforge"])
+    engine = separation.WorkerSeparationEngine(argv=["warblekit"])
     probe.monkeypatch.setattr(separation.process, "spawn", lambda *a, **k: _FakeProcess())
     return _raised(
         lambda: engine.separate(
@@ -669,7 +669,7 @@ def test_retry_flags_are_owned_by_the_raising_code() -> None:
     )
     assert pitch._output_invalid(Path("render.wav"), "bad").retryable is True
     assert media._validation_error(Path("out.wav"), "decode", "bad").retryable is True
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         artifact_module._raise_wrapped(OSError(errno.ENOSPC, "full"), "write")
     assert raised.value.retryable is True
 

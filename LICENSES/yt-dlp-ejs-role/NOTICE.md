@@ -8,4 +8,4 @@
 `yt-dlp` (Unlicense) performs the YouTube download and `yt-dlp-ejs` (Unlicense
 AND MIT AND ISC) provides the JavaScript challenge solver, which runs on the
 bundled Deno. Both ship as Python wheels inside the frozen payload; neither
-contacts a StemForge server and neither is updated at runtime.
+contacts a Warblekit server and neither is updated at runtime.

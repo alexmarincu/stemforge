@@ -17,9 +17,9 @@ usage() {
 Usage: packaging/linux/smoke-test.sh [--bundle DIR] [--with-separation]
                                     [--appimage FILE]
 
-  --bundle DIR       assembled Bundle (default: dist/StemForge-<ver>-linux-x86_64)
+  --bundle DIR       assembled Bundle (default: dist/Warblekit-<ver>-linux-x86_64)
   --with-separation  also run --smoke-separation (needs the pinned weights in
-                     STEMFORGE_HOME; install them with --install-model)
+                     WARBLEKIT_HOME; install them with --install-model)
   --appimage FILE    also run FILE --appimage-extract-and-run --self-test
 EOF
 }
@@ -55,26 +55,26 @@ if [[ -z "$bundle" ]]; then
         echo "smoke-test.sh: $python is missing; run uv sync or pass --bundle" >&2
         exit 1
     fi
-    version="$("$python" -c 'import stemforge; print(stemforge.__version__)')"
-    bundle="$repo_root/dist/StemForge-${version}-linux-x86_64"
+    version="$("$python" -c 'import warblekit; print(warblekit.__version__)')"
+    bundle="$repo_root/dist/Warblekit-${version}-linux-x86_64"
 fi
 
-if [[ ! -x "$bundle/StemForge" ]]; then
-    echo "smoke-test.sh: $bundle/StemForge is missing; run packaging/linux/build.sh" >&2
+if [[ ! -x "$bundle/Warblekit" ]]; then
+    echo "smoke-test.sh: $bundle/Warblekit is missing; run packaging/linux/build.sh" >&2
     exit 1
 fi
 
 mkdir -p "$reports"
 # Keep the smoke run's writable state inside build/, never a real user profile.
-export STEMFORGE_HOME="${STEMFORGE_HOME:-$repo_root/build/smoke-home}"
-mkdir -p "$STEMFORGE_HOME"
+export WARBLEKIT_HOME="${WARBLEKIT_HOME:-$repo_root/build/smoke-home}"
+mkdir -p "$WARBLEKIT_HOME"
 
 status=0
-"$bundle/StemForge" --self-test --report "$reports/self-test.json" || status=1
-"$bundle/StemForge" --smoke-test --report "$reports/smoke-test.json" || status=1
-"$bundle/StemForge" --smoke-pipeline --report "$reports/smoke-pipeline.json" || status=1
+"$bundle/Warblekit" --self-test --report "$reports/self-test.json" || status=1
+"$bundle/Warblekit" --smoke-test --report "$reports/smoke-test.json" || status=1
+"$bundle/Warblekit" --smoke-pipeline --report "$reports/smoke-pipeline.json" || status=1
 if ((with_separation)); then
-    "$bundle/StemForge" --smoke-separation --report "$reports/smoke-separation.json" ||
+    "$bundle/Warblekit" --smoke-separation --report "$reports/smoke-separation.json" ||
         status=1
 fi
 if [[ -n "$appimage" ]]; then

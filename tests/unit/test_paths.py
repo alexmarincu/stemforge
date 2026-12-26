@@ -1,4 +1,4 @@
-"""``AppPaths``: per-OS roots, the ``STEMFORGE_HOME`` override, and ``ensure()``."""
+"""``AppPaths``: per-OS roots, the ``WARBLEKIT_HOME`` override, and ``ensure()``."""
 
 from __future__ import annotations
 
@@ -10,14 +10,14 @@ from pathlib import Path
 
 import pytest
 
-from stemforge.platform.paths import AppPaths
+from warblekit.platform.paths import AppPaths
 
 
 @pytest.mark.unit
 @pytest.mark.platform_linux
 @pytest.mark.skipif(sys.platform != "linux", reason="XDG roots are a Linux contract")
 def test_linux_roots_follow_xdg(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.delenv("STEMFORGE_HOME", raising=False)
+    monkeypatch.delenv("WARBLEKIT_HOME", raising=False)
     data_home = tmp_path / "xdg-data"
     config_home = tmp_path / "xdg-config"
     cache_home = tmp_path / "xdg-cache"
@@ -29,17 +29,17 @@ def test_linux_roots_follow_xdg(monkeypatch: pytest.MonkeyPatch, tmp_path: Path)
 
     paths = AppPaths.from_environment(platform="linux")
 
-    assert paths.data == data_home / "stemforge"
-    assert paths.config == config_home / "stemforge"
-    assert paths.cache == cache_home / "stemforge"
-    assert paths.logs == state_home / "stemforge" / "log"
+    assert paths.data == data_home / "warblekit"
+    assert paths.config == config_home / "warblekit"
+    assert paths.cache == cache_home / "warblekit"
+    assert paths.logs == state_home / "warblekit" / "log"
     assert paths.models == paths.data / "models"
     assert paths.webview == paths.data / "webview"
 
 
 @pytest.mark.unit
 def test_windows_roots_use_localappdata(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("STEMFORGE_HOME", raising=False)
+    monkeypatch.delenv("WARBLEKIT_HOME", raising=False)
     base = Path("/win/LocalAppData")
     calls: list[tuple[str, bool | str | None]] = []
 
@@ -55,38 +55,38 @@ def test_windows_roots_use_localappdata(monkeypatch: pytest.MonkeyPatch) -> None
         calls.append((appname, appauthor))
         return str(base / appname / "Logs")
 
-    monkeypatch.setattr("stemforge.platform.paths.platformdirs.user_data_dir", fake)
-    monkeypatch.setattr("stemforge.platform.paths.platformdirs.user_config_dir", fake)
-    monkeypatch.setattr("stemforge.platform.paths.platformdirs.user_cache_dir", fake_cache)
-    monkeypatch.setattr("stemforge.platform.paths.platformdirs.user_log_dir", fake_logs)
+    monkeypatch.setattr("warblekit.platform.paths.platformdirs.user_data_dir", fake)
+    monkeypatch.setattr("warblekit.platform.paths.platformdirs.user_config_dir", fake)
+    monkeypatch.setattr("warblekit.platform.paths.platformdirs.user_cache_dir", fake_cache)
+    monkeypatch.setattr("warblekit.platform.paths.platformdirs.user_log_dir", fake_logs)
 
     paths = AppPaths.from_environment(platform="win32")
 
-    assert paths.data == base / "StemForge"
+    assert paths.data == base / "Warblekit"
     assert paths.config == paths.data
     assert paths.cache == paths.data / "Cache"
     assert paths.logs == paths.data / "Logs"
     assert paths.models == paths.data / "models"
     assert paths.webview == paths.data / "webview"
     assert calls
-    assert {appname for appname, _ in calls} == {"StemForge"}
+    assert {appname for appname, _ in calls} == {"Warblekit"}
     assert all(appauthor is False for _, appauthor in calls)
 
 
 @pytest.mark.unit
-def test_stemforge_home_keeps_every_root_under_the_override(
+def test_warblekit_home_keeps_every_root_under_the_override(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     home = tmp_path / "portable"
-    monkeypatch.setenv("STEMFORGE_HOME", str(home))
+    monkeypatch.setenv("WARBLEKIT_HOME", str(home))
 
     def unexpected(*args: object, **kwargs: object) -> str:
-        raise AssertionError("platformdirs must not be consulted when STEMFORGE_HOME is set")
+        raise AssertionError("platformdirs must not be consulted when WARBLEKIT_HOME is set")
 
-    monkeypatch.setattr("stemforge.platform.paths.platformdirs.user_data_dir", unexpected)
-    monkeypatch.setattr("stemforge.platform.paths.platformdirs.user_config_dir", unexpected)
-    monkeypatch.setattr("stemforge.platform.paths.platformdirs.user_cache_dir", unexpected)
-    monkeypatch.setattr("stemforge.platform.paths.platformdirs.user_log_dir", unexpected)
+    monkeypatch.setattr("warblekit.platform.paths.platformdirs.user_data_dir", unexpected)
+    monkeypatch.setattr("warblekit.platform.paths.platformdirs.user_config_dir", unexpected)
+    monkeypatch.setattr("warblekit.platform.paths.platformdirs.user_cache_dir", unexpected)
+    monkeypatch.setattr("warblekit.platform.paths.platformdirs.user_log_dir", unexpected)
 
     paths = AppPaths.from_environment()
 
@@ -164,7 +164,7 @@ def test_app_paths_are_immutable(tmp_path: Path) -> None:
 def test_home_override_accepts_a_tilde(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
-    monkeypatch.setenv("STEMFORGE_HOME", "~/portable")
+    monkeypatch.setenv("WARBLEKIT_HOME", "~/portable")
 
     paths = AppPaths.from_environment()
 
@@ -177,7 +177,7 @@ def test_a_relative_home_override_becomes_absolute(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("STEMFORGE_HOME", "relative-portable")
+    monkeypatch.setenv("WARBLEKIT_HOME", "relative-portable")
 
     paths = AppPaths.from_environment()
 

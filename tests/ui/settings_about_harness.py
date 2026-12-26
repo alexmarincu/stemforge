@@ -15,16 +15,16 @@ from pathlib import Path
 from media_fake import FakeMedia
 from nicegui.testing.user_simulation import user_simulation
 
-from stemforge import errors
-from stemforge.application import ServiceEngines, WorkspaceService
-from stemforge.artifacts import ArtifactStore
-from stemforge.errors import StemForgeError
-from stemforge.jobs.runner import JobRunner
-from stemforge.models import ModelCatalog, ModelSpec
-from stemforge.pipeline.model_job import Transport
-from stemforge.platform.paths import AppPaths
-from stemforge.settings import SettingsStore
-from stemforge.ui import page
+from warblekit import errors
+from warblekit.application import ServiceEngines, WorkspaceService
+from warblekit.artifacts import ArtifactStore
+from warblekit.errors import WarblekitError
+from warblekit.jobs.runner import JobRunner
+from warblekit.models import ModelCatalog, ModelSpec
+from warblekit.pipeline.model_job import Transport
+from warblekit.platform.paths import AppPaths
+from warblekit.settings import SettingsStore
+from warblekit.ui import page
 
 
 def only_element(user, marker: str):
@@ -54,7 +54,7 @@ class RecordingOpener:
 
 class FailingOpener:
     def open_path(self, path: Path) -> None:
-        raise StemForgeError(errors.LICENSING_OPEN_FAILED, "fake opener failure")
+        raise WarblekitError(errors.LICENSING_OPEN_FAILED, "fake opener failure")
 
 
 @dataclass

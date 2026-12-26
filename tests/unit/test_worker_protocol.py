@@ -17,15 +17,15 @@ from pathlib import Path
 
 import pytest
 
-from stemforge import errors
-from stemforge.domain.cancellation import CancelToken
-from stemforge.engines.separation import (
+from warblekit import errors
+from warblekit.domain.cancellation import CancelToken
+from warblekit.engines.separation import (
     SeparationOutputs,
     WeightFile,
     WorkerSeparationEngine,
 )
-from stemforge.errors import JobCancelled, StemForgeError
-from stemforge.worker_protocol import (
+from warblekit.errors import JobCancelled, WarblekitError
+from warblekit.worker_protocol import (
     EVENT_DONE,
     EVENT_ERROR,
     EVENT_HELLO,
@@ -202,7 +202,7 @@ def test_protocol_version_is_one() -> None:
 
 
 def test_block_count_is_the_one_plan_shared_by_parent_and_worker() -> None:
-    from stemforge.worker_protocol import block_count
+    from warblekit.worker_protocol import block_count
 
     sample_rate = 44_100
     assert block_count(total_frames=0, block_frames=480 * sample_rate, fade_frames=sample_rate) == 0
@@ -373,7 +373,7 @@ def test_a_hello_model_that_differs_from_the_pin_is_an_engine_error(
 ) -> None:
     engine, canonical, out, weights = harness
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         run_engine(engine, canonical, out, weights, model_name="htdemucs_ft")
 
     assert raised.value.code == errors.SEPARATION_ENGINE_ERROR
@@ -385,7 +385,7 @@ def test_a_hello_revision_that_differs_from_the_pin_is_an_engine_error(
 ) -> None:
     engine, canonical, out, weights = harness
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         run_engine(engine, canonical, out, weights, model_revision="other-revision")
 
     assert raised.value.code == errors.SEPARATION_ENGINE_ERROR
@@ -401,7 +401,7 @@ def test_a_hello_role_set_that_differs_from_the_pin_is_an_engine_error(
         poll_interval_s=0.01,
     )
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         run_engine(
             engine,
             canonical,
@@ -450,7 +450,7 @@ def test_a_six_stem_model_missing_a_role_is_output_invalid(
     )
     roles = ("vocals", "drums", "bass", "other", "guitar", "piano")
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         run_engine(engine, canonical, out, weights, expected_stems=roles)
 
     assert raised.value.code == errors.SEPARATION_OUTPUT_INVALID
@@ -467,7 +467,7 @@ def test_a_role_the_model_does_not_produce_is_output_invalid(
     )
     declared = ("vocals", "drums", "bass", "other", "guitar")
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         run_engine(engine, canonical, out, weights, expected_stems=declared)
 
     assert raised.value.code == errors.SEPARATION_OUTPUT_INVALID
@@ -483,7 +483,7 @@ def test_a_missing_role_is_output_invalid(
         poll_interval_s=0.01,
     )
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         run_engine(
             engine,
             canonical,
@@ -505,7 +505,7 @@ def test_an_extra_role_is_output_invalid(
         poll_interval_s=0.01,
     )
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         run_engine(
             engine,
             canonical,
@@ -527,7 +527,7 @@ def test_a_done_set_that_differs_from_the_pin_is_an_engine_error(
         poll_interval_s=0.01,
     )
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         run_engine(
             engine,
             canonical,
@@ -548,7 +548,7 @@ def test_a_non_json_line_is_a_protocol_mismatch(
         argv=[sys.executable, str(STUB_WORKER), "--mode", "malformed"],
     )
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         run_engine(engine, canonical, out, weights)
 
     assert raised.value.code == errors.SEPARATION_PROTOCOL_MISMATCH
@@ -563,7 +563,7 @@ def test_a_different_protocol_version_is_a_protocol_mismatch(
         argv=[sys.executable, str(STUB_WORKER), "--mode", "version"],
     )
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         run_engine(engine, canonical, out, weights)
 
     assert raised.value.code == errors.SEPARATION_PROTOCOL_MISMATCH
@@ -578,7 +578,7 @@ def test_a_crash_maps_to_worker_crashed_with_the_stderr_tail(
         argv=[sys.executable, str(STUB_WORKER), "--mode", "crash"],
     )
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         run_engine(engine, canonical, out, weights)
 
     assert raised.value.code == errors.SEPARATION_WORKER_CRASHED
@@ -594,7 +594,7 @@ def test_a_handled_error_keeps_its_code(
         argv=[sys.executable, str(STUB_WORKER), "--mode", "error"],
     )
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         run_engine(engine, canonical, out, weights)
 
     assert raised.value.code == errors.SEPARATION_ENGINE_ERROR
@@ -609,7 +609,7 @@ def test_an_unknown_worker_code_falls_back_to_engine_error(
         argv=[sys.executable, str(STUB_WORKER), "--mode", "error-unknown"],
     )
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         run_engine(engine, canonical, out, weights)
 
     assert raised.value.code == errors.SEPARATION_ENGINE_ERROR
@@ -635,7 +635,7 @@ def test_exit_and_output_failures_map_to_coded_errors(
     engine, canonical, out, weights = harness
     engine = WorkerSeparationEngine(argv=[sys.executable, str(STUB_WORKER), "--mode", mode])
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         run_engine(engine, canonical, out, weights)
 
     assert raised.value.code == expected
@@ -647,7 +647,7 @@ def test_a_missing_weights_file_is_refused_before_spawn(
     engine, canonical, out, _weights = harness
     missing = out.parent / "absent.safetensors"
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         run_engine(engine, canonical, out, missing)
 
     assert raised.value.code == errors.SEPARATION_MODEL_MISSING
@@ -687,7 +687,7 @@ def test_a_timeout_terminates_the_worker(
     )
     started = time.monotonic()
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         run_engine(engine, canonical, out, weights, timeout_s=0.4)
 
     assert raised.value.code == errors.SEPARATION_ENGINE_ERROR
@@ -705,7 +705,7 @@ def test_the_default_development_command_is_the_worker_module() -> None:
         threads=2,
     )
 
-    assert "stemforge.workers.separation" in argv
+    assert "warblekit.workers.separation" in argv
     assert "--input" in argv
     assert "--model-path" in argv
     assert argv[argv.index("--threads") + 1] == "2"
@@ -739,7 +739,7 @@ def test_a_bag_passes_every_file_with_its_designated_stem() -> None:
 def test_the_entry_point_dispatches_worker_flags_without_touching_the_app(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    from stemforge.__main__ import main
+    from warblekit.__main__ import main
 
     assert main(["--worker", "separation", "--input", "in.wav", "--out", "out"]) == (
         EXIT_INVALID_INPUT
@@ -753,7 +753,7 @@ def test_the_entry_point_dispatches_worker_flags_without_touching_the_app(
 
 @pytest.mark.unit
 def test_an_unknown_worker_is_rejected(capsys: pytest.CaptureFixture[str]) -> None:
-    from stemforge.__main__ import main
+    from warblekit.__main__ import main
 
     assert main(["--worker", "nope"]) == 4
     assert "unknown worker" in capsys.readouterr().err
@@ -766,7 +766,7 @@ def test_an_unknown_worker_is_rejected(capsys: pytest.CaptureFixture[str]) -> No
 
 @pytest.mark.unit
 def test_the_block_plan_covers_every_frame_exactly_once_with_one_second_overlap() -> None:
-    from stemforge.workers.separation import _plan_blocks
+    from warblekit.workers.separation import _plan_blocks
 
     sample_rate = 44_100
     block = 480 * sample_rate
@@ -785,7 +785,7 @@ def test_the_block_plan_covers_every_frame_exactly_once_with_one_second_overlap(
 
 @pytest.mark.unit
 def test_a_short_track_is_a_single_block() -> None:
-    from stemforge.workers.separation import _plan_blocks
+    from warblekit.workers.separation import _plan_blocks
 
     blocks = _plan_blocks(44_100, 480 * 44_100, 44_100)
 
@@ -797,7 +797,7 @@ def test_a_short_track_is_a_single_block() -> None:
 def test_the_worker_sums_instrumental_in_memory_not_with_ffmpeg() -> None:
     import numpy
 
-    from stemforge.workers.separation import _instrumental
+    from warblekit.workers.separation import _instrumental
 
     current = {
         "vocals": numpy.array([[1.0, 1.0]], dtype="float32"),
@@ -814,7 +814,7 @@ def test_the_worker_sums_instrumental_in_memory_not_with_ffmpeg() -> None:
 
 @pytest.mark.unit
 def test_the_float_wav_writer_round_trips_without_clamping(tmp_path: Path) -> None:
-    from stemforge.workers.separation import _FloatWavWriter, _read_wav_info
+    from warblekit.workers.separation import _FloatWavWriter, _read_wav_info
 
     path = tmp_path / "out.wav"
     writer = _FloatWavWriter(path, sample_rate=44_100)

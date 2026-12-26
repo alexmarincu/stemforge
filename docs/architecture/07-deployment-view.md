@@ -6,24 +6,24 @@ Two onedir Bundle trees produce five user-facing distribution files.
 
 | Asset | Platform | Shape | What it carries |
 |---|---|---|---|
-| `StemForge-<ver>-linux-x86_64.tar.gz` | Linux | Primary portable Bundle | Frozen launcher, `_internal/`, `vendor/`, `LICENSES/`, licence and notice files, `run.sh`. |
-| `StemForge-<ver>-linux-x86_64.tar.zst` | Linux | Same tree, zstd-compressed | Identical payload; a smaller download for hosts with `zstd`. |
-| `StemForge-<ver>-linux-x86_64.AppImage` | Linux | Thin wrapper | The same onedir tree at `usr/lib/stemforge`, `AppRun`, a desktop entry, and a symlink; no GTK, WebKitGTK, or GStreamer. |
-| `StemForge-<ver>-win64-portable.zip` | Windows | Portable Bundle | Frozen launcher, `_internal/`, `vendor/`, licence tree, `README.txt`, and the WebView2 bootstrapper. |
-| `StemForge-<ver>-win64-setup.exe` | Windows | Per-user installer (Inno Setup) | The same tree plus the bootstrapper as a `dontcopy` file; per-user install, no administrator rights. |
+| `Warblekit-<ver>-linux-x86_64.tar.gz` | Linux | Primary portable Bundle | Frozen launcher, `_internal/`, `vendor/`, `LICENSES/`, licence and notice files, `run.sh`. |
+| `Warblekit-<ver>-linux-x86_64.tar.zst` | Linux | Same tree, zstd-compressed | Identical payload; a smaller download for hosts with `zstd`. |
+| `Warblekit-<ver>-linux-x86_64.AppImage` | Linux | Thin wrapper | The same onedir tree at `usr/lib/warblekit`, `AppRun`, a desktop entry, and a symlink; no GTK, WebKitGTK, or GStreamer. |
+| `Warblekit-<ver>-win64-portable.zip` | Windows | Portable Bundle | Frozen launcher, `_internal/`, `vendor/`, licence tree, `README.txt`, and the WebView2 bootstrapper. |
+| `Warblekit-<ver>-win64-setup.exe` | Windows | Per-user installer (Inno Setup) | The same tree plus the bootstrapper as a `dontcopy` file; per-user install, no administrator rights. |
 
 Both trees share the same layout rule (ADR
 [0010](../adr/0010-vendored-binaries-live-outside-the-frozen-payload.md)): `vendor/`
 and the licence tree sit beside `_internal/`, never inside it. The Windows tree is the
-same minus `run.sh`, with `StemForge.exe` and `README.txt`. The runtime locale
-catalogues under `stemforge/i18n/catalogs/` ship inside `_internal/` in both trees
+same minus `run.sh`, with `Warblekit.exe` and `README.txt`. The runtime locale
+catalogues under `warblekit/i18n/catalogs/` ship inside `_internal/` in both trees
 because the UI runs on Windows; Windows installer messages and its language files
 remain out of scope (ADR
 [0018](../adr/0018-user-visible-copy-resolves-through-one-locale-catalog.md)).
 
 ```text
-StemForge-<ver>-linux-x86_64/
-├── StemForge
+Warblekit-<ver>-linux-x86_64/
+├── Warblekit
 ├── _internal/                CPython, torch, Demucs, NiceGUI, yt-dlp, assets
 ├── vendor/{ffmpeg,deno,rubberband}/
 ├── LICENSES/                 third-party licence texts
@@ -87,7 +87,7 @@ rather than a vendor binary, and its notice is generated with the Python package
 
 The Separation models are separate downloads, not part of any Bundle (ADR
 [0009](../adr/0009-demucs-weights-are-downloaded-not-bundled.md)). The pin lives in
-`src/stemforge/models/models.lock.json`, schema 2: each model declares its Stem roles and
+`src/warblekit/models/models.lock.json`, schema 2: each model declares its Stem roles and
 one or more weight files, and every file carries a bare filename, size, SHA-256, download
 URL, source URL, and — for a bag member — the Stem it is designated to produce. A model's
 total size is the sum of its files.
@@ -114,7 +114,7 @@ runtime. `run.sh` runs `--preflight --quiet` first:
 
 - exit 3 (native window unavailable) or exit 4 (Preview unavailable) starts browser mode
   and prints the URL; every other non-zero exit stops the launch, so a damaged Bundle is
-  not hidden behind a fallback; `STEMFORGE_BROWSER=1` skips the native probe entirely.
+  not hidden behind a fallback; `WARBLEKIT_BROWSER=1` skips the native probe entirely.
 
 Browser mode serves the same page on `http://127.0.0.1:8080`. The window configuration
 sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` by default on Linux to keep WebKitGTK off
@@ -130,14 +130,14 @@ construction never touches disk.
 
 | Root | Linux default | Windows default | Contents |
 |---|---|---|---|
-| `data` | `~/.local/share/stemforge` | `%LOCALAPPDATA%\StemForge` | Model store, webview storage. |
-| `cache` | `~/.cache/stemforge` | `%LOCALAPPDATA%\StemForge\Cache` | Sources, renders, staging, tmp, yt-dlp cache, eviction journal. |
-| `logs` | `~/.local/state/stemforge/log` | `%LOCALAPPDATA%\StemForge\Logs` | App log and per-Job logs. |
+| `data` | `~/.local/share/warblekit` | `%LOCALAPPDATA%\Warblekit` | Model store, webview storage. |
+| `cache` | `~/.cache/warblekit` | `%LOCALAPPDATA%\Warblekit\Cache` | Sources, renders, staging, tmp, yt-dlp cache, eviction journal. |
+| `logs` | `~/.local/state/warblekit/log` | `%LOCALAPPDATA%\Warblekit\Logs` | App log and per-Job logs. |
 | `models` | `<data>/models` | `<data>\models` | Downloaded weights and the install marker. |
-| `config` | `~/.config/stemforge` | `%LOCALAPPDATA%\StemForge` | `settings.json` (including the Restore record), `instance.lock`, NiceGUI storage secret. |
+| `config` | `~/.config/warblekit` | `%LOCALAPPDATA%\Warblekit` | `settings.json` (including the Restore record), `instance.lock`, NiceGUI storage secret. |
 | `webview` | `<data>/webview` | `<data>\webview` | pywebview's persistent storage. |
 
-`STEMFORGE_HOME` replaces every root with one portable layout:
+`WARBLEKIT_HOME` replaces every root with one portable layout:
 `data/`, `config/`, `cache/`, `logs/`, with models at `data/models` and webview storage
 at `data/webview`. It is intended for portable installs, testing, and CI.
 
@@ -145,7 +145,7 @@ at `data/webview`. It is intended for portable installs, testing, and CI.
 
 A release is the exact asset set, not a superset: the three Linux files
 (`tar.gz`, `tar.zst`, `AppImage`), the two Windows files (`portable.zip`, `setup.exe`),
-`StemForge-<ver>-src.tar.gz`, `StemForge-<ver>-third-party-sources.tar.zst`, and
+`Warblekit-<ver>-src.tar.gz`, `Warblekit-<ver>-third-party-sources.tar.zst`, and
 `SHA256SUMS`. `scripts/verify-release.sh` checks the archives, the Bundle-root licence
 tree, the vendor lock, the exact names, the size budgets, and the sums. `SHA256SUMS` is
 written last and covers every other asset.

@@ -6,7 +6,7 @@ import re
 
 import pytest
 
-from stemforge.ui import page, theme
+from warblekit.ui import page, theme
 
 pytestmark = pytest.mark.unit
 

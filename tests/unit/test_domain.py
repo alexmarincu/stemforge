@@ -6,7 +6,7 @@ import dataclasses
 
 import pytest
 
-from stemforge.domain.models import (
+from warblekit.domain.models import (
     JobKind,
     JobState,
     OriginKind,
@@ -14,7 +14,7 @@ from stemforge.domain.models import (
     SourceMetadata,
     Track,
 )
-from stemforge.domain.workspace import Workspace
+from warblekit.domain.workspace import Workspace
 
 
 def _source(source_id: str = "src-1", title: str = "Song") -> Source:
@@ -173,7 +173,7 @@ def test_track_exposes_duration_and_gain_without_reaching_into_source() -> None:
 
 @pytest.mark.unit
 def test_roles_have_one_canonical_definition() -> None:
-    from stemforge.domain.roles import (
+    from warblekit.domain.roles import (
         ALL_OUTPUT_ROLES,
         ALL_STEM_ROLES,
         INSTRUMENTAL_ROLE,
@@ -181,7 +181,7 @@ def test_roles_have_one_canonical_definition() -> None:
         OUTPUT_ROLES,
         STEM_ROLES,
     )
-    from stemforge.worker_protocol import ALL_STEM_NAMES, STEM_NAMES
+    from warblekit.worker_protocol import ALL_STEM_NAMES, STEM_NAMES
 
     assert STEM_ROLES == STEM_NAMES == ("vocals", "drums", "bass", "other")
     assert (
@@ -204,7 +204,7 @@ def test_roles_have_one_canonical_definition() -> None:
 
 @pytest.mark.unit
 def test_presentation_roles_keep_the_four_stem_order_and_add_guitar_and_piano() -> None:
-    from stemforge.domain.roles import presentation_roles
+    from warblekit.domain.roles import presentation_roles
 
     assert presentation_roles(("vocals", "drums", "bass", "other")) == (
         "vocals",
@@ -226,7 +226,7 @@ def test_presentation_roles_keep_the_four_stem_order_and_add_guitar_and_piano() 
 
 @pytest.mark.unit
 def test_presentation_roles_filter_their_input_set_and_keep_the_instrumental() -> None:
-    from stemforge.domain.roles import presentation_roles
+    from warblekit.domain.roles import presentation_roles
 
     assert presentation_roles(("vocals", "drums")) == ("vocals", "instrumental", "drums")
     assert presentation_roles(("vocals", "bass", "other", "piano")) == (
@@ -240,7 +240,7 @@ def test_presentation_roles_filter_their_input_set_and_keep_the_instrumental() -
 
 @pytest.mark.unit
 def test_mixer_roles_keep_presentation_order_without_the_instrumental() -> None:
-    from stemforge.domain.roles import mixer_roles
+    from warblekit.domain.roles import mixer_roles
 
     assert mixer_roles(("vocals", "drums", "bass", "other")) == (
         "vocals",
@@ -262,7 +262,7 @@ def test_mixer_roles_keep_presentation_order_without_the_instrumental() -> None:
 
 @pytest.mark.unit
 def test_non_vocal_roles_follow_the_model_stem_set() -> None:
-    from stemforge.domain.roles import non_vocal_roles
+    from warblekit.domain.roles import non_vocal_roles
 
     assert non_vocal_roles(("vocals", "drums", "bass", "other")) == (
         "drums",
@@ -280,7 +280,7 @@ def test_non_vocal_roles_follow_the_model_stem_set() -> None:
 
 @pytest.mark.unit
 def test_audible_roles_applies_mute_and_solo_precedence_in_supplied_order() -> None:
-    from stemforge.domain.roles import audible_roles
+    from warblekit.domain.roles import audible_roles
 
     assert audible_roles(
         (

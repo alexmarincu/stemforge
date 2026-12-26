@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from scripts import measure_window_rendering as measure
 
-from stemforge.integration.window import WEBKIT_DMABUF_ENV
+from warblekit.integration.window import WEBKIT_DMABUF_ENV
 
 pytestmark = pytest.mark.unit
 
@@ -144,7 +144,7 @@ def test_every_condition_sets_the_environment_it_claims() -> None:
         WEBKIT_DMABUF_ENV: "0",
         measure.LEGACY_SHM_ENV: "0",
     }
-    assert measure.CONDITIONS["browser"]["STEMFORGE_BROWSER"] == "1"
+    assert measure.CONDITIONS["browser"]["WARBLEKIT_BROWSER"] == "1"
 
 
 def test_only_native_conditions_that_render_can_be_seeded() -> None:
@@ -161,9 +161,9 @@ def test_the_matrix_row_has_the_header_column_count() -> None:
         size="default",
         requested=(1280, 820),
         achieved=(1280, 820),
-        idle_cpu={"stemforge": 1.0, "webkit": 2.0},
-        scroll_cpu={"stemforge": 3.0, "webkit": 4.0},
-        resize_cpu={"stemforge": 5.0, "webkit": 6.0},
+        idle_cpu={"warblekit": 1.0, "webkit": 2.0},
+        scroll_cpu={"warblekit": 3.0, "webkit": 4.0},
+        resize_cpu={"warblekit": 5.0, "webkit": 6.0},
         gpu_idle=measure.Gpu(util_percent=47.0, used_mib=470.0, samples=4),
         gpu_scroll=measure.Gpu(util_percent=None, used_mib=None, samples=0),
         capture=measure.Capture(width=1280, height=820, white_fraction=0.0, white=False),

@@ -102,7 +102,7 @@ def test_fast_mode_skips_the_lock_check_and_the_tests() -> None:
     for fast_check in (
         "ruff format --check",
         "ruff check .",
-        "mypy src/stemforge",
+        "mypy src/warblekit",
         "lint-imports",
     ):
         assert text.index(fast_check) < fast_exit, fast_check

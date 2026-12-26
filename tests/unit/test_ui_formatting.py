@@ -11,16 +11,16 @@ from types import SimpleNamespace
 
 import pytest
 
-from stemforge import errors, i18n
-from stemforge.domain.display import LabelRef
-from stemforge.domain.models import OriginKind, Source, SourceMetadata, Track
-from stemforge.domain.progress import CodedText
-from stemforge.ui import formatting
+from warblekit import errors, i18n
+from warblekit.domain.display import LabelRef
+from warblekit.domain.models import OriginKind, Source, SourceMetadata, Track
+from warblekit.domain.progress import CodedText
+from warblekit.ui import formatting
 
 pytestmark = pytest.mark.unit
 
 ENGLISH_CATALOG = (
-    Path(__file__).resolve().parents[2] / "src" / "stemforge" / "i18n" / "catalogs" / "en.json"
+    Path(__file__).resolve().parents[2] / "src" / "warblekit" / "i18n" / "catalogs" / "en.json"
 )
 
 
@@ -260,7 +260,7 @@ def test_import_disk_full_copy_reports_needed_and_free() -> None:
     """Report needed vs free, then the cache action."""
     copy = formatting.copy_for(
         errors.STORAGE_DISK_FULL,
-        context={"path": "/home/alex/stemforge", "required": 120_000_000, "free": 10_485_760},
+        context={"path": "/home/alex/warblekit", "required": 120_000_000, "free": 10_485_760},
     )
 
     assert copy.headline == (
@@ -272,10 +272,10 @@ def test_import_disk_full_copy_reports_needed_and_free() -> None:
 def test_storage_permission_copy_names_the_path_when_known() -> None:
     copy = formatting.copy_for(
         errors.STORAGE_PERMISSION_DENIED,
-        context={"path": "/home/alex/stemforge"},
+        context={"path": "/home/alex/warblekit"},
     )
 
-    assert copy.headline == "StemForge can't write to /home/alex/stemforge."
+    assert copy.headline == "Warblekit can't write to /home/alex/warblekit."
 
 
 def test_dynamic_copy_never_exceeds_the_headline_cap() -> None:
@@ -331,11 +331,11 @@ def test_dynamic_sentences_render_their_catalog_templates() -> None:
     )
     import_space = formatting.copy_for(
         errors.STORAGE_DISK_FULL,
-        context={"path": "/home/alex/stemforge", "required": 120_000_000, "free": 10_485_760},
+        context={"path": "/home/alex/warblekit", "required": 120_000_000, "free": 10_485_760},
     )
     permission = formatting.copy_for(
         errors.STORAGE_PERMISSION_DENIED,
-        context={"path": "/home/alex/stemforge"},
+        context={"path": "/home/alex/warblekit"},
     )
     video_no_audio = formatting.copy_for(errors.IMPORT_NO_AUDIO_STREAM, origin=OriginKind.YOUTUBE)
 
@@ -355,7 +355,7 @@ def test_dynamic_sentences_render_their_catalog_templates() -> None:
         required="114.4 MB", free="10.0 MB"
     )
     assert permission.headline == _template("error.storage.permission_denied.path.headline").format(
-        path="/home/alex/stemforge"
+        path="/home/alex/warblekit"
     )
     assert video_no_audio.headline == _template("error.import.no_audio_stream.video.headline")
     assert video_no_audio.action == _template("error.import.no_audio_stream.video.action")
@@ -581,7 +581,7 @@ def test_display_labels_resolve_roles_shifts_and_batch_labels() -> None:
 def test_an_unknown_role_returns_its_stable_code_and_logs(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    with caplog.at_level(logging.WARNING, logger="stemforge.ui.formatting"):
+    with caplog.at_level(logging.WARNING, logger="warblekit.ui.formatting"):
         label = formatting.role_label("no_such_role")
 
     assert label == "no_such_role"

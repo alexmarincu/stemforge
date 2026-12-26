@@ -12,11 +12,11 @@ from types import SimpleNamespace
 import pytest
 import webview
 
-from stemforge import __main__, i18n
-from stemforge.integration.window import MIN_WINDOW_SIZE, WEBKIT_DMABUF_ENV, configure_window
-from stemforge.platform.paths import AppPaths
-from stemforge.platform.preflight import PreflightReport
-from stemforge.settings import SettingsStore
+from warblekit import __main__, i18n
+from warblekit.integration.window import MIN_WINDOW_SIZE, WEBKIT_DMABUF_ENV, configure_window
+from warblekit.platform.paths import AppPaths
+from warblekit.platform.preflight import PreflightReport
+from warblekit.settings import SettingsStore
 
 pytestmark = pytest.mark.unit
 
@@ -49,7 +49,7 @@ def test_window_configuration_sets_the_minimum_and_no_downloads(tmp_path: Path) 
     assert MIN_WINDOW_SIZE == (1024, 700)
     assert app.native.window_args["min_size"] == MIN_WINDOW_SIZE
     assert app.native.window_args["resizable"] is True
-    expected_icon = "stemforge.ico" if sys.platform.startswith("win") else "stemforge-512.png"
+    expected_icon = "warblekit.ico" if sys.platform.startswith("win") else "warblekit-512.png"
     assert Path(app.native.start_args["icon"]).name == expected_icon
     assert "icon" not in app.native.window_args  # pywebview 6 takes it on start()
     start_parameters = inspect.signature(webview.start).parameters
@@ -133,11 +133,11 @@ def test_the_window_configuration_wires_the_linux_speech_receiver(
 ) -> None:
     from nicegui import app
 
-    from stemforge.integration import linux_speech
+    from warblekit.integration import linux_speech
 
     paths = AppPaths.for_home(tmp_path / "home").ensure()
     monkeypatch.setattr(sys, "platform", "linux")
-    monkeypatch.setattr(linux_speech, "_new_address", lambda: "\0stemforge-window-test")
+    monkeypatch.setattr(linux_speech, "_new_address", lambda: "\0warblekit-window-test")
     monkeypatch.setattr(
         linux_speech,
         "_Sender",
@@ -147,7 +147,7 @@ def test_the_window_configuration_wires_the_linux_speech_receiver(
         configure_window(paths)
 
         assert app.native.start_args["func"] is linux_speech.receive_announcements
-        assert app.native.start_args["args"] == ("\0stemforge-window-test",)
+        assert app.native.start_args["args"] == ("\0warblekit-window-test",)
 
         configure_window(paths, native_window=False)
         assert "func" not in app.native.start_args
@@ -161,13 +161,13 @@ def test_run_ui_does_not_wire_speech_in_browser_mode(
 ) -> None:
     from nicegui import app, ui
 
-    from stemforge import __main__
-    from stemforge.integration import linux_speech
-    from stemforge.ui import page
+    from warblekit import __main__
+    from warblekit.integration import linux_speech
+    from warblekit.ui import page
 
     paths = AppPaths.for_home(tmp_path / "home").ensure()
     captured: dict[str, object] = {}
-    monkeypatch.setenv("STEMFORGE_BROWSER", "1")
+    monkeypatch.setenv("WARBLEKIT_BROWSER", "1")
     monkeypatch.setattr(ui, "run", _ui_run_double(captured))
     monkeypatch.setattr(app, "on_startup", lambda callback: None)
     monkeypatch.setattr(app, "on_shutdown", lambda callback: None)
@@ -184,7 +184,7 @@ def test_run_ui_opens_a_native_window_without_reload_or_close_prompt(
 ) -> None:
     from nicegui import app, ui
 
-    from stemforge.ui import page
+    from warblekit.ui import page
 
     paths = AppPaths.for_home(tmp_path / "home").ensure()
     captured: dict[str, object] = {}
@@ -203,7 +203,7 @@ def test_run_ui_opens_a_native_window_without_reload_or_close_prompt(
     assert captured["reload"] is False
     assert captured["show"] is False
     assert captured["window_size"] == (1280, 820)
-    assert captured["title"] == "StemForge"
+    assert captured["title"] == "Warblekit"
     assert captured["language"] == "en-GB"
     assert app.config.language == "en-GB"
     assert captured["storage_secret"] == paths.storage_secret()
@@ -246,7 +246,7 @@ def test_run_ui_uses_the_persisted_language_and_passes_it_to_nicegui(
 ) -> None:
     from nicegui import app, ui
 
-    from stemforge.ui import page
+    from warblekit.ui import page
 
     paths = AppPaths.for_home(tmp_path / "home").ensure()
     settings = SettingsStore(paths)
@@ -267,7 +267,7 @@ def test_run_ui_uses_the_persisted_language_and_passes_it_to_nicegui(
 def test_the_page_language_attribute_follows_the_framework_language() -> None:
     from nicegui import Client, app, ui
 
-    from stemforge.ui import page
+    from warblekit.ui import page
 
     # NiceGUI's user simulation clears the global page registry; register this
     # module's builder again so the assertion does not depend on test order.
@@ -284,7 +284,7 @@ def test_native_window_uses_the_ico_icon_on_windows(
     """NiceGUI's Windows icon path calls LoadImageW, which needs the .ico."""
     from nicegui import app, ui
 
-    from stemforge.ui import page
+    from warblekit.ui import page
 
     paths = AppPaths.for_home(tmp_path / "home").ensure()
     captured: dict[str, object] = {}
@@ -297,7 +297,7 @@ def test_native_window_uses_the_ico_icon_on_windows(
     assert __main__._run_ui(paths, PreflightReport(checks=())) == 0
     favicon = captured["favicon"]
     assert isinstance(favicon, Path)
-    assert favicon.name == "stemforge.ico"
+    assert favicon.name == "warblekit.ico"
 
 
 def test_native_window_uses_the_png_icon_off_windows(
@@ -306,7 +306,7 @@ def test_native_window_uses_the_png_icon_off_windows(
     """pywebview's GTK/QT window icon takes the raster mark, not the ICO."""
     from nicegui import app, ui
 
-    from stemforge.ui import page
+    from warblekit.ui import page
 
     paths = AppPaths.for_home(tmp_path / "home").ensure()
     captured: dict[str, object] = {}
@@ -319,7 +319,7 @@ def test_native_window_uses_the_png_icon_off_windows(
     assert __main__._run_ui(paths, PreflightReport(checks=())) == 0
     favicon = captured["favicon"]
     assert isinstance(favicon, Path)
-    assert favicon.name == "stemforge-512.png"
+    assert favicon.name == "warblekit-512.png"
 
 
 def test_run_ui_connects_the_separation_engine(
@@ -328,11 +328,11 @@ def test_run_ui_connects_the_separation_engine(
     """The production service must not report ``internal.unexpected``."""
     from nicegui import app, ui
 
-    from stemforge import errors
-    from stemforge.domain.models import OriginKind, Source, SourceMetadata, Track
-    from stemforge.engines.separation import WorkerSeparationEngine
-    from stemforge.errors import StemForgeError
-    from stemforge.ui import page
+    from warblekit import errors
+    from warblekit.domain.models import OriginKind, Source, SourceMetadata, Track
+    from warblekit.engines.separation import WorkerSeparationEngine
+    from warblekit.errors import WarblekitError
+    from warblekit.ui import page
 
     paths = AppPaths.for_home(tmp_path / "home").ensure()
     captured: dict[str, object] = {}
@@ -357,7 +357,7 @@ def test_run_ui_connects_the_separation_engine(
         ),
         title="Song",
     )
-    with pytest.raises(StemForgeError) as caught:
+    with pytest.raises(WarblekitError) as caught:
         context.service.separate(track)
     # Without the engine this is internal.unexpected; the model gate is the
     # first legitimate refusal once separation is wired.
@@ -369,9 +369,9 @@ def test_run_ui_enforces_the_cache_cap_after_the_sweep(
 ) -> None:
     from nicegui import app, ui
 
-    from stemforge.application import WorkspaceService
-    from stemforge.artifacts import EvictionReport, SweepReport
-    from stemforge.ui import page
+    from warblekit.application import WorkspaceService
+    from warblekit.artifacts import EvictionReport, SweepReport
+    from warblekit.ui import page
 
     paths = AppPaths.for_home(tmp_path / "home").ensure()
     calls: list[str] = []
@@ -400,15 +400,15 @@ def test_run_ui_survives_a_cache_cap_failure(
 ) -> None:
     from nicegui import app, ui
 
-    from stemforge import errors
-    from stemforge.application import WorkspaceService
-    from stemforge.errors import StemForgeError
-    from stemforge.ui import page
+    from warblekit import errors
+    from warblekit.application import WorkspaceService
+    from warblekit.errors import WarblekitError
+    from warblekit.ui import page
 
     paths = AppPaths.for_home(tmp_path / "home").ensure()
 
     def fail(self: WorkspaceService) -> None:
-        raise StemForgeError(errors.STORAGE_CACHE_FULL, "cache is full")
+        raise WarblekitError(errors.STORAGE_CACHE_FULL, "cache is full")
 
     monkeypatch.setattr(ui, "run", _ui_run_double({}))
     monkeypatch.setattr(app, "on_startup", lambda callback: None)
@@ -424,12 +424,12 @@ def test_run_ui_browser_mode_opens_the_web_server(
 ) -> None:
     from nicegui import app, ui
 
-    from stemforge.ui import page
+    from warblekit.ui import page
 
     paths = AppPaths.for_home(tmp_path / "home").ensure()
     captured: dict[str, object] = {}
 
-    monkeypatch.setenv("STEMFORGE_BROWSER", "1")
+    monkeypatch.setenv("WARBLEKIT_BROWSER", "1")
     monkeypatch.setattr(ui, "run", _ui_run_double(captured))
     monkeypatch.setattr(app, "on_startup", lambda callback: None)
     monkeypatch.setattr(app, "on_shutdown", lambda callback: None)

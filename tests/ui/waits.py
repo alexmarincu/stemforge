@@ -13,8 +13,8 @@ import asyncio
 import time
 from collections.abc import Callable
 
-from stemforge.application import MixPreviewTarget
-from stemforge.ui import page
+from warblekit.application import MixPreviewTarget
+from warblekit.ui import page
 
 # One budget for every UI wait: a loaded runner can delay worker and refresh
 # tasks past NiceGUI's default retry window.

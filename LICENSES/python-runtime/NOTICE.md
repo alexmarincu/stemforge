@@ -6,7 +6,7 @@
 - Homepage: https://www.python.org/
 - Source: https://github.com/python/cpython/tree/3.14
 
-StemForge's frozen payload embeds CPython 3.14 under the Python Software
+Warblekit's frozen payload embeds CPython 3.14 under the Python Software
 Foundation License 2.0. The Windows runtime also conveys OpenSSL
 (`libssl`/`libcrypto`, Apache-2.0) and the Microsoft Visual C++ runtime, which
 are noticed below.

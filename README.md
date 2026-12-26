@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="src/stemforge/assets/stemforge-512.png" width="128" height="128" alt="StemForge icon: four dark waveform bars on an orange circle">
+  <img src="src/warblekit/assets/warblekit-512.png" width="128" height="128" alt="Warblekit icon: four dark waveform bars on an orange circle">
 </p>
 
-<h1 align="center">StemForge</h1>
+<h1 align="center">Warblekit</h1>
 
 <p align="center">
   <b>Local stem separation, a per-Stem Mixer, Sections, Pitch and Speed, and export.</b><br>
@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/alexmarincu/stemforge/releases/latest"><b>Download StemForge</b></a> ·
+  <a href="https://github.com/alexmarincu/warblekit/releases/latest"><b>Download Warblekit</b></a> ·
   <a href="#what-it-does">What it does</a> ·
   <a href="#screenshots">Screenshots</a> ·
   <a href="#download">Download</a> ·
@@ -30,8 +30,8 @@
 
 ## What it does
 
-StemForge is a desktop app for taking a song apart. Import an audio file — or a YouTube
-link — and StemForge separates the Track into four or six Stems, depending on the
+Warblekit is a desktop app for taking a song apart. Import an audio file — or a YouTube
+link — and Warblekit separates the Track into four or six Stems, depending on the
 Separation model: vocals, drums, bass, and other, plus guitar and piano with Six stems.
 Vocals and Instrumental are the two primary outputs.
 
@@ -50,7 +50,7 @@ the visible Outputs, Mute and Solo on the Selected Stem, and `?` for the Keyboar
 shortcuts dialog.
 
 Everything runs on your machine. There is no account and no telemetry, and your audio
-is never uploaded. StemForge uses the network only to download a separation model's
+is never uploaded. Warblekit uses the network only to download a separation model's
 pinned weights after you accept the model notice — or to fetch the single YouTube video
 you ask for. YouTube import is consent-gated and can be turned off in Settings, and
 Settings → Separation models downloads or removes each model's weights.
@@ -58,7 +58,7 @@ Settings → Separation models downloads or removes each model's weights.
 ## Screenshots
 
 <p align="center">
-  <img src="assets/workspace.png" width="900" alt="The StemForge Workspace at v0.4.0 with the demo Track after a Separation: the transport's Waveform strip and Section row sit above the Mixer card's four Stem rows at 0.0 dB, the Pitch &amp; Speed card is at 100%, and Outputs lists the Original, Vocals, and Instrumental.">
+  <img src="assets/workspace.png" width="900" alt="The Warblekit Workspace at v0.4.0 with the demo Track after a Separation: the transport's Waveform strip and Section row sit above the Mixer card's four Stem rows at 0.0 dB, the Pitch &amp; Speed card is at 100%, and Outputs lists the Original, Vocals, and Instrumental.">
 </p>
 <p align="center">
   <sub>The Workspace after a Separation: the Waveform strip fills the transport above its Section row, the Mixer card lists the four Stems at neutral gain, the Pitch &amp; Speed card sits at 100%, and the primary outputs come first.</sub>
@@ -149,7 +149,7 @@ Settings → Separation models downloads or removes each model's weights.
 
 ## Good to know
 
-- **The Separation models are separate downloads with no granted licence.** StemForge
+- **The Separation models are separate downloads with no granted licence.** Warblekit
   bundles the app, not the weights. Standard (`htdemucs`) downloads about 84 MB,
   Fine-tuned (`htdemucs_ft`) about 336 MB, and Six stems (`htdemucs_6s`) about 55 MB
   after a separate notice. Settings → Separation models lists each model's installed
@@ -184,17 +184,17 @@ Settings → Separation models downloads or removes each model's weights.
   reduced motion is honoured; and shipped text clears WCAG AA contrast. Two follow-ups
   remain tracked: Linux speech gaps with WebKitGTK 2.54.4 and Orca 51.2 (#226) and
   focus retention across some re-renders and dialog closes (#225).
-- **On Linux, Preview needs the GStreamer stack.** Without it StemForge still separates
+- **On Linux, Preview needs the GStreamer stack.** Without it Warblekit still separates
   and exports, announces the degraded mode in the app, and never fails silently.
 
 ## Download
 
-Get the latest build from the [releases page](https://github.com/alexmarincu/stemforge/releases/latest).
+Get the latest build from the [releases page](https://github.com/alexmarincu/warblekit/releases/latest).
 Every release includes a `SHA256SUMS` file to check the downloads against. `<ver>` is
 the version number from the release tag.
 
 > [!NOTE]
-> StemForge is in beta: expect rough edges. `Settings` → `Support` → `Copy diagnostics`
+> Warblekit is in beta: expect rough edges. `Settings` → `Support` → `Copy diagnostics`
 > produces a report you can paste into an issue (it contains local file paths, so
 > review it first).
 
@@ -205,10 +205,10 @@ free disk; 16 GB and an SSD are recommended.
 
 | File | What it is |
 |---|---|
-| `StemForge-<ver>-win64-setup.exe` | Installer for most PCs: per-user, no administrator rights. |
-| `StemForge-<ver>-win64-portable.zip` | No install: unzip and run `StemForge.exe`. |
+| `Warblekit-<ver>-win64-setup.exe` | Installer for most PCs: per-user, no administrator rights. |
+| `Warblekit-<ver>-win64-portable.zip` | No install: unzip and run `Warblekit.exe`. |
 
-StemForge needs Microsoft Edge WebView2, present on current Windows 10 and 11. The
+Warblekit needs Microsoft Edge WebView2, present on current Windows 10 and 11. The
 portable ZIP includes the offline bootstrapper. The build is unsigned, so SmartScreen
 may warn; check the file against `SHA256SUMS` before choosing **Run anyway**.
 
@@ -217,12 +217,12 @@ current, Arch current)
 
 | File | What it is |
 |---|---|
-| `StemForge-<ver>-linux-x86_64.tar.gz` | Portable Bundle: the primary artifact. Extract and run `./run.sh`. |
-| `StemForge-<ver>-linux-x86_64.tar.zst` | The same tree, zstd-compressed. |
-| `StemForge-<ver>-linux-x86_64.AppImage` | Thin single-file wrapper around the same Bundle. Needs FUSE 2, or run it with `--appimage-extract-and-run`. |
+| `Warblekit-<ver>-linux-x86_64.tar.gz` | Portable Bundle: the primary artifact. Extract and run `./run.sh`. |
+| `Warblekit-<ver>-linux-x86_64.tar.zst` | The same tree, zstd-compressed. |
+| `Warblekit-<ver>-linux-x86_64.AppImage` | Thin single-file wrapper around the same Bundle. Needs FUSE 2, or run it with `--appimage-extract-and-run`. |
 
 The native window needs host GTK 3, WebKitGTK 4.1 (2.44 or newer), Soup 3, GStreamer,
-and a GCC 11+ C++ runtime; StemForge does not bundle them. Without the window stack,
+and a GCC 11+ C++ runtime; Warblekit does not bundle them. Without the window stack,
 `run.sh` starts the same app in browser mode and prints the URL. The
 [Linux packaging notes](packaging/linux/README.md) list the packages and the WebKitGTK
 workaround for some NVIDIA drivers.
@@ -230,14 +230,14 @@ workaround for some NVIDIA drivers.
 The first Separation downloads that model's pinned weights after a model notice; they
 are not GPL-licensed (see [Good to know](#good-to-know)). To fetch them in advance, run
 `./run.sh --install-model --accept-model-licence` on Linux or
-`StemForge.exe --install-model --accept-model-licence` on Windows.
+`Warblekit.exe --install-model --accept-model-licence` on Windows.
 
-Each release also ships `StemForge-<ver>-src.tar.gz` and the third-party
+Each release also ships `Warblekit-<ver>-src.tar.gz` and the third-party
 corresponding-source archive; see [Licence and source](#licence-and-source).
 
 ## How it works
 
-StemForge is a Python application: NiceGUI for the interface, pywebview for the native
+Warblekit is a Python application: NiceGUI for the interface, pywebview for the native
 window, Demucs for Separation, Rubber Band for Pitch and Speed, and FFmpeg for decoding,
 export, and the temporary Mixer mix. Separation runs in a separate worker process, and
 one queue serialises every Job so the window stays responsive.
@@ -275,11 +275,11 @@ your package manager or their official installer. `scripts/check.sh --fast`
 needs only uv and Python.
 
 ```sh
-git clone https://github.com/alexmarincu/stemforge
-cd stemforge
+git clone https://github.com/alexmarincu/warblekit
+cd warblekit
 git config core.hooksPath .githooks
 uv sync
-uv run stemforge
+uv run warblekit
 scripts/check.sh
 ```
 
@@ -296,7 +296,7 @@ uv pip install pygobject pycairo
 ```
 
 `scripts/check.sh` syncs with `--inexact`, so it will not remove those bindings.
-Without the native stack, `STEMFORGE_BROWSER=1 uv run stemforge` serves the UI at
+Without the native stack, `WARBLEKIT_BROWSER=1 uv run warblekit` serves the UI at
 `http://127.0.0.1:8080`.
 
 `scripts/check.sh` runs the checks CI can make on one machine: the lockfile,
@@ -325,9 +325,9 @@ exercise torch and Demucs. Bundle and installer builds live in
 
 ## Contributing
 
-StemForge is in beta, so small, focused fixes are the easiest to review. Bug reports
-and feature requests go to [GitHub Issues](https://github.com/alexmarincu/stemforge/issues).
-Include your operating system, the StemForge version, and a diagnostics report
+Warblekit is in beta, so small, focused fixes are the easiest to review. Bug reports
+and feature requests go to [GitHub Issues](https://github.com/alexmarincu/warblekit/issues).
+Include your operating system, the Warblekit version, and a diagnostics report
 (`Settings` → `Support` → `Copy diagnostics`).
 
 Before opening a pull request, run `scripts/check.sh`; it runs everything CI can
@@ -335,7 +335,7 @@ check on one machine.
 
 ## Licence and source
 
-StemForge is licensed under the GNU General Public License, version 3 only
+Warblekit is licensed under the GNU General Public License, version 3 only
 (`GPL-3.0-only`); see [`LICENSE`](LICENSE).
 
 Every release ships its Corresponding Source and a third-party source archive;

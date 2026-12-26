@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from stemforge.integration.dialogs import (
+from warblekit.integration.dialogs import (
     NATIVE_SAVE_FILTERS,
     SAVE_AUDIO_EXTENSIONS,
     SAVE_FILTERS,

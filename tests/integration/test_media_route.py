@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 from fastapi import FastAPI
 
-from stemforge.integration.media import register_media_route
+from warblekit.integration.media import register_media_route
 
 pytestmark = pytest.mark.integration
 
@@ -77,7 +77,7 @@ def media_server(tmp_path: Path) -> Iterator[MediaServer]:
     thread = threading.Thread(
         target=server.run,
         kwargs={"sockets": [listener]},
-        name="stemforge-media-test",
+        name="warblekit-media-test",
         daemon=True,
     )
     thread.start()

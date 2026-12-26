@@ -11,8 +11,8 @@ import math
 
 import pytest
 
-from stemforge.domain.models import RenderScope
-from stemforge.engines.pitch import (
+from warblekit.domain.models import RenderScope
+from warblekit.engines.pitch import (
     MAX_SEMITONES,
     MAX_SPEED_PERCENT,
     MIN_SEMITONES,
@@ -23,7 +23,7 @@ from stemforge.engines.pitch import (
     validate_pitch_pair,
     validate_speed,
 )
-from stemforge.pipeline.gain import (
+from warblekit.pipeline.gain import (
     PEAK_TARGET_DBFS,
     max_peak_dbfs,
     normalization_gain,

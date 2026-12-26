@@ -1,7 +1,7 @@
 # Waveform strip: generation, repaint, and the Playhead
 
 This is the in-tree verification record for the Waveform strip in
-[#137](https://github.com/alexmarincu/stemforge/issues/137) and
+[#137](https://github.com/alexmarincu/warblekit/issues/137) and
 [ADR-0024](../adr/0024-waveform-envelopes-are-derived-sidecars.md). It answers three
 questions:
 
@@ -46,7 +46,7 @@ are sampled separately; the bar is about the renderer.
 
 ### Playhead and memory
 
-Browser mode (`STEMFORGE_BROWSER=1`) at `http://127.0.0.1:8080`, a 20-second synthesised
+Browser mode (`WARBLEKIT_BROWSER=1`) at `http://127.0.0.1:8080`, a 20-second synthesised
 track seeded through `--import` and opened from Recent, at a 1280x820 viewport. The page
 was instrumented through the browser tools: `timeupdate` and `transitionrun` were counted
 for five seconds and the strip's `--sf-waveform-progress` value was read at 16 ms intervals. The

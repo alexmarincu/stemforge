@@ -35,20 +35,20 @@ from waits import (
     wait_until,
 )
 
-from stemforge import errors, i18n
-from stemforge.application import ServiceEngines, WorkspaceService
-from stemforge.artifacts import ArtifactStore
-from stemforge.domain.models import JobKind, OriginKind, Source, SourceMetadata, Track
-from stemforge.domain.workspace import Workspace
-from stemforge.engines.media import ExportFormat
-from stemforge.errors import StemForgeError
-from stemforge.integration.dialogs import NativeSaveDialog, normalize_selected_paths
-from stemforge.jobs.job import Job
-from stemforge.jobs.runner import JobRunner
-from stemforge.platform import preflight
-from stemforge.platform.paths import AppPaths
-from stemforge.settings import SettingsStore
-from stemforge.ui import formatting, page
+from warblekit import errors, i18n
+from warblekit.application import ServiceEngines, WorkspaceService
+from warblekit.artifacts import ArtifactStore
+from warblekit.domain.models import JobKind, OriginKind, Source, SourceMetadata, Track
+from warblekit.domain.workspace import Workspace
+from warblekit.engines.media import ExportFormat
+from warblekit.errors import WarblekitError
+from warblekit.integration.dialogs import NativeSaveDialog, normalize_selected_paths
+from warblekit.jobs.job import Job
+from warblekit.jobs.runner import JobRunner
+from warblekit.platform import preflight
+from warblekit.platform.paths import AppPaths
+from warblekit.settings import SettingsStore
+from warblekit.ui import formatting, page
 
 pytestmark = pytest.mark.ui
 
@@ -448,7 +448,7 @@ async def test_retry_after_a_section_failure_reuses_the_frozen_span(
         destination = harness.root / "exports"
         destination.mkdir()
         suggested = "Song - Mixdown [0m10.000s-0m20.000s].wav"
-        harness.media.encode_error = StemForgeError(
+        harness.media.encode_error = WarblekitError(
             errors.MEDIA_ENCODE_FAILED,
             "forced encode failure",
             retryable=True,
@@ -552,7 +552,7 @@ async def test_retry_after_a_failure_reuses_the_frozen_snapshot(
         await _set_gain(user, "vocals", 3.0)
         destination = harness.root / "exports"
         destination.mkdir()
-        harness.media.encode_error = StemForgeError(
+        harness.media.encode_error = WarblekitError(
             errors.MEDIA_ENCODE_FAILED,
             "forced encode failure",
             retryable=True,
@@ -606,7 +606,7 @@ async def test_choosing_another_location_reopens_with_the_same_snapshot(
         await _set_gain(user, "vocals", 3.0)
         blocked = harness.root / "blocked"
         blocked.mkdir()
-        harness.media.encode_error = StemForgeError(
+        harness.media.encode_error = WarblekitError(
             errors.EXPORT_WRITE_FAILED,
             "forced destination failure",
             retryable=True,
@@ -841,7 +841,7 @@ async def test_a_failed_replacement_shows_no_warning_for_the_new_balance(
         await poll_page(user, workspace_page)
         await user.should_see(marker="mixer-badge-clipping", retries=SEE_RETRIES)
 
-        harness.media.fail_mix = StemForgeError(errors.MEDIA_ENCODE_FAILED, "forced mix failure")
+        harness.media.fail_mix = WarblekitError(errors.MEDIA_ENCODE_FAILED, "forced mix failure")
         user.find(marker="mixer-mute-vocals").click()
         await wait_until(
             lambda track_id=track_id: (
@@ -872,7 +872,7 @@ async def test_choosing_another_location_keeps_the_frozen_identity_for_the_warni
         destination = harness.root / "exports"
         destination.mkdir()
         harness.save_backend.results = [str(destination / "Blocked.wav")]
-        harness.media.encode_error = StemForgeError(
+        harness.media.encode_error = WarblekitError(
             errors.EXPORT_WRITE_FAILED,
             "forced destination failure",
             retryable=True,
@@ -1013,7 +1013,7 @@ async def test_the_mixdown_normalization_choice_reaches_the_job_and_retry(
         destination = harness.root / "exports"
         destination.mkdir()
         harness.save_backend.results = [str(destination / "Normalized.wav")]
-        harness.media.encode_error = StemForgeError(
+        harness.media.encode_error = WarblekitError(
             errors.MEDIA_ENCODE_FAILED,
             "forced encode failure",
             retryable=True,
@@ -1306,7 +1306,7 @@ async def test_a_failed_mixdown_keeps_the_frozen_template_for_every_retry_path(
         user.find(marker="mixer-export").click()
         await user.should_see(marker="export-sheet", retries=SEE_RETRIES)
         assert _only(user, "export-default-name").text == frozen_name
-        harness.media.encode_error = StemForgeError(
+        harness.media.encode_error = WarblekitError(
             errors.EXPORT_WRITE_FAILED,
             "forced destination failure",
             retryable=True,
@@ -1569,7 +1569,7 @@ async def test_a_failed_preview_render_leaves_the_action_enabled_and_exports(
         track_id = await _import(harness, user, workspace_page)
         await _with_separation(harness, user, track_id)
 
-        harness.media.fail_mix = StemForgeError(
+        harness.media.fail_mix = WarblekitError(
             errors.MEDIA_ENCODE_FAILED,
             "fake mix failure",
         )

@@ -11,7 +11,7 @@ Rubber Band 4.0.0 is built from tag `v4.0.0` (commit
 Only the command-line tool is shipped; it statically contains `librubberband`
 and dynamically links the co-located `libsndfile`. The Meson configure line is
 recorded in `LICENSES/rubberband/BUILDINFO.txt`. Used under the "or later"
-option of GPL-2.0, which is compatible with StemForge's GPL-3.0-only licence.
+option of GPL-2.0, which is compatible with Warblekit's GPL-3.0-only licence.
 
 ## Licence texts
 

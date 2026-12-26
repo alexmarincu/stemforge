@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from stemforge.integration.dialogs import NativeFolderDialog, normalize_folder_path
+from warblekit.integration.dialogs import NativeFolderDialog, normalize_folder_path
 
 pytestmark = pytest.mark.unit
 

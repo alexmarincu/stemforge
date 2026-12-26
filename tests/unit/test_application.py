@@ -11,15 +11,15 @@ from pathlib import Path
 
 import pytest
 
-from stemforge.application import ServiceEngines, WorkspaceService
-from stemforge.domain.models import JobState, OriginKind, Source, SourceMetadata, Track
-from stemforge.domain.workspace import Workspace
-from stemforge.errors import StemForgeError
-from stemforge.jobs import Job, JobKind
-from stemforge.jobs.runner import JobRunner
-from stemforge.models import ModelCatalog, ModelSpec, ModelWeightFile
-from stemforge.platform.paths import AppPaths
-from stemforge.settings import SettingsStore
+from warblekit.application import ServiceEngines, WorkspaceService
+from warblekit.domain.models import JobState, OriginKind, Source, SourceMetadata, Track
+from warblekit.domain.workspace import Workspace
+from warblekit.errors import WarblekitError
+from warblekit.jobs import Job, JobKind
+from warblekit.jobs.runner import JobRunner
+from warblekit.models import ModelCatalog, ModelSpec, ModelWeightFile
+from warblekit.platform.paths import AppPaths
+from warblekit.settings import SettingsStore
 
 _STEMS = ("vocals", "drums", "bass", "other")
 
@@ -158,7 +158,7 @@ def test_artifact_store_uses_the_cache_cap_from_settings(tmp_path: Path) -> None
 def test_model_gate_refuses_without_consent_before_submitting(tmp_path: Path) -> None:
     service, _, _ = _service(tmp_path)
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         service.install_model()
 
     assert raised.value.code == "separation.model_missing"
@@ -257,7 +257,7 @@ def test_removal_keeps_the_permission_copy_and_hides_the_engine_code(
     monkeypatch.setattr(
         Path, "unlink", fail_with(PermissionError(errno.EACCES, "Permission denied", str(weight)))
     )
-    with pytest.raises(StemForgeError) as permission:
+    with pytest.raises(WarblekitError) as permission:
         service.remove_model("htdemucs")
     assert permission.value.code == "storage.permission_denied"
     assert weight.exists() is True
@@ -265,7 +265,7 @@ def test_removal_keeps_the_permission_copy_and_hides_the_engine_code(
     monkeypatch.setattr(
         Path, "unlink", fail_with(OSError(errno.EIO, "Input/output error", str(weight)))
     )
-    with pytest.raises(StemForgeError) as other:
+    with pytest.raises(WarblekitError) as other:
         service.remove_model("htdemucs")
     assert other.value.code == "internal.unexpected"
     assert other.value.code != "separation.engine_error"
@@ -318,7 +318,7 @@ def test_removal_is_refused_while_a_job_is_queued_or_running(tmp_path: Path) -> 
 
     service.runner.submit(Job(kind=JobKind.SEPARATE, identity=("removal-busy",), run=wait))
 
-    with pytest.raises(StemForgeError) as queued:
+    with pytest.raises(WarblekitError) as queued:
         service.remove_model("htdemucs")
     assert queued.value.code == "internal.unexpected"
     assert queued.value.detail == "reason=job_active"
@@ -328,7 +328,7 @@ def test_removal_is_refused_while_a_job_is_queued_or_running(tmp_path: Path) -> 
     service.runner.start()
     try:
         assert started.wait(5) is True
-        with pytest.raises(StemForgeError) as running:
+        with pytest.raises(WarblekitError) as running:
             service.remove_model("htdemucs")
         assert running.value.code == "internal.unexpected"
         assert running.value.detail == "reason=job_active"
@@ -456,7 +456,7 @@ def test_opening_a_youtube_recent_entry_resubmits_its_import(tmp_path: Path) -> 
 def test_submit_youtube_refuses_a_playlist_before_any_job(tmp_path: Path) -> None:
     service, _, _ = _service(tmp_path)
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         service.submit_youtube("https://www.youtube.com/playlist?list=PL123")
 
     assert raised.value.code == "import.youtube_playlist"

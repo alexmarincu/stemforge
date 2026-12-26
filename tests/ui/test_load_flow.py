@@ -17,15 +17,15 @@ from media_fake import FakeMedia, MediaProfile
 from nicegui.testing.user_simulation import user_simulation
 from waits import SEE_RETRIES, finish_jobs, poll_page, wait_until
 
-from stemforge import errors, i18n
-from stemforge.application import ServiceEngines, WorkspaceService
-from stemforge.artifacts import ArtifactStore
-from stemforge.errors import StemForgeError
-from stemforge.integration.dialogs import normalize_selected_paths
-from stemforge.jobs.runner import JobRunner
-from stemforge.platform.paths import AppPaths
-from stemforge.settings import SettingsStore
-from stemforge.ui import page, theme
+from warblekit import errors, i18n
+from warblekit.application import ServiceEngines, WorkspaceService
+from warblekit.artifacts import ArtifactStore
+from warblekit.errors import WarblekitError
+from warblekit.integration.dialogs import normalize_selected_paths
+from warblekit.jobs.runner import JobRunner
+from warblekit.platform.paths import AppPaths
+from warblekit.settings import SettingsStore
+from warblekit.ui import page, theme
 
 pytestmark = pytest.mark.ui
 
@@ -344,7 +344,7 @@ async def test_window_title_follows_the_selected_track_and_clears_on_remove(
     harness.dialog._selections = [(str(source),)]
 
     async for user, workspace_page in _open_page(harness):
-        assert titles == ["StemForge"]
+        assert titles == ["Warblekit"]
 
         user.find(marker="add-audio").click()
         await finish_jobs(harness, user, workspace_page, expected_jobs=1)
@@ -360,7 +360,7 @@ async def test_window_title_follows_the_selected_track_and_clears_on_remove(
         await user.should_see(marker="remove-dialog")
         user.find(marker="confirm-remove").click()
         await user.should_see("No tracks yet")
-        assert titles[-1] == "StemForge"
+        assert titles[-1] == "Warblekit"
 
 
 async def test_signal_path_starts_at_source_only(harness: Harness) -> None:
@@ -454,7 +454,7 @@ async def test_import_failure_shows_the_coded_headline_and_keeps_the_app_usable(
 
         await user.should_see(marker="import-error")
         await user.should_see(
-            "StemForge can't read this file. It may be damaged or in a format it doesn't support."
+            "Warblekit can't read this file. It may be damaged or in a format it doesn't support."
         )
         await user.should_see("Try WAV, MP3, FLAC, or M4A.")
         await user.should_not_see(marker="job-bar")
@@ -475,7 +475,7 @@ async def test_a_disk_full_import_reports_sizes_and_offers_the_cache_action(
     """Name needed and free space, and offer the cache clear."""
     source = harness.source_file("full.wav")
     harness.dialog._selections = [(str(source),)]
-    harness.media.fail_decode = StemForgeError(
+    harness.media.fail_decode = WarblekitError(
         errors.STORAGE_DISK_FULL,
         "fake disk-full failure",
         retryable=True,
@@ -504,7 +504,7 @@ async def test_a_retryable_local_import_failure_resubmits_the_same_file(
     """Retry repeats the identical local import without a dialog."""
     source = harness.source_file("retry.wav")
     harness.dialog._selections = [(str(source),)]
-    harness.media.fail_decode = StemForgeError(
+    harness.media.fail_decode = WarblekitError(
         errors.DECODE_FAILED,
         "fake decode failure",
         retryable=True,
@@ -515,7 +515,7 @@ async def test_a_retryable_local_import_failure_resubmits_the_same_file(
         await finish_jobs(harness, user, workspace_page, expected_jobs=1)
 
         await user.should_see(marker="import-error")
-        await user.should_see("StemForge couldn't decode this file.")
+        await user.should_see("Warblekit couldn't decode this file.")
         await user.should_see(marker="import-retry")
         assert harness.dialog.calls == 1
 
@@ -543,7 +543,7 @@ async def test_a_retryable_synchronous_import_error_offers_retry(
     def flaky(path: Path) -> str:
         calls.append(path)
         if len(calls) == 1:
-            raise StemForgeError(
+            raise WarblekitError(
                 errors.STORAGE_PERMISSION_DENIED,
                 "fake synchronous failure",
                 retryable=True,
@@ -675,7 +675,7 @@ async def test_recovery_banner_shows_once_after_the_sweep_and_stays_dismissed(
     async for user, _workspace_page in _open_page(harness):
         await user.should_see(marker="recovery-banner")
         await user.should_see(
-            "StemForge closed unexpectedly last time. Unfinished work was discarded; "
+            "Warblekit closed unexpectedly last time. Unfinished work was discarded; "
             "cached audio and completed renders are intact."
         )
         user.find("Dismiss").click()

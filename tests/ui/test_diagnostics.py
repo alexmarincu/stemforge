@@ -17,28 +17,28 @@ import pytest
 from nicegui.testing.user_simulation import user_simulation
 from waits import SEE_RETRIES, poll_page, wait_until
 
-from stemforge import i18n
-from stemforge.application import ServiceEngines, WorkspaceService
-from stemforge.artifacts import ArtifactStore
-from stemforge.domain.cancellation import CancelToken
-from stemforge.engines.media import CanonicalMetadata, DecodeResult, MediaInfo
-from stemforge.errors import StemForgeError
-from stemforge.jobs.runner import JobRunner
-from stemforge.platform.paths import AppPaths
-from stemforge.settings import SettingsStore
-from stemforge.ui import page
-from stemforge.ui.components.diagnostics import BROWSER_COPY_JS
+from warblekit import i18n
+from warblekit.application import ServiceEngines, WorkspaceService
+from warblekit.artifacts import ArtifactStore
+from warblekit.domain.cancellation import CancelToken
+from warblekit.engines.media import CanonicalMetadata, DecodeResult, MediaInfo
+from warblekit.errors import WarblekitError
+from warblekit.jobs.runner import JobRunner
+from warblekit.platform.paths import AppPaths
+from warblekit.settings import SettingsStore
+from warblekit.ui import page
+from warblekit.ui.components.diagnostics import BROWSER_COPY_JS
 
 pytestmark = pytest.mark.ui
 
-REPORT = "StemForge 9.9.9 · source · Linux 6.8 x86_64 · x11\nPath: /tmp/home"
+REPORT = "Warblekit 9.9.9 · source · Linux 6.8 x86_64 · x11\nPath: /tmp/home"
 
 
 class FailingMedia:
     """A local-import stand-in that fails before any file is written."""
 
     def probe(self, path: Path) -> MediaInfo:
-        raise StemForgeError("media.probe_failed", "fake probe failure")
+        raise WarblekitError("media.probe_failed", "fake probe failure")
 
     def decode_canonical(
         self, src: Path, dst: Path, *, cancel: CancelToken, log: logging.Logger

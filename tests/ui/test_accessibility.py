@@ -23,9 +23,9 @@ from settings_about_harness import (
 )
 from waits import poll_page, settle_ui
 
-from stemforge import i18n
-from stemforge.domain.progress import CodedText
-from stemforge.jobs.models import JobKind, JobSnapshot, JobState
+from warblekit import i18n
+from warblekit.domain.progress import CodedText
+from warblekit.jobs.models import JobKind, JobSnapshot, JobState
 
 pytestmark = pytest.mark.ui
 
@@ -380,7 +380,7 @@ async def test_the_job_status_region_exists_before_a_job_and_is_polite(
 async def test_the_job_status_region_speaks_start_and_each_stage_once(
     dialog_harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from stemforge.integration import linux_speech
+    from warblekit.integration import linux_speech
 
     announcements: list[tuple[str, bool]] = []
     monkeypatch.setattr(

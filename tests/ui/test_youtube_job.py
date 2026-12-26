@@ -19,24 +19,24 @@ from media_fake import FakeMedia
 from nicegui.testing.user_simulation import user_simulation
 from waits import SEE_RETRIES, finish_jobs, poll_page, wait_until
 
-from stemforge import errors
-from stemforge.application import ServiceEngines, WorkspaceService
-from stemforge.artifacts import ArtifactStore
-from stemforge.domain.cancellation import CancelToken
-from stemforge.engines.youtube import DownloadedAudio, YouTubeMetadata, YouTubeVideo
-from stemforge.errors import StemForgeError
-from stemforge.integration.dialogs import normalize_selected_paths
-from stemforge.jobs.runner import JobRunner
-from stemforge.platform.paths import AppPaths
-from stemforge.settings import SettingsStore
-from stemforge.ui import page
+from warblekit import errors
+from warblekit.application import ServiceEngines, WorkspaceService
+from warblekit.artifacts import ArtifactStore
+from warblekit.domain.cancellation import CancelToken
+from warblekit.engines.youtube import DownloadedAudio, YouTubeMetadata, YouTubeVideo
+from warblekit.errors import WarblekitError
+from warblekit.integration.dialogs import normalize_selected_paths
+from warblekit.jobs.runner import JobRunner
+from warblekit.platform.paths import AppPaths
+from warblekit.settings import SettingsStore
+from warblekit.ui import page
 
 pytestmark = pytest.mark.ui
 
 VIDEO_ID = "dQw4w9WgXcQ"
 VALID_URL = f"https://youtu.be/{VIDEO_ID}?t=5"
 TITLE = "YouTube Song"
-AGE_HEADLINE = "This video is age-restricted. StemForge doesn't sign in to YouTube."
+AGE_HEADLINE = "This video is age-restricted. Warblekit doesn't sign in to YouTube."
 
 
 @pytest.fixture(autouse=True)
@@ -47,7 +47,7 @@ def _no_network(no_external_network: None) -> None:
 class FakeYouTube:
     """A scripted ``YouTubeTool``; ``gate`` blocks resolve when set."""
 
-    def __init__(self, *, fail: StemForgeError | None = None) -> None:
+    def __init__(self, *, fail: WarblekitError | None = None) -> None:
         self.fail = fail
         self.gate: threading.Event | None = None
         self.resolve_started = threading.Event()
@@ -257,7 +257,7 @@ async def test_the_politeness_wait_is_injected_and_visible_in_the_job_bar(
 
 async def test_a_failed_import_shows_the_coded_copy(harness: Harness) -> None:
     harness.service.accept_youtube_notice()
-    harness.youtube.fail = StemForgeError(
+    harness.youtube.fail = WarblekitError(
         errors.IMPORT_YOUTUBE_AGE_RESTRICTED,
         "fake age gate",
         detail="reason=age_restricted",
@@ -282,7 +282,7 @@ async def test_a_failed_import_shows_the_coded_copy(harness: Harness) -> None:
 async def test_a_retryable_failure_resubmits_the_same_url(harness: Harness) -> None:
     """Retry re-submits the identical request, not a dialog."""
     harness.service.accept_youtube_notice()
-    harness.youtube.fail = StemForgeError(
+    harness.youtube.fail = WarblekitError(
         errors.IMPORT_NETWORK,
         "fake offline",
         retryable=True,

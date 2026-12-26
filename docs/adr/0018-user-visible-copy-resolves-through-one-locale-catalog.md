@@ -4,7 +4,7 @@ status: accepted
 
 # User-visible copy resolves through one locale catalogue
 
-StemForge shipped English-only: roughly 220 message constants and 60 coded
+Warblekit shipped English-only: roughly 220 message constants and 60 coded
 error-copy rows in the UI copy module, plus display labels in the application and
 pipeline layers, Job stage and detail strings, preflight dialog chrome, and native
 dialog filters. The product now ships Romanian first, with English remaining the
