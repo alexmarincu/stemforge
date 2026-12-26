@@ -15,15 +15,15 @@ from nicegui import app
 from nicegui.testing.user_simulation import user_simulation
 from waits import NOT_SEE_RETRIES, SEE_RETRIES, finish_jobs, poll_page, settle_ui
 
-from stemforge import i18n
-from stemforge.application import ServiceEngines, WorkspaceService
-from stemforge.artifacts import ArtifactStore
-from stemforge.integration.dialogs import normalize_selected_paths
-from stemforge.jobs.runner import JobRunner
-from stemforge.platform import preflight
-from stemforge.platform.paths import AppPaths
-from stemforge.settings import SettingsStore
-from stemforge.ui import page
+from warblekit import i18n
+from warblekit.application import ServiceEngines, WorkspaceService
+from warblekit.artifacts import ArtifactStore
+from warblekit.integration.dialogs import normalize_selected_paths
+from warblekit.jobs.runner import JobRunner
+from warblekit.platform import preflight
+from warblekit.platform.paths import AppPaths
+from warblekit.settings import SettingsStore
+from warblekit.ui import page
 
 pytestmark = pytest.mark.ui
 
@@ -251,7 +251,7 @@ async def test_the_romanian_page_covers_the_main_screen_about_and_export(
         )
         await user.should_see(marker="about-translation-credit")
         assert _only(user, "about-translation-credit").text == (
-            "Traducere în română: StemForge contributors."
+            "Traducere în română: Warblekit contributors."
         )
         user.find(marker="about-close").click()
 
@@ -261,7 +261,7 @@ async def test_the_romanian_page_covers_the_main_screen_about_and_export(
         await finish_jobs(harness, user, workspace_page)
         await user.should_see(marker="import-error")
         await user.should_see(
-            "StemForge nu poate citi fișierul. Este deteriorat sau într-un format neacceptat."
+            "Warblekit nu poate citi fișierul. Este deteriorat sau într-un format neacceptat."
         )
 
         harness.media.fail_probe = False

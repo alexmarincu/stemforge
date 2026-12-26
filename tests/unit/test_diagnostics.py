@@ -1,7 +1,7 @@
 """The copy-only diagnostics report.
 
 The renderer is pure: tests build facts by hand and inspect the exact text. The
-collector is exercised against a temporary ``STEMFORGE_HOME`` only, so no test
+collector is exercised against a temporary ``WARBLEKIT_HOME`` only, so no test
 reads or writes a real profile. Nothing here uploads, zips, or writes a report
 unless the CLI's explicit ``--report`` path is used.
 """
@@ -15,15 +15,15 @@ from pathlib import Path
 
 import pytest
 
-from stemforge import __main__ as entry
-from stemforge.artifacts import ArtifactStore
-from stemforge.domain.models import JobKind, JobState
-from stemforge.integration import diagnostics
-from stemforge.jobs.models import JobSnapshot
-from stemforge.models import ModelCatalog, ModelStore
-from stemforge.platform.paths import AppPaths
-from stemforge.platform.preflight import CheckResult, PreflightReport
-from stemforge.settings import SettingsStore
+from warblekit import __main__ as entry
+from warblekit.artifacts import ArtifactStore
+from warblekit.domain.models import JobKind, JobState
+from warblekit.integration import diagnostics
+from warblekit.jobs.models import JobSnapshot
+from warblekit.models import ModelCatalog, ModelStore
+from warblekit.platform.paths import AppPaths
+from warblekit.platform.preflight import CheckResult, PreflightReport
+from warblekit.settings import SettingsStore
 
 pytestmark = pytest.mark.unit
 
@@ -45,10 +45,10 @@ def _facts(**overrides: object) -> diagnostics.DiagnosticsFacts:
         ram_gb=16.0,
         disk_free_gb=120.0,
         preflight_summary="window ok | preview ok | bundle ok | storage ok",
-        data_path="/home/alex/.local/share/stemforge",
-        cache_path="/home/alex/.cache/stemforge",
-        logs_path="/home/alex/.local/state/stemforge/log",
-        models_path="/home/alex/.local/share/stemforge/models",
+        data_path="/home/alex/.local/share/warblekit",
+        cache_path="/home/alex/.cache/warblekit",
+        logs_path="/home/alex/.local/state/warblekit/log",
+        models_path="/home/alex/.local/share/warblekit/models",
         home_set=True,
         cache_used="3.4 GB",
         cache_cap="8.0 GB",
@@ -102,14 +102,14 @@ def test_report_has_the_full_structure() -> None:
     text = diagnostics.render_diagnostics(_facts())
     lines = text.splitlines()
 
-    assert lines[0] == "StemForge 9.9.9 · source · Linux 6.8.0 x86_64 · wayland"
+    assert lines[0] == "Warblekit 9.9.9 · source · Linux 6.8.0 x86_64 · wayland"
     assert lines[1] == "Python 3.14.10 · source · PyInstaller 6.22.3"
     assert lines[2] == ("CPU Fixture CPU, 4/8 · RAM 16.0 GB · free disk (cache) 120.0 GB")
     assert lines[3] == "Preflight: window ok | preview ok | bundle ok | storage ok"
     assert lines[4] == (
-        "Paths: data=/home/alex/.local/share/stemforge cache=/home/alex/.cache/stemforge "
-        "logs=/home/alex/.local/state/stemforge/log "
-        "models=/home/alex/.local/share/stemforge/models (STEMFORGE_HOME=set)"
+        "Paths: data=/home/alex/.local/share/warblekit cache=/home/alex/.cache/warblekit "
+        "logs=/home/alex/.local/state/warblekit/log "
+        "models=/home/alex/.local/share/warblekit/models (WARBLEKIT_HOME=set)"
     )
     assert lines[5] == "Cache: 3.4 GB / 8.0 GB · 2 sources · 1 renders · 3 evictions last 7 days"
     assert lines[6] == (
@@ -184,7 +184,7 @@ def test_home_unset_and_absent_export_dir_are_explicit() -> None:
         _facts(home_set=False, export_dir="-", jobs=(), job_log_id=None, job_log_lines=())
     )
 
-    assert "(STEMFORGE_HOME=unset)" in text
+    assert "(WARBLEKIT_HOME=unset)" in text
     assert "export_dir=-" in text
 
 
@@ -238,7 +238,7 @@ def test_collect_reads_cache_counts_settings_model_and_the_open_job_log(
     job_log = app_paths.logs / "jobs" / "20261117T100000Z-job-open.log"
     job_log.parent.mkdir(parents=True, exist_ok=True)
     job_log.write_text("\n".join(f"job line {index}" for index in range(150)), encoding="utf-8")
-    app_log = app_paths.logs / "stemforge.log"
+    app_log = app_paths.logs / "warblekit.log"
     app_log.write_text("\n".join(f"app line {index}" for index in range(250)), encoding="utf-8")
     snapshot = JobSnapshot(
         job_id="job-open",
@@ -301,11 +301,11 @@ def test_a_romanian_override_reports_the_effective_language(app_paths: AppPaths)
 def test_a_damaged_romanian_catalog_reports_english_and_keeps_the_override(
     app_paths: AppPaths, tmp_path: Path
 ) -> None:
-    from stemforge import i18n
+    from warblekit import i18n
 
     catalog_dir = tmp_path / "catalogs"
     catalog_dir.mkdir()
-    (catalog_dir / "en.json").write_text('{"app.name": "StemForge"}', encoding="utf-8")
+    (catalog_dir / "en.json").write_text('{"app.name": "Warblekit"}', encoding="utf-8")
     (catalog_dir / "ro.json").write_text("{not json", encoding="utf-8")
     settings = SettingsStore(app_paths)
     settings.set_language("ro")
@@ -328,13 +328,13 @@ def test_cli_diagnostics_report_writes_the_same_text(
 
     assert code == 0
     written = target.read_text(encoding="utf-8")
-    assert written.startswith("StemForge ")
+    assert written.startswith("Warblekit ")
     assert "Preflight:" in written
     assert "Paths: data=" in written
     assert "--- app log (last 200 lines) ---" in written
     # Windows hands out 8.3 short names (RUNNER~1) for the session temp dir; the
     # app resolves them through AppPaths.ensure(), so compare the same path.
-    assert str(Path(os.environ["STEMFORGE_HOME"]).resolve() / "data") in written
+    assert str(Path(os.environ["WARBLEKIT_HOME"]).resolve() / "data") in written
     assert capsys.readouterr().out == ""
 
 
@@ -345,7 +345,7 @@ def test_bare_report_writes_the_diagnostics_structure(tmp_path: Path) -> None:
 
     assert code == 0
     text = target.read_text(encoding="utf-8")
-    assert text.startswith("StemForge ")
+    assert text.startswith("Warblekit ")
     assert "--- app log (last 200 lines) ---" in text
 
 
@@ -355,5 +355,5 @@ def test_writing_the_report_needs_an_explicit_cli_path(tmp_path: Path) -> None:
 
     text = diagnostics.collect_diagnostics(AppPaths.for_home(tmp_path / "home"))
 
-    assert "StemForge " in text
+    assert "Warblekit " in text
     assert not target.exists()

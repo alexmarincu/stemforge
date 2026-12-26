@@ -6,7 +6,7 @@ element, so wait predicates can poll them without aborting on a transient tree.
 
 from __future__ import annotations
 
-from stemforge.engines.media import ExportFormat
+from warblekit.engines.media import ExportFormat
 
 
 def maybe_only(user, marker: str):

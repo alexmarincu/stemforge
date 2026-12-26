@@ -1,5 +1,5 @@
 # Translators
 
-StemForge credits the people who translate the Interface language.
+Warblekit credits the people who translate the Interface language.
 
-- Romanian: StemForge contributors
+- Romanian: Warblekit contributors

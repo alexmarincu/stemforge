@@ -23,18 +23,18 @@ from media_fake import FakeMedia
 from nicegui.testing.user_simulation import user_simulation
 from waits import SEE_RETRIES, finish_jobs, poll_page, settle_ui, wait_until
 
-from stemforge import errors, i18n
-from stemforge.application import ServiceEngines, WorkspaceService
-from stemforge.artifacts import ArtifactStore
-from stemforge.domain.cancellation import CancelToken
-from stemforge.engines.separation import SeparationOutputs, WeightFile
-from stemforge.errors import StemForgeError
-from stemforge.integration.dialogs import normalize_selected_paths
-from stemforge.jobs.runner import JobRunner
-from stemforge.models import ModelCatalog, ModelSpec, ModelStore, ModelWeightFile
-from stemforge.platform.paths import AppPaths
-from stemforge.settings import SettingsStore
-from stemforge.ui import formatting, page
+from warblekit import errors, i18n
+from warblekit.application import ServiceEngines, WorkspaceService
+from warblekit.artifacts import ArtifactStore
+from warblekit.domain.cancellation import CancelToken
+from warblekit.engines.separation import SeparationOutputs, WeightFile
+from warblekit.errors import WarblekitError
+from warblekit.integration.dialogs import normalize_selected_paths
+from warblekit.jobs.runner import JobRunner
+from warblekit.models import ModelCatalog, ModelSpec, ModelStore, ModelWeightFile
+from warblekit.platform.paths import AppPaths
+from warblekit.settings import SettingsStore
+from warblekit.ui import formatting, page
 
 pytestmark = pytest.mark.ui
 
@@ -155,7 +155,7 @@ class FakeSeparation:
         for weight in weights:
             path = Path(getattr(weight, "path", weight))
             if not path.is_file():
-                raise StemForgeError(
+                raise WarblekitError(
                     errors.SEPARATION_MODEL_MISSING,
                     "the separation weights are missing",
                     detail=f"reason=absent path={path}",
@@ -198,7 +198,7 @@ class FakeSeparation:
             self._gate.wait(timeout=10)
         cancel.check()
         if self.fail_code is not None:
-            raise StemForgeError(
+            raise WarblekitError(
                 self.fail_code,
                 "fake separation failure",
                 retryable=self.retryable,
@@ -512,7 +512,7 @@ def test_the_fake_separation_rejects_a_missing_model_path(tmp_path: Path) -> Non
     out_dir = tmp_path / "out"
     out_dir.mkdir()
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         FakeSeparation().separate(
             tmp_path / "canonical.wav",
             out_dir,
@@ -552,7 +552,7 @@ async def test_the_gate_shows_size_revision_licence_and_consent(tmp_path: Path) 
             assert "cbc8a9b1" in _only(user, "model-identity").text
             assert "955717e8.safetensors" in _only(user, "model-files").text
             assert (
-                "not covered by StemForge's GPL-3.0 licence"
+                "not covered by Warblekit's GPL-3.0 licence"
                 in _only(user, "model-licence-notice").text
             )
             await user.should_see("Press Download model to accept this notice.")
@@ -1045,7 +1045,7 @@ async def test_rendering_committed_stems_never_rehashes_audio(
 
         # A refresh after Separation must read manifests and stats, never the
         # hundreds of megabytes those manifests describe.
-        monkeypatch.setattr("stemforge.artifacts._sha256_file", unexpected)
+        monkeypatch.setattr("warblekit.artifacts._sha256_file", unexpected)
         user.find(marker=f"track-row-{track.track_id}").click()
 
         await user.should_see(marker="output-row-vocals")
@@ -1157,7 +1157,7 @@ async def test_a_repeated_synchronous_separation_failure_is_announced_again(
         await _import(harness, user, workspace_page)
 
         def fail_separate(*args: object, **kwargs: object) -> str:
-            raise StemForgeError(
+            raise WarblekitError(
                 errors.SEPARATION_WORKER_CRASHED,
                 "injected separation failure",
                 retryable=True,

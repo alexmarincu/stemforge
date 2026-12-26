@@ -10,9 +10,9 @@ from pathlib import Path
 
 import pytest
 
-import stemforge
-from stemforge.domain.cancellation import CancelToken
-from stemforge.platform import process
+import warblekit
+from warblekit.domain.cancellation import CancelToken
+from warblekit.platform import process
 
 pytestmark = pytest.mark.unit
 
@@ -134,7 +134,7 @@ def _subprocess_calls(tree: ast.AST) -> Iterator[ast.Call]:
 
 
 def test_every_console_child_asks_windows_to_hide_its_window() -> None:
-    root = Path(stemforge.__file__).resolve().parent
+    root = Path(warblekit.__file__).resolve().parent
     missing: list[str] = []
     for path in sorted(root.rglob("*.py")):
         relative = path.relative_to(root)

@@ -11,15 +11,15 @@ from typing import Self
 import pytest
 from tests import js_runtime
 
-from stemforge import i18n
-from stemforge.ui import shortcuts
+from warblekit import i18n
+from warblekit.ui import shortcuts
 
 pytestmark = pytest.mark.unit
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CATALOGS = {
     locale: json.loads(
-        (REPO_ROOT / "src" / "stemforge" / "i18n" / "catalogs" / f"{locale}.json").read_text(
+        (REPO_ROOT / "src" / "warblekit" / "i18n" / "catalogs" / f"{locale}.json").read_text(
             encoding="utf-8"
         )
     )

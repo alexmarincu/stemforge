@@ -35,7 +35,7 @@ SKIPPED_DIRS = frozenset(
 # App icons and packaging art are product binaries resolved by code, not
 # screenshots referenced by Markdown.
 NON_SCREENSHOT_ASSET_DIRS = (
-    REPO_ROOT / "src" / "stemforge" / "assets",
+    REPO_ROOT / "src" / "warblekit" / "assets",
     REPO_ROOT / "packaging" / "icon",
 )
 IMAGE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"})

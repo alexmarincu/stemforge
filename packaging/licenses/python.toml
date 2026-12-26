@@ -95,7 +95,7 @@ spdx = "LGPL-2.1-only"
 source = "https://github.com/pygobject/pycairo"
 texts = ["LGPL-2.1-only"]
 platform = "linux"
-note = "Build-only; StemForge does not use PyGObject's cairo foreign types."
+note = "Build-only; Warblekit does not use PyGObject's cairo foreign types."
 
 [[override]]
 name = "pygobject"

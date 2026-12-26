@@ -8,15 +8,15 @@ from pathlib import Path
 
 import pytest
 
-from stemforge.logging_setup import (
+from warblekit.logging_setup import (
     APP_LOG_BACKUP_COUNT,
     APP_LOG_MAX_BYTES,
     configure_logging,
     job_log_handler,
 )
-from stemforge.platform.paths import AppPaths
+from warblekit.platform.paths import AppPaths
 
-STEMFORGE_LOGGER = "stemforge"
+WARBLEKIT_LOGGER = "warblekit"
 
 
 @pytest.fixture
@@ -26,7 +26,7 @@ def paths(tmp_path: Path) -> AppPaths:
 
 @pytest.fixture(autouse=True)
 def _restore_logger_state() -> object:
-    logger = logging.getLogger(STEMFORGE_LOGGER)
+    logger = logging.getLogger(WARBLEKIT_LOGGER)
     old_level = logger.level
     old_propagate = logger.propagate
     old_handlers = list(logger.handlers)
@@ -54,14 +54,14 @@ def _flush(logger: logging.Logger) -> None:
 def test_configure_writes_the_app_log_and_sets_uvicorn_to_warning(
     paths: AppPaths, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv("STEMFORGE_LOG_LEVEL", raising=False)
+    monkeypatch.delenv("WARBLEKIT_LOG_LEVEL", raising=False)
 
     configure_logging(paths)
-    logger = logging.getLogger(STEMFORGE_LOGGER)
+    logger = logging.getLogger(WARBLEKIT_LOGGER)
     logger.info("self-test marker")
     _flush(logger)
 
-    log_path = paths.logs / "stemforge.log"
+    log_path = paths.logs / "warblekit.log"
     assert log_path.is_file()
     assert "self-test marker" in log_path.read_text(encoding="utf-8")
     assert logger.level == logging.INFO
@@ -74,35 +74,35 @@ def test_configure_writes_the_app_log_and_sets_uvicorn_to_warning(
 def test_log_level_can_be_overridden_by_environment(
     paths: AppPaths, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("STEMFORGE_LOG_LEVEL", "DEBUG")
+    monkeypatch.setenv("WARBLEKIT_LOG_LEVEL", "DEBUG")
 
     configure_logging(paths)
 
-    assert logging.getLogger(STEMFORGE_LOGGER).level == logging.DEBUG
+    assert logging.getLogger(WARBLEKIT_LOGGER).level == logging.DEBUG
 
 
 @pytest.mark.unit
 def test_an_invalid_log_level_falls_back_to_info(
     paths: AppPaths, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("STEMFORGE_LOG_LEVEL", "verbose-ish")
+    monkeypatch.setenv("WARBLEKIT_LOG_LEVEL", "verbose-ish")
 
     configure_logging(paths)
 
-    assert logging.getLogger(STEMFORGE_LOGGER).level == logging.INFO
+    assert logging.getLogger(WARBLEKIT_LOGGER).level == logging.INFO
 
 
 @pytest.mark.unit
 def test_configure_is_idempotent(paths: AppPaths, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("STEMFORGE_LOG_LEVEL", raising=False)
+    monkeypatch.delenv("WARBLEKIT_LOG_LEVEL", raising=False)
 
     configure_logging(paths)
     configure_logging(paths)
-    logger = logging.getLogger(STEMFORGE_LOGGER)
+    logger = logging.getLogger(WARBLEKIT_LOGGER)
     logger.info("exactly once")
     _flush(logger)
 
-    text = (paths.logs / "stemforge.log").read_text(encoding="utf-8")
+    text = (paths.logs / "warblekit.log").read_text(encoding="utf-8")
     assert text.count("exactly once") == 1
 
 
@@ -110,24 +110,24 @@ def test_configure_is_idempotent(paths: AppPaths, monkeypatch: pytest.MonkeyPatc
 def test_app_log_rotates_at_two_mib_and_keeps_three_backups(
     paths: AppPaths, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv("STEMFORGE_LOG_LEVEL", raising=False)
+    monkeypatch.delenv("WARBLEKIT_LOG_LEVEL", raising=False)
     configure_logging(paths)
-    logger = logging.getLogger(STEMFORGE_LOGGER)
+    logger = logging.getLogger(WARBLEKIT_LOGGER)
 
     for _ in range(12_000):
         logger.info("%s", "x" * 1024)
     _flush(logger)
 
-    files = sorted(paths.logs.glob("stemforge.log*"))
+    files = sorted(paths.logs.glob("warblekit.log*"))
     assert [path.name for path in files] == [
-        "stemforge.log",
-        "stemforge.log.1",
-        "stemforge.log.2",
-        "stemforge.log.3",
+        "warblekit.log",
+        "warblekit.log.1",
+        "warblekit.log.2",
+        "warblekit.log.3",
     ]
-    assert not (paths.logs / "stemforge.log.4").exists()
+    assert not (paths.logs / "warblekit.log.4").exists()
     assert all(path.stat().st_size <= APP_LOG_MAX_BYTES for path in files)
-    assert (paths.logs / "stemforge.log.3").stat().st_size > 0
+    assert (paths.logs / "warblekit.log.3").stat().st_size > 0
     assert APP_LOG_BACKUP_COUNT == 3
 
 
@@ -140,7 +140,7 @@ def test_job_log_handler_names_the_file_with_the_utc_time_and_job_id(
         "job-123",
         opened_at=datetime(2026, 11, 16, 12, 0, tzinfo=UTC),
     )
-    job_logger = logging.getLogger("stemforge.job.test")
+    job_logger = logging.getLogger("warblekit.job.test")
     job_logger.setLevel(logging.INFO)
     job_logger.propagate = False
     job_logger.addHandler(handler)

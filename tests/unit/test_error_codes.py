@@ -9,11 +9,11 @@ from pathlib import Path
 
 import pytest
 
-from stemforge import errors, i18n
-from stemforge.ui import formatting
+from warblekit import errors, i18n
+from warblekit.ui import formatting
 
 ENGLISH_CATALOG = (
-    Path(__file__).resolve().parents[2] / "src" / "stemforge" / "i18n" / "catalogs" / "en.json"
+    Path(__file__).resolve().parents[2] / "src" / "warblekit" / "i18n" / "catalogs" / "en.json"
 )
 
 # An independent copy of the error catalogue, compared against the implementation as a whole.
@@ -267,10 +267,10 @@ def test_the_fatal_storage_sentence_reads_its_catalog_template(
     )
     monkeypatch.setattr(formatting, "i18n", language)
 
-    copy = formatting.fatal_copy(code, path="/home/alex/stemforge")
+    copy = formatting.fatal_copy(code, path="/home/alex/warblekit")
 
     assert (copy.headline, copy.action) == (
-        "Catalog cannot write to /home/alex/stemforge.",
+        "Catalog cannot write to /home/alex/warblekit.",
         "Catalog storage action.",
     )
 
@@ -329,13 +329,13 @@ def test_reason_picks_the_specific_action() -> None:
 def test_reachable_copy_matches_the_catalogue() -> None:
     assert (
         formatting.copy_for(errors.PREFLIGHT_PLATFORM_UNSUPPORTED).headline
-        == "StemForge runs on 64-bit Linux and 64-bit Windows."
+        == "Warblekit runs on 64-bit Linux and 64-bit Windows."
     )
     assert (
         formatting.copy_for(errors.PREFLIGHT_PREVIEW_UNAVAILABLE).headline
         == "Playback isn't available on this system."
     )
-    assert "STEMFORGE_HOME" in formatting.copy_for(errors.STORAGE_PERMISSION_DENIED).action
+    assert "WARBLEKIT_HOME" in formatting.copy_for(errors.STORAGE_PERMISSION_DENIED).action
     assert formatting.copy_for(errors.CANCELLED).headline == "Cancelled."
 
 
@@ -343,6 +343,6 @@ def test_reachable_copy_matches_the_catalogue() -> None:
 def test_job_cancelled_is_not_a_failure_and_keeps_a_copy() -> None:
     cancelled = errors.JobCancelled()
 
-    assert isinstance(cancelled, errors.StemForgeError)
+    assert isinstance(cancelled, errors.WarblekitError)
     assert cancelled.code == errors.CANCELLED
     assert formatting.copy_for(errors.CANCELLED).headline == "Cancelled."

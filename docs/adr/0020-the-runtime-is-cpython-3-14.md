@@ -4,7 +4,7 @@ status: accepted
 
 # The runtime is CPython 3.14
 
-StemForge ships exactly one CPython minor: 3.14. The frozen Bundles embed it, `requires-python` names it as `>=3.14,<3.15`, and every CI, bundle, and release workflow pins `3.14`. A wider range would promise a runtime no Bundle ships and let the licence tree name an interpreter the pin excludes.
+Warblekit ships exactly one CPython minor: 3.14. The frozen Bundles embed it, `requires-python` names it as `>=3.14,<3.15`, and every CI, bundle, and release workflow pins `3.14`. A wider range would promise a runtime no Bundle ships and let the licence tree name an interpreter the pin excludes.
 
 **Why 3.14 and not 3.15.** 3.15 is newer, but the shipped dependency set cannot yet follow it. `sphn 0.2.1` publishes cp314 wheels and only a source archive for 3.15, which would put a Rust toolchain in every build. PyGObject is the Linux bridge to the host GTK/WebKit stack: the 3.50 series is the last that builds against Ubuntu 22.04's girepository 1.0, and 3.50.2 is the line probed on 3.14, where it builds and imports from sdist with no patches. PyGObject 3.52+ requires girepository 2.0, so taking it would also move the Bundle's base image; that is a separate decision, not a runtime bump.
 

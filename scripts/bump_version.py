@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Bump StemForge's single version source and regenerate the licence tree.
+"""Bump Warblekit's single version source and regenerate the licence tree.
 
-``src/stemforge/__init__.py`` is the only place the version is written; the
+``src/warblekit/__init__.py`` is the only place the version is written; the
 packaging metadata reads it through ``[tool.hatch.version]``. This script
 rewrites that one assignment, regenerates the notices, and prints the remaining
 manual steps. Stdlib only, so it runs before ``uv sync``.

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "vendor_root": "vendor",
-  "description": "The pinned vendor set for StemForge. Read by scripts/vendor-fetch.sh, scripts/vendor-fetch.ps1, platform/binaries.py, platform/preflight.py, and the CI cache key. Binaries are never committed; only this lock and its provenance record are.",
+  "description": "The pinned vendor set for Warblekit. Read by scripts/vendor-fetch.sh, scripts/vendor-fetch.ps1, platform/binaries.py, platform/preflight.py, and the CI cache key. Binaries are never committed; only this lock and its provenance record are.",
   "targets": {
     "linux-x86_64": {
       "system": "linux",
@@ -34,7 +34,7 @@
       "targets": {
         "linux-x86_64": {
           "kind": "archive",
-          "url": "https://github.com/alexmarincu/stemforge/releases/download/archive-pins-2026-12-18/ffmpeg-n9.1-55-g7b14643730-linux64-gpl-9.1.tar.xz",
+          "url": "https://github.com/alexmarincu/warblekit/releases/download/archive-pins-2026-12-18/ffmpeg-n9.1-55-g7b14643730-linux64-gpl-9.1.tar.xz",
           "filename": "ffmpeg-n9.1-55-g7b14643730-linux64-gpl-9.1.tar.xz",
           "size": 64498984,
           "sha256": "9932eca5825b9d43d00e653fe17f249c3aa6730ff8e0c3dfb17273de10f7e66b",
@@ -57,7 +57,7 @@
         },
         "windows-x64": {
           "kind": "archive",
-          "url": "https://github.com/alexmarincu/stemforge/releases/download/archive-pins-2026-12-18/ffmpeg-n9.1-55-g7b14643730-win64-gpl-9.1.zip",
+          "url": "https://github.com/alexmarincu/warblekit/releases/download/archive-pins-2026-12-18/ffmpeg-n9.1-55-g7b14643730-win64-gpl-9.1.zip",
           "filename": "ffmpeg-n9.1-55-g7b14643730-win64-gpl-9.1.zip",
           "size": 204452624,
           "sha256": "b626f16e52fa370bd65dea03f2dd1e92bd25dc576d284416a7cdad56f2a11522",
@@ -101,7 +101,7 @@
       "targets": {
         "linux-x86_64": {
           "kind": "archive",
-          "url": "https://github.com/alexmarincu/stemforge/releases/download/archive-pins-2026-12-18/ffmpeg-n9.1-55-g7b14643730-linux64-gpl-9.1.tar.xz",
+          "url": "https://github.com/alexmarincu/warblekit/releases/download/archive-pins-2026-12-18/ffmpeg-n9.1-55-g7b14643730-linux64-gpl-9.1.tar.xz",
           "filename": "ffmpeg-n9.1-55-g7b14643730-linux64-gpl-9.1.tar.xz",
           "size": 64498984,
           "sha256": "9932eca5825b9d43d00e653fe17f249c3aa6730ff8e0c3dfb17273de10f7e66b",
@@ -118,7 +118,7 @@
         },
         "windows-x64": {
           "kind": "archive",
-          "url": "https://github.com/alexmarincu/stemforge/releases/download/archive-pins-2026-12-18/ffmpeg-n9.1-55-g7b14643730-win64-gpl-9.1.zip",
+          "url": "https://github.com/alexmarincu/warblekit/releases/download/archive-pins-2026-12-18/ffmpeg-n9.1-55-g7b14643730-win64-gpl-9.1.zip",
           "filename": "ffmpeg-n9.1-55-g7b14643730-win64-gpl-9.1.zip",
           "size": 204452624,
           "sha256": "b626f16e52fa370bd65dea03f2dd1e92bd25dc576d284416a7cdad56f2a11522",
@@ -402,10 +402,10 @@
   },
   "source_offer": {
     "obligation": "GPL-3.0-only section 6: the corresponding source for every GPL-licensed binary ships in the same place as the binary, or a written offer supplies it.",
-    "written_offer": "StemForge offers, under GPL-3.0-only section 6(b), the complete corresponding source for every GPL-licensed binary it ships. This written offer is valid for three years from the release date and is fulfilled from the release page. Send requests to the contact URL below.",
+    "written_offer": "Warblekit offers, under GPL-3.0-only section 6(b), the complete corresponding source for every GPL-licensed binary it ships. This written offer is valid for three years from the release date and is fulfilled from the release page. Send requests to the contact URL below.",
     "offer_years": 3,
-    "contact": "https://github.com/alexmarincu/stemforge/issues",
-    "release_page": "https://github.com/alexmarincu/stemforge/releases",
+    "contact": "https://github.com/alexmarincu/warblekit/issues",
+    "release_page": "https://github.com/alexmarincu/warblekit/releases",
     "sources": [
       {
         "component": "ffmpeg",
@@ -414,7 +414,7 @@
         "targets": [
           "linux-x86_64"
         ],
-        "url": "https://github.com/alexmarincu/stemforge/releases/download/archive-pins-2026-12-18/ffmpeg-n9.1-55-g7b14643730-linux64-gpl-9.1.tar.xz",
+        "url": "https://github.com/alexmarincu/warblekit/releases/download/archive-pins-2026-12-18/ffmpeg-n9.1-55-g7b14643730-linux64-gpl-9.1.tar.xz",
         "sha256": "9932eca5825b9d43d00e653fe17f249c3aa6730ff8e0c3dfb17273de10f7e66b",
         "source": "ffmpeg -buildconf is shipped in LICENSES/ffmpeg/BUILDINFO.txt; FFmpeg-Builds build scripts and every external library at SCRIPT_COMMIT",
         "upstream_url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-18-12-47/ffmpeg-n9.1-55-g7b14643730-linux64-gpl-9.1.tar.xz"
@@ -426,7 +426,7 @@
         "targets": [
           "windows-x64"
         ],
-        "url": "https://github.com/alexmarincu/stemforge/releases/download/archive-pins-2026-12-18/ffmpeg-n9.1-55-g7b14643730-win64-gpl-9.1.zip",
+        "url": "https://github.com/alexmarincu/warblekit/releases/download/archive-pins-2026-12-18/ffmpeg-n9.1-55-g7b14643730-win64-gpl-9.1.zip",
         "sha256": "b626f16e52fa370bd65dea03f2dd1e92bd25dc576d284416a7cdad56f2a11522",
         "source": "ffmpeg -buildconf is shipped in LICENSES/ffmpeg/BUILDINFO.txt; FFmpeg-Builds build scripts and every external library at SCRIPT_COMMIT",
         "upstream_url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-18-12-47/ffmpeg-n9.1-55-g7b14643730-win64-gpl-9.1.zip"

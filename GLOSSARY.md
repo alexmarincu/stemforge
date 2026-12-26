@@ -1,6 +1,6 @@
-# StemForge Glossary
+# Warblekit Glossary
 
-The shared vocabulary for StemForge. Definitions are conceptual; implementation details belong in ADRs and tickets.
+The shared vocabulary for Warblekit. Definitions are conceptual; implementation details belong in ADRs and tickets.
 
 ## A/B
 
@@ -36,19 +36,19 @@ The rebuildable on-disk store of imported Sources and derived Artifacts. It is s
 
 ## Corresponding Source
 
-The source code, build scripts, and materials needed to rebuild a distributed binary, as defined by the GPL. StemForge ships it with each release rather than relying on a repository link alone.
+The source code, build scripts, and materials needed to rebuild a distributed binary, as defined by the GPL. Warblekit ships it with each release rather than relying on a repository link alone.
 
 ## Degraded mode
 
-A way of running StemForge with one capability missing — currently, Preview — while the rest of the app still works. A degraded mode is announced, never silent.
+A way of running Warblekit with one capability missing — currently, Preview — while the rest of the app still works. A degraded mode is announced, never silent.
 
 ## Diagnostics report
 
-The local summary of versions, paths, settings, and recent log lines a user copies when asking for help. StemForge never uploads it, zips it, or writes it on its own.
+The local summary of versions, paths, settings, and recent log lines a user copies when asking for help. Warblekit never uploads it, zips it, or writes it on its own.
 
 ## Export
 
-Copying an Artifact, or a copy derived at export time from an Artifact or an Artifact set, out of StemForge to a location on disk the user chooses. An Export always writes a new file and never overwrites an existing one; exporting an Artifact set writes each of its outputs into one chosen folder. Saving a local Source's Native file is a separate operation, not an Export.
+Copying an Artifact, or a copy derived at export time from an Artifact or an Artifact set, out of Warblekit to a location on disk the user chooses. An Export always writes a new file and never overwrites an existing one; exporting an Artifact set writes each of its outputs into one chosen folder. Saving a local Source's Native file is a separate operation, not an Export.
 
 ## Export filename template
 
@@ -68,7 +68,7 @@ The non-vocal mix of a Track, stored as a derived Artifact (the sum of the Separ
 
 ## Interface language
 
-The language StemForge uses for user-visible text: window copy, page and component copy, error headlines and actions, Job stage and detail labels, consent notices, About summaries, and preflight/fatal dialog chrome. It is a user preference with a system-derived default, not a property of a Track or Source. The shipped selector offers System, English, and Română; System resolves the OS locale at each launch, and English is the source locale and fallback. Logs, the diagnostics report body, preflight report messages, CLI output, exported filenames and audio tags, native file-dialog filter descriptions, and licence documents remain English.
+The language Warblekit uses for user-visible text: window copy, page and component copy, error headlines and actions, Job stage and detail labels, consent notices, About summaries, and preflight/fatal dialog chrome. It is a user preference with a system-derived default, not a property of a Track or Source. The shipped selector offers System, English, and Română; System resolves the OS locale at each launch, and English is the source locale and fallback. Logs, the diagnostics report body, preflight report messages, CLI output, exported filenames and audio tags, native file-dialog filter descriptions, and licence documents remain English.
 
 _Avoid_: UI language, language pack.
 
@@ -108,7 +108,7 @@ _Avoid_: volume, level, fader.
 
 ## Model weights
 
-The pretrained parameters of a Separation model, downloaded separately for each model. A model's weights are installed when they are present locally and a Separation can use them; they are absent otherwise. Installing or removing them changes neither the model's place in the catalogue nor any cached Separation: existing Stems stay. They are a third-party download, not part of StemForge's licensed bundle, and are not covered by its GPL-3.0 licence.
+The pretrained parameters of a Separation model, downloaded separately for each model. A model's weights are installed when they are present locally and a Separation can use them; they are absent otherwise. Installing or removing them changes neither the model's place in the catalogue nor any cached Separation: existing Stems stay. They are a third-party download, not part of Warblekit's licensed bundle, and are not covered by its GPL-3.0 licence.
 
 ## Native file
 
@@ -156,7 +156,7 @@ _Avoid_: cursor, marker, needle, progress thumb.
 
 ## Portable build
 
-The Windows Bundle distributed as an archive with no installer. "Portable" describes the absence of installation, not where StemForge keeps its data.
+The Windows Bundle distributed as an archive with no installer. "Portable" describes the absence of installation, not where Warblekit keeps its data.
 
 ## Presentation gain
 
@@ -166,7 +166,7 @@ _Avoid_: normalization, safety gain, set gain.
 
 ## Preflight
 
-The startup checks that decide whether StemForge can open, and with which capabilities. A failed preflight either stops the app before its window exists or puts it into a degraded mode.
+The startup checks that decide whether Warblekit can open, and with which capabilities. A failed preflight either stops the app before its window exists or puts it into a degraded mode.
 
 ## Preview
 
@@ -274,8 +274,8 @@ _Avoid_: spectrum, spectrogram, visualizer, waveform editor, scrubber, progress 
 
 ## Workspace
 
-The collection of Tracks and their Artifacts for the current run of StemForge. It starts empty on every launch; a Restore may re-add the Tracks most recently open, but the Workspace keeps no names, folders, tags, search, or Mixer state of its own and is not a persistent project library.
+The collection of Tracks and their Artifacts for the current run of Warblekit. It starts empty on every launch; a Restore may re-add the Tracks most recently open, but the Workspace keeps no names, folders, tags, search, or Mixer state of its own and is not a persistent project library.
 
 ## YouTube import
 
-Loading a Track's audio from a YouTube URL. It is the only operation in StemForge that uses the network, and StemForge accepts a single public, non-age-gated video per import — no playlists, channels, accounts, or cookies.
+Loading a Track's audio from a YouTube URL. It is the only operation in Warblekit that uses the network, and Warblekit accepts a single public, non-age-gated video per import — no playlists, channels, accounts, or cookies.

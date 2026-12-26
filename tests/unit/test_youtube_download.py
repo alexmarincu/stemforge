@@ -17,10 +17,10 @@ from pathlib import Path
 
 import pytest
 
-from stemforge import errors
-from stemforge.domain.cancellation import CancelToken
-from stemforge.engines.youtube import DownloadedAudio, YouTubeVideo, YtDlpImporter
-from stemforge.errors import StemForgeError
+from warblekit import errors
+from warblekit.domain.cancellation import CancelToken
+from warblekit.engines.youtube import DownloadedAudio, YouTubeVideo, YtDlpImporter
+from warblekit.errors import WarblekitError
 
 pytestmark = pytest.mark.unit
 
@@ -148,7 +148,7 @@ def test_a_download_reporting_no_path_is_a_retryable_download_failure(
 ) -> None:
     session = _Session(target=_staged(tmp_path, "unused.webm"), report={})
 
-    with pytest.raises(StemForgeError) as caught:
+    with pytest.raises(WarblekitError) as caught:
         _download(tmp_path, session)
 
     assert caught.value.code == errors.IMPORT_DOWNLOAD_FAILED
@@ -162,7 +162,7 @@ def test_a_download_reporting_a_missing_file_fails_as_missing_file(
     target = _staged(tmp_path, f"{VIDEO_ID}.webm")
     session = _Session(target=target, report={"filepath": str(target)}, write=False)
 
-    with pytest.raises(StemForgeError) as caught:
+    with pytest.raises(WarblekitError) as caught:
         _download(tmp_path, session)
 
     assert caught.value.code == errors.IMPORT_DOWNLOAD_FAILED
@@ -175,7 +175,7 @@ def test_a_download_reporting_a_file_outside_staging_fails(tmp_path: Path) -> No
     outside = tmp_path / f"{VIDEO_ID}.webm"
     session = _Session(target=outside, report={"filepath": str(outside)})
 
-    with pytest.raises(StemForgeError) as caught:
+    with pytest.raises(WarblekitError) as caught:
         _download(tmp_path, session)
 
     assert caught.value.code == errors.IMPORT_DOWNLOAD_FAILED

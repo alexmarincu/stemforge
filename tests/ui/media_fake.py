@@ -15,11 +15,11 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from stemforge import errors
-from stemforge.domain.cancellation import CancelToken
-from stemforge.domain.section import Section
-from stemforge.domain.waveform import WAVEFORM_BUCKET_COUNT
-from stemforge.engines.media import (
+from warblekit import errors
+from warblekit.domain.cancellation import CancelToken
+from warblekit.domain.section import Section
+from warblekit.domain.waveform import WAVEFORM_BUCKET_COUNT
+from warblekit.engines.media import (
     CanonicalMetadata,
     DecodeResult,
     ExportFormat,
@@ -29,7 +29,7 @@ from stemforge.engines.media import (
     StemMixInput,
     WaveformMeasurement,
 )
-from stemforge.errors import StemForgeError
+from warblekit.errors import WarblekitError
 
 DEFAULT_DURATION_S = 120.0
 CANONICAL_SAMPLE_RATE = 44_100
@@ -80,14 +80,14 @@ class FakeMedia:
         title: str | None = None,
         peak_dbfs: float = -3.0,
         fail_probe: bool = False,
-        fail_decode: StemForgeError | None = None,
+        fail_decode: WarblekitError | None = None,
         source_channels: int | None = None,
         formats: Mapping[str, MediaProfile] | None = None,
         cover: Path | None = None,
         mix_peak_dbfs: float | None = None,
-        fail_mix: StemForgeError | None = None,
+        fail_mix: WarblekitError | None = None,
         waveform_peaks: Sequence[float] | None = None,
-        fail_waveform: StemForgeError | None = None,
+        fail_waveform: WarblekitError | None = None,
         measured_peak_dbfs: float | None = None,
     ) -> None:
         self.duration_s = duration_s
@@ -104,7 +104,7 @@ class FakeMedia:
         self.formats = {**DEFAULT_PROFILES, **(formats or {})}
         self.cover = cover
         self.tags_by_path: dict[Path, dict[str, str]] = {}
-        self.encode_error: StemForgeError | None = None
+        self.encode_error: WarblekitError | None = None
         self.corrupt_tags = False
         self.encode_gate: threading.Event | None = None
         self.encode_gate_after: int | None = None
@@ -135,7 +135,7 @@ class FakeMedia:
 
     def probe(self, path: Path) -> MediaInfo:
         if self.fail_probe:
-            raise StemForgeError(errors.MEDIA_PROBE_FAILED, "fake probe failure")
+            raise WarblekitError(errors.MEDIA_PROBE_FAILED, "fake probe failure")
         profile = self._profile(path)
         info = MediaInfo(
             codec=profile.codec,
@@ -227,7 +227,7 @@ class FakeMedia:
             self.encode_gate.wait(timeout=10)
         cancel.check()
         if src.stem in self.fail_source_names:
-            raise StemForgeError(
+            raise WarblekitError(
                 errors.MEDIA_ENCODE_FAILED,
                 f"fake encode failure for {src.stem}",
                 retryable=True,

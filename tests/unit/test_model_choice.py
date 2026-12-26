@@ -9,14 +9,14 @@ from pathlib import Path
 
 import pytest
 
-from stemforge.application import WorkspaceService
-from stemforge.domain.waveform import WAVEFORM_BUCKET_COUNT
-from stemforge.engines.media import MediaInfo, WaveformMeasurement
-from stemforge.errors import StemForgeError
-from stemforge.jobs.runner import JobRunner
-from stemforge.models import ModelCatalog, ModelSpec, ModelStore, ModelWeightFile
-from stemforge.platform.paths import AppPaths
-from stemforge.settings import SettingsStore
+from warblekit.application import WorkspaceService
+from warblekit.domain.waveform import WAVEFORM_BUCKET_COUNT
+from warblekit.engines.media import MediaInfo, WaveformMeasurement
+from warblekit.errors import WarblekitError
+from warblekit.jobs.runner import JobRunner
+from warblekit.models import ModelCatalog, ModelSpec, ModelStore, ModelWeightFile
+from warblekit.platform.paths import AppPaths
+from warblekit.settings import SettingsStore
 
 pytestmark = pytest.mark.unit
 
@@ -371,7 +371,7 @@ class _FakeSeparation:
     shifts = 1
 
     def __init__(self) -> None:
-        from stemforge.engines.separation import WeightFile
+        from warblekit.engines.separation import WeightFile
 
         self.model_name = ""
         self.model_files: tuple[WeightFile, ...] = ()
@@ -394,7 +394,7 @@ class _FakeSeparation:
         timeout_s=None,
         on_spawn=None,
     ):
-        from stemforge.engines.separation import SeparationOutputs
+        from warblekit.engines.separation import SeparationOutputs
 
         del canonical, expected_duration_s, log, threads, model_revision, env, timeout_s
         del on_spawn
@@ -421,7 +421,7 @@ def _file_entry(name: str, role: str, data: bytes) -> Mapping[str, object]:
 
 
 def _commit_source(store, source_id: str = "source-model-choice") -> None:
-    from stemforge.artifacts import ArtifactStore
+    from warblekit.artifacts import ArtifactStore
 
     assert isinstance(store, ArtifactStore)
     staging = store.stage(f"job-source-{source_id}")
@@ -445,7 +445,7 @@ def _commit_source(store, source_id: str = "source-model-choice") -> None:
 
 
 def _track(source_id: str = "source-model-choice"):
-    from stemforge.domain.models import OriginKind, Source, SourceMetadata, Track
+    from warblekit.domain.models import OriginKind, Source, SourceMetadata, Track
 
     return Track(
         track_id="track-model-choice",
@@ -460,8 +460,8 @@ def _track(source_id: str = "source-model-choice"):
 
 
 def _separating_service(tmp_path: Path):
-    from stemforge.application import ServiceEngines
-    from stemforge.artifacts import ArtifactStore
+    from warblekit.application import ServiceEngines
+    from warblekit.artifacts import ArtifactStore
 
     catalog, paths = _catalog(tmp_path)
     settings = SettingsStore(paths)
@@ -539,7 +539,7 @@ def test_the_pending_latch_remembers_the_requested_model_not_the_selector(
     _commit_source(artifacts)
     track = _track()
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         service.separate(track, model="htdemucs_ft")
 
     assert raised.value.code == "separation.model_missing"

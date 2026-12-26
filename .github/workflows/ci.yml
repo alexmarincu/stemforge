@@ -30,7 +30,7 @@ jobs:
       - name: Ruff lint
         run: uv run ruff check .
       - name: mypy
-        run: uv run mypy src/stemforge
+        run: uv run mypy src/warblekit
       - name: Import contracts
         run: uv run lint-imports
       - name: Lockfile is current
@@ -107,7 +107,7 @@ jobs:
     timeout-minutes: 12
     env:
       COVERAGE_FILE: .coverage.integration-linux
-      STEMFORGE_REQUIRE_VENDOR: "1"
+      WARBLEKIT_REQUIRE_VENDOR: "1"
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.3.3
@@ -155,7 +155,7 @@ jobs:
     timeout-minutes: 25
     env:
       PYTHONUTF8: "1"
-      STEMFORGE_REQUIRE_VENDOR: "1"
+      WARBLEKIT_REQUIRE_VENDOR: "1"
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.3.3
@@ -210,7 +210,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path (Split-Path -Parent $report) | Out-Null
           # WebView2 presence is a runner property. Exit 5 records
           # it; every other fatal result still fails the job.
-          $lines = & uv run --frozen --no-sync stemforge --preflight --json --quiet --report $report
+          $lines = & uv run --frozen --no-sync warblekit --preflight --json --quiet --report $report
           $code = $LASTEXITCODE
           if ($code -notin @(0, 5)) {
             Write-Error "preflight exited $code"
@@ -282,7 +282,7 @@ jobs:
         run: |
           uv run --frozen --no-sync coverage report \
             --fail-under=85 \
-            --include="src/stemforge/domain/*,src/stemforge/jobs/*,src/stemforge/artifacts.py,src/stemforge/pipeline/*,src/stemforge/engines/*,src/stemforge/settings.py,src/stemforge/application/*,src/stemforge/worker_protocol.py,src/stemforge/errors.py"
+            --include="src/warblekit/domain/*,src/warblekit/jobs/*,src/warblekit/artifacts.py,src/warblekit/pipeline/*,src/warblekit/engines/*,src/warblekit/settings.py,src/warblekit/application/*,src/warblekit/worker_protocol.py,src/warblekit/errors.py"
       - name: Overall coverage gate (at least 70%)
         run: uv run --frozen --no-sync coverage report --fail-under=70
 
@@ -338,7 +338,7 @@ jobs:
       - name: Check the preflight bundle contract
         run: |
           uv run python - <<'PY'
-          from stemforge.platform import preflight
+          from warblekit.platform import preflight
 
           result = preflight.check_bundle(frozen=False)
           print(f"{result.name}: {result.status}: {result.message}")
@@ -350,8 +350,8 @@ jobs:
         run: bash packaging/linux/build.sh --bundle-only
       - name: Assert the frozen native window is available
         run: |
-          version=$(uv run --frozen --no-sync python -c 'import stemforge; print(stemforge.__version__)')
-          "dist/StemForge-${version}-linux-x86_64/StemForge" --preflight --json \
+          version=$(uv run --frozen --no-sync python -c 'import warblekit; print(warblekit.__version__)')
+          "dist/Warblekit-${version}-linux-x86_64/Warblekit" --preflight --json \
             --report build/reports/preflight.json
       - name: Smoke-test the frozen bundle
         run: bash packaging/linux/smoke-test.sh

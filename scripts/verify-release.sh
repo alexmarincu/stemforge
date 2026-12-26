@@ -1,9 +1,9 @@
 #!/bin/sh
-# Verify a downloaded StemForge release asset directory before publication.
+# Verify a downloaded Warblekit release asset directory before publication.
 #
 # The heavy archive inspection lives in scripts/release_assets.py (stdlib only);
 # this entry point is POSIX sh so the publish job can run it with the project's
-# Python. STEMFORGE_PYTHON selects that interpreter, and a plain python3 is the
+# Python. WARBLEKIT_PYTHON selects that interpreter, and a plain python3 is the
 # local fallback. It extracts the AppImage itself so the licence tree is checked
 # against the bytes the user downloads.
 #
@@ -23,14 +23,14 @@ tag=""
 vendor_lock=""
 skip_sums=0
 no_innoextract=0
-python=${STEMFORGE_PYTHON:-python3}
+python=${WARBLEKIT_PYTHON:-python3}
 
 usage() {
     cat <<'EOF'
 Usage: scripts/verify-release.sh --dir DIR --tag TAG [options]
 
   --dir DIR          directory containing the downloaded release assets
-  --tag TAG          release tag, exactly v<stemforge.__version__>
+  --tag TAG          release tag, exactly v<warblekit.__version__>
   --repo-root DIR    checkout with packaging/release.toml (default: this repo)
   --vendor-lock FILE vendor.lock.json (default: <repo-root>/packaging/vendor.lock.json)
   --skip-sums        skip SHA256SUMS coverage/matching (publish's first pass)
@@ -90,7 +90,7 @@ done
 [ -f "$repo_root/packaging/release.toml" ] || fail "missing $repo_root/packaging/release.toml"
 [ -f "$repo_root/scripts/generate_notices.py" ] || fail "missing the notices generator"
 [ -f "$repo_root/scripts/release_assets.py" ] || fail "missing scripts/release_assets.py"
-command -v "$python" >/dev/null 2>&1 || fail "$python is required (set STEMFORGE_PYTHON)"
+command -v "$python" >/dev/null 2>&1 || fail "$python is required (set WARBLEKIT_PYTHON)"
 
 # No placeholder may reach a tag. The canonical gate is
 # the notices generator, so this is the same check CI's licensing job runs.
@@ -103,11 +103,11 @@ version=$("$python" "$repo_root/scripts/release_assets.py" version --repo-root "
     fail "cannot read the release version"
 [ -n "$version" ] || fail "the release version is empty"
 
-work=$(mktemp -d "${TMPDIR:-/tmp}/stemforge-release.XXXXXX")
+work=$(mktemp -d "${TMPDIR:-/tmp}/warblekit-release.XXXXXX")
 # Single quotes so $work resolves when the trap fires, not when it is set.
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 
-appimage="$assets/StemForge-$version-linux-x86_64.AppImage"
+appimage="$assets/Warblekit-$version-linux-x86_64.AppImage"
 appimage_root=""
 if [ -f "$appimage" ]; then
     appimage_abs=$(CDPATH='' cd -- "$(dirname -- "$appimage")" && pwd -P)/$(basename -- "$appimage")

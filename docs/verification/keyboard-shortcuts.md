@@ -1,7 +1,7 @@
 # Keyboard shortcuts: claiming keys, focus ownership, and the off switch
 
 This is the in-tree verification record for the Keyboard shortcut layer specified in
-[#135](https://github.com/alexmarincu/stemforge/issues/135), decided in
+[#135](https://github.com/alexmarincu/warblekit/issues/135), decided in
 [ADR-0027](../adr/0027-keyboard-shortcuts-claim-keys-before-browser-defaults.md), and
 described in [Keyboard shortcuts](../design/04.08-keyboard-shortcuts.md). The headless UI
 suite sends the same dispatcher payloads the listener produces, but it cannot deliver real
@@ -34,12 +34,12 @@ benchmark suite.
 | Audio | PipeWire 1.6.12, PulseAudio-compatible server 15.0.0 |
 | Browser mode | Brave 158.1.100.62 (Chromium), page viewport 2526x1201 |
 | Tools | `xdotool`, `setxkbmap` |
-| App home | fresh `STEMFORGE_HOME=/tmp/opencode/sf-shortcuts-193/home` |
+| App home | fresh `WARBLEKIT_HOME=/tmp/opencode/sf-shortcuts-193/home` |
 
 ## Probe home
 
 The Track is `Song.wav`: 60 s, 44.1 kHz stereo, 440 Hz tone, imported with
-`stemforge --import` (source `8be7275…d799`). Three real Render sets were committed
+`warblekit --import` (source `8be7275…d799`). Three real Render sets were committed
 through the production `ArtifactStore`, not fake service state, each with real 30 s MP3
 previews and WAV masters:
 
@@ -62,8 +62,8 @@ window with the software GL path and the inspector server enabled:
 ```sh
 DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1 \
 WEBKIT_INSPECTOR_HTTP_SERVER=127.0.0.1:9223 \
-STEMFORGE_HOME=/tmp/opencode/sf-shortcuts-193/home \
-uv run stemforge
+WARBLEKIT_HOME=/tmp/opencode/sf-shortcuts-193/home \
+uv run warblekit
 ```
 
 The inspector exposed the page at `ws://127.0.0.1:9223/socket/1/1/WebPage`.
@@ -80,12 +80,12 @@ the key down for 1.0–1.2 s. The layout checks used `setxkbmap`.
 
 ### Browser mode
 
-The same code and probe home ran with `STEMFORGE_BROWSER=1` and served the page at
+The same code and probe home ran with `WARBLEKIT_BROWSER=1` and served the page at
 `http://127.0.0.1:8080`:
 
 ```sh
-STEMFORGE_BROWSER=1 STEMFORGE_HOME=/tmp/opencode/sf-shortcuts-193/home \
-uv run stemforge
+WARBLEKIT_BROWSER=1 WARBLEKIT_HOME=/tmp/opencode/sf-shortcuts-193/home \
+uv run warblekit
 ```
 
 Brave 158.1.100.62 opened the page at a 2526x1201 viewport. The probe drove the real page
@@ -174,7 +174,7 @@ covered by the listener unit test, not observed on this host.
 
 ## Browser mode
 
-The same code and probe home ran with `STEMFORGE_BROWSER=1` at
+The same code and probe home ran with `WARBLEKIT_BROWSER=1` at
 `http://127.0.0.1:8080`, driven in Brave 158.1.100.62 through real browser key events.
 
 | Check | Result |
@@ -198,7 +198,7 @@ the native test, which held a 264 px scroll range at 100 px.
 | A verification record exists with the checks, the host, and the result for each. | Met by this record. |
 | Linux WebKitGTK and browser mode are run and recorded. | Met. The native checks and the browser-mode subset are recorded above. |
 | Windows WebView2 is recorded as a release gate with the exact checks to repeat. | Met by the procedure and gate below; no Windows host was available, so no WebView2 result is claimed. |
-| The record links ADR 0027 and the spec. | Met: ADR-0027 and [#135](https://github.com/alexmarincu/stemforge/issues/135) are linked above. |
+| The record links ADR 0027 and the spec. | Met: ADR-0027 and [#135](https://github.com/alexmarincu/warblekit/issues/135) are linked above. |
 
 ## Windows WebView2 release-blocking procedure
 

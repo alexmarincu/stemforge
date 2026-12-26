@@ -6,20 +6,20 @@ from pathlib import Path
 
 import pytest
 
-from stemforge import __main__ as entry
-from stemforge import errors, i18n
-from stemforge.errors import JobCancelled
-from stemforge.models import ModelStatus, ModelStore
-from stemforge.pipeline.model_job import ModelInstallJob, ModelInstallResult
-from stemforge.platform.paths import AppPaths
-from stemforge.settings import SettingsStore
+from warblekit import __main__ as entry
+from warblekit import errors, i18n
+from warblekit.errors import JobCancelled
+from warblekit.models import ModelStatus, ModelStore
+from warblekit.pipeline.model_job import ModelInstallJob, ModelInstallResult
+from warblekit.platform.paths import AppPaths
+from warblekit.settings import SettingsStore
 
 pytestmark = pytest.mark.unit
 
 
 @pytest.fixture
 def home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> AppPaths:
-    monkeypatch.setenv("STEMFORGE_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("WARBLEKIT_HOME", str(tmp_path / "home"))
     return AppPaths.from_environment().ensure()
 
 
@@ -51,7 +51,7 @@ def test_install_model_without_consent_fails_non_interactively(
     assert code == 1
     assert "Separation model not installed" in output
     assert "955717e8.safetensors" in output
-    assert "not covered by StemForge's GPL-3.0 licence" in output
+    assert "not covered by Warblekit's GPL-3.0 licence" in output
     assert f"error {errors.SEPARATION_MODEL_MISSING}: consent required" in output
     assert SettingsStore(home).model_consent() is None
     assert not (home.models / "htdemucs").exists()
@@ -70,7 +70,7 @@ def test_headless_install_model_keeps_english_on_a_romanian_process(
     output = capsys.readouterr().out
     assert code == 1
     assert "Separation model not installed" in output
-    assert "not covered by StemForge's GPL-3.0 licence" in output
+    assert "not covered by Warblekit's GPL-3.0 licence" in output
     assert i18n.language() == "en"
 
 

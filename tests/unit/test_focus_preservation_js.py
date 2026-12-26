@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from tests import js_runtime
 
-from stemforge.ui import semantics
+from warblekit.ui import semantics
 
 pytestmark = pytest.mark.unit
 

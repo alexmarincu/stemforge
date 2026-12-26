@@ -7,16 +7,16 @@ from pathlib import Path
 
 import pytest
 
-from stemforge import errors
-from stemforge.application import ServiceEngines, WorkspaceService
-from stemforge.artifacts import ArtifactStore, free_space_requirement
-from stemforge.domain.models import JobKind, OriginKind, Source, SourceMetadata, Track
-from stemforge.engines.media import MediaInfo
-from stemforge.errors import StemForgeError
-from stemforge.jobs.runner import JobRunner
-from stemforge.models import ModelCatalog, ModelSpec, ModelWeightFile
-from stemforge.platform.paths import AppPaths
-from stemforge.settings import SettingsStore
+from warblekit import errors
+from warblekit.application import ServiceEngines, WorkspaceService
+from warblekit.artifacts import ArtifactStore, free_space_requirement
+from warblekit.domain.models import JobKind, OriginKind, Source, SourceMetadata, Track
+from warblekit.engines.media import MediaInfo
+from warblekit.errors import WarblekitError
+from warblekit.jobs.runner import JobRunner
+from warblekit.models import ModelCatalog, ModelSpec, ModelWeightFile
+from warblekit.platform.paths import AppPaths
+from warblekit.settings import SettingsStore
 
 pytestmark = pytest.mark.unit
 
@@ -93,7 +93,7 @@ class _StopAfterEstimate:
 
     def separate(self, *args: object, **kwargs: object) -> None:
         del args, kwargs
-        raise StemForgeError(errors.SEPARATION_ENGINE_ERROR, "stop after estimate")
+        raise WarblekitError(errors.SEPARATION_ENGINE_ERROR, "stop after estimate")
 
 
 @pytest.mark.unit
@@ -121,8 +121,8 @@ def test_a_six_stem_separation_reserves_seven_outputs(
     def enforce(needed: int) -> None:
         captured["reserved"] = needed
 
-    monkeypatch.setattr("stemforge.pipeline.separation_job.estimate_separation_bytes", estimate)
-    monkeypatch.setattr("stemforge.pipeline.separation_job.require_free_space", require)
+    monkeypatch.setattr("warblekit.pipeline.separation_job.estimate_separation_bytes", estimate)
+    monkeypatch.setattr("warblekit.pipeline.separation_job.require_free_space", require)
     monkeypatch.setattr(store, "enforce_cap", enforce)
 
     runner = JobRunner(paths=paths)

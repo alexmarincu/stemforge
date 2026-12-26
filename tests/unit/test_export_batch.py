@@ -9,29 +9,29 @@ from pathlib import Path
 
 import pytest
 
-from stemforge import errors
-from stemforge.domain.cancellation import CancelToken
-from stemforge.domain.display import LabelRef
-from stemforge.domain.export_template import DEFAULT_EXPORT_FILENAME_TEMPLATE
-from stemforge.domain.models import ExportBatchItemState, JobKind
-from stemforge.domain.progress import (
+from warblekit import errors
+from warblekit.domain.cancellation import CancelToken
+from warblekit.domain.display import LabelRef
+from warblekit.domain.export_template import DEFAULT_EXPORT_FILENAME_TEMPLATE
+from warblekit.domain.models import ExportBatchItemState, JobKind
+from warblekit.domain.progress import (
     STAGE_EXPORT_BATCH_ITEM,
     STAGE_EXPORT_MEASURING_PEAKS,
     Progress,
 )
-from stemforge.domain.section import Section
-from stemforge.engines.media import ExportFormat, MediaInfo
-from stemforge.errors import JobCancelled, StemForgeError
-from stemforge.jobs.job import JobContext
-from stemforge.pipeline import export_batch_job
-from stemforge.pipeline.export_batch_job import (
+from warblekit.domain.section import Section
+from warblekit.engines.media import ExportFormat, MediaInfo
+from warblekit.errors import JobCancelled, WarblekitError
+from warblekit.jobs.job import JobContext
+from warblekit.pipeline import export_batch_job
+from warblekit.pipeline.export_batch_job import (
     STAGE_MEASURING_PEAKS,
     ExportBatchItemOutcome,
     batch_targets,
     run_export_batch_job,
 )
-from stemforge.pipeline.export_job import ExportTarget, PeakNormalization
-from stemforge.pipeline.export_names import required_export_space
+from warblekit.pipeline.export_job import ExportTarget, PeakNormalization
+from warblekit.pipeline.export_names import required_export_space
 
 pytestmark = pytest.mark.unit
 
@@ -155,7 +155,7 @@ class ProbeMedia:
         fail: Sequence[str] = (),
         durations: Mapping[str, float] | None = None,
         peaks: Mapping[str, float] | None = None,
-        measure_fail: StemForgeError | None = None,
+        measure_fail: WarblekitError | None = None,
     ) -> None:
         self.duration_s = duration_s
         self.fail = set(fail)
@@ -168,7 +168,7 @@ class ProbeMedia:
     def probe(self, path: Path) -> MediaInfo:
         self.probed.append(path)
         if path.name in self.fail:
-            raise StemForgeError(errors.MEDIA_PROBE_FAILED, "probe failed")
+            raise WarblekitError(errors.MEDIA_PROBE_FAILED, "probe failed")
         return MediaInfo(
             codec="pcm_s24le",
             sample_rate=44_100,
@@ -424,7 +424,7 @@ def test_an_item_level_failure_continues_and_the_batch_then_fails(
     def behavior(target: ExportTarget, ctx: JobContext) -> None:
         del ctx
         if target.key == "stem:drums":
-            raise StemForgeError(
+            raise WarblekitError(
                 errors.MEDIA_ENCODE_FAILED,
                 "fake encoder failure",
                 retryable=True,
@@ -433,7 +433,7 @@ def test_an_item_level_failure_continues_and_the_batch_then_fails(
 
     _result, recorded, error = _run(monkeypatch, targets, behavior=behavior)
 
-    assert isinstance(error, StemForgeError)
+    assert isinstance(error, WarblekitError)
     assert error.code == errors.MEDIA_ENCODE_FAILED
     assert error.retryable is True
     assert error.detail == "stderr"
@@ -457,7 +457,7 @@ def test_a_destination_failure_stops_the_batch_and_marks_the_rest_not_exported(
     def behavior(target: ExportTarget, ctx: JobContext) -> None:
         del ctx
         if target.key == "instrumental":
-            raise StemForgeError(
+            raise WarblekitError(
                 errors.EXPORT_WRITE_FAILED,
                 "fake write failure",
                 retryable=True,
@@ -466,7 +466,7 @@ def test_a_destination_failure_stops_the_batch_and_marks_the_rest_not_exported(
 
     _result, recorded, error = _run(monkeypatch, targets, behavior=behavior)
 
-    assert isinstance(error, StemForgeError)
+    assert isinstance(error, WarblekitError)
     assert error.code == errors.EXPORT_WRITE_FAILED
     assert _states(recorded) == {
         "stem:vocals": ExportBatchItemState.WRITTEN,
@@ -578,13 +578,13 @@ def test_a_full_destination_records_nothing_written_and_marks_everything_not_exp
 
     def refuse(path: Path, needed: int, *, floor: int = 0) -> None:
         del path, needed, floor
-        raise StemForgeError(errors.STORAGE_DISK_FULL, "no space", retryable=True)
+        raise WarblekitError(errors.STORAGE_DISK_FULL, "no space", retryable=True)
 
     monkeypatch.setattr(export_batch_job, "require_free_space", refuse)
 
     _result, recorded, error = _run(monkeypatch, targets)
 
-    assert isinstance(error, StemForgeError)
+    assert isinstance(error, WarblekitError)
     assert error.code == errors.STORAGE_DISK_FULL
     assert _states(recorded) == {
         "stem:vocals": ExportBatchItemState.NOT_EXPORTED,
@@ -677,7 +677,7 @@ def test_a_section_longer_than_one_target_is_that_items_failure(
         calls=calls,
     )
 
-    assert isinstance(error, StemForgeError)
+    assert isinstance(error, WarblekitError)
     assert error.code == errors.MEDIA_VALIDATION_FAILED
     assert error.detail == "section"
     assert _states(recorded)["stem:drums"] is ExportBatchItemState.FAILED
@@ -726,7 +726,7 @@ def test_a_probe_failure_is_item_level_and_the_rest_still_run(
 
     _result, recorded, error = _run(monkeypatch, targets, media=media)
 
-    assert isinstance(error, StemForgeError)
+    assert isinstance(error, WarblekitError)
     assert error.code == errors.MEDIA_PROBE_FAILED
     assert error.context["written"] == 4
     assert error.context["failed"] == 1
@@ -770,7 +770,7 @@ def test_a_target_that_vanished_before_the_run_is_item_level(
 
     _result, recorded, error = _run(monkeypatch, targets, resolve=resolve)
 
-    assert isinstance(error, StemForgeError)
+    assert isinstance(error, WarblekitError)
     assert error.code == errors.MEDIA_PROBE_FAILED
     assert error.context["written"] == 4
     assert error.context["failed"] == 1
@@ -804,7 +804,7 @@ def test_a_vanished_plan_target_is_skipped_by_the_set_pre_pass(
         calls=calls,
     )
 
-    assert isinstance(error, StemForgeError)
+    assert isinstance(error, WarblekitError)
     assert error.code == errors.MEDIA_PROBE_FAILED
     assert error.context["written"] == 1
     assert error.context["failed"] == 1
@@ -934,7 +934,7 @@ def test_a_measurement_failure_aborts_before_the_first_item(
         _target("stem:vocals", "vocals"),
         _target("instrumental", "instrumental"),
     )
-    failure = StemForgeError(
+    failure = WarblekitError(
         errors.MEDIA_ENCODE_FAILED,
         "fake measurement failure",
         retryable=True,
@@ -1016,7 +1016,7 @@ def test_an_all_silent_section_batch_needs_no_gain_and_records_no_peak(
 
 
 def test_an_empty_plan_is_a_coded_internal_failure() -> None:
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         run_export_batch_job(
             _context(),
             artifacts=object(),  # type: ignore[arg-type]

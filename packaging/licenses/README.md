@@ -76,8 +76,8 @@ Bundle root** member, beside `_internal/` and `vendor/` — never duplicated
 inside the frozen payload (ADR 0010):
 
 ```text
-StemForge-<ver>/
-├── StemForge[.exe]
+Warblekit-<ver>/
+├── Warblekit[.exe]
 ├── _internal/                 # PyInstaller payload
 ├── vendor/                    # FFmpeg, Deno, Rubber Band, libsndfile
 ├── LICENSES/                  # this generator's output
@@ -99,7 +99,7 @@ Build scripts must:
    shipped `ffmpeg -buildconf`/`--version` output to the same component
    directory.
 
-The AppImage places the same tree under `usr/share/doc/stemforge/` and the Inno
+The AppImage places the same tree under `usr/share/doc/warblekit/` and the Inno
 installer under `{app}`. `verify_bundle.py` (#20/#21) asserts all four entries
 exist and that no weights appear.
 

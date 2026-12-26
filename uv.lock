@@ -1462,7 +1462,7 @@ wheels = [
 ]
 
 [[package]]
-name = "stemforge"
+name = "warblekit"
 source = { editable = "." }
 dependencies = [
     { name = "demucs" },

@@ -1,4 +1,4 @@
-"""Platform-neutral failure drills on temporary ``STEMFORGE_HOME`` roots.
+"""Platform-neutral failure drills on temporary ``WARBLEKIT_HOME`` roots.
 
 These run in the unit layer on both CI operating systems: no native dialog, no
 file manager, no network, and no model weights. The Windows runner executes the
@@ -25,20 +25,20 @@ from typing import ClassVar
 
 import pytest
 
-from stemforge import errors
-from stemforge.artifacts import ArtifactStore
-from stemforge.domain.cancellation import CancelToken
-from stemforge.domain.models import JobKind
-from stemforge.engines import youtube
-from stemforge.engines.media import ExportFormat, MediaInfo
-from stemforge.errors import StemForgeError
-from stemforge.jobs.job import Job, JobContext
-from stemforge.jobs.models import JobState
-from stemforge.jobs.runner import JobRunner
-from stemforge.models import ModelConsent, ModelStore
-from stemforge.pipeline import export_job, model_job
-from stemforge.pipeline.export_job import run_export_job
-from stemforge.platform.paths import AppPaths
+from warblekit import errors
+from warblekit.artifacts import ArtifactStore
+from warblekit.domain.cancellation import CancelToken
+from warblekit.domain.models import JobKind
+from warblekit.engines import youtube
+from warblekit.engines.media import ExportFormat, MediaInfo
+from warblekit.errors import WarblekitError
+from warblekit.jobs.job import Job, JobContext
+from warblekit.jobs.models import JobState
+from warblekit.jobs.runner import JobRunner
+from warblekit.models import ModelConsent, ModelStore
+from warblekit.pipeline import export_job, model_job
+from warblekit.pipeline.export_job import run_export_job
+from warblekit.platform.paths import AppPaths
 
 pytestmark = pytest.mark.unit
 
@@ -90,8 +90,8 @@ def test_a_process_crash_mid_job_leaves_residue_the_sweep_removes(
         import os
         import sys
 
-        from stemforge.artifacts import ArtifactStore
-        from stemforge.platform.paths import AppPaths
+        from warblekit.artifacts import ArtifactStore
+        from warblekit.platform.paths import AppPaths
 
         store = ArtifactStore(AppPaths.for_home(sys.argv[1]))
         staging = store.stage("crashed-job")
@@ -110,7 +110,7 @@ def test_a_process_crash_mid_job_leaves_residue_the_sweep_removes(
         check=False,
         env={
             **os.environ,
-            "STEMFORGE_HOME": str(home),
+            "WARBLEKIT_HOME": str(home),
             "PYTHONDONTWRITEBYTECODE": "1",
         },
     )
@@ -254,7 +254,7 @@ def test_offline_model_install_is_coded_and_leaves_no_partial(tmp_path: Path) ->
         update=lambda *args, **kwargs: None,
     )
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         job.run(context)
 
     assert raised.value.code == errors.SEPARATION_MODEL_DOWNLOAD_FAILED
@@ -295,7 +295,7 @@ def test_disk_full_during_export_is_coded_and_removes_everything(
         update=lambda *args, **kwargs: None,
     )
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         run_export_job(
             context,
             artifacts=store,
@@ -356,7 +356,7 @@ def test_disk_full_during_model_install_is_coded_and_leaves_no_partial(
         update=lambda *args, **kwargs: None,
     )
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         job.run(context)
 
     assert raised.value.code == errors.STORAGE_DISK_FULL

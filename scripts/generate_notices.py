@@ -402,7 +402,7 @@ def check(
     scratch_root = Path(scratch) if scratch is not None else None
     if scratch_root is not None:
         scratch_root.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="stemforge-notices-", dir=scratch_root) as raw:
+    with tempfile.TemporaryDirectory(prefix="warblekit-notices-", dir=scratch_root) as raw:
         generated = generate(root, Path(raw) / "out", site_packages=site_packages)
         return compare_trees(
             committed=Path(committed_root) if committed_root is not None else Path(root),
@@ -683,7 +683,7 @@ def _package_records(
     for entry in packages:
         mapping = _mapping(entry, "package")
         by_name[str(mapping["name"])] = mapping
-    root = next((item for item in by_name.values() if item["name"] == "stemforge"), None)
+    root = next((item for item in by_name.values() if item["name"] == "warblekit"), None)
     runtime_dependencies = root.get("dependencies", []) if root is not None else []
     runtime_names: tuple[str, ...] = ()
     if isinstance(runtime_dependencies, list):
@@ -698,7 +698,7 @@ def _package_records(
     records: list[PackageRecord] = []
     for name in sorted(by_name):
         mapping = by_name[name]
-        if name == "stemforge":
+        if name == "warblekit":
             records.append(
                 PackageRecord(
                     name=name,
@@ -1071,7 +1071,7 @@ def _write_readme(
         "",
         GENERATED_MARKER,
         "",
-        f"StemForge {version} is licensed under `{config.license}`. The full project",
+        f"Warblekit {version} is licensed under `{config.license}`. The full project",
         f"licence is [`{config.paths['license']}`](../{config.paths['license']}); the",
         f"third-party notices are [`{config.paths['notices']}`](../{config.paths['notices']})",
         f"and the source offer is "
@@ -1176,11 +1176,11 @@ def _write_notices(
         "",
         "---",
         "",
-        "## 1. StemForge",
+        "## 1. Warblekit",
         "",
         config.copyright,
         "",
-        "StemForge is free software: you can redistribute it and/or modify it under",
+        "Warblekit is free software: you can redistribute it and/or modify it under",
         "the terms of the **GNU General Public License, version 3 only**",
         f"(`{config.license}`), as published by the Free Software Foundation. It is",
         "distributed in the hope that it will be useful, but **without any warranty**;",
@@ -1192,7 +1192,7 @@ def _write_notices(
         f"{config.asset_url(version, config.source_archive.format(version=version))}.",
         "See [`SOURCE_OFFER.md`](./SOURCE_OFFER.md).",
         "",
-        "StemForge is not affiliated with Meta, Demucs, YouTube, Google, Breakfast",
+        "Warblekit is not affiliated with Meta, Demucs, YouTube, Google, Breakfast",
         "Quay, or any other third party named here. Names are used only to identify",
         "the components.",
         "",
@@ -1231,7 +1231,7 @@ def _write_notices(
             "",
             "## 4. Native runtime libraries",
             "",
-            "These libraries are conveyed inside wheels rather than by StemForge's own",
+            "These libraries are conveyed inside wheels rather than by Warblekit's own",
             "build. GCC runtime libraries and the platform/compiler runtime are treated",
             "as **System Libraries** under GPLv3 section 1: they are noticed here and",
             "excluded from the Corresponding Source bundle.",
@@ -1273,9 +1273,9 @@ def _write_notices(
             "",
             "## 6. Model weights — not included",
             "",
-            "StemForge does **not** include the Demucs `htdemucs` weights. They are",
+            "Warblekit does **not** include the Demucs `htdemucs` weights. They are",
             "downloaded from Hugging Face at the user's explicit request, at a pinned",
-            "revision and verified by SHA-256, and are **not covered by StemForge's",
+            "revision and verified by SHA-256, and are **not covered by Warblekit's",
             "GPL-3.0 licence**. The Demucs author states that the weights' licence is",
             "unclear because the training data included research-only MusDB material.",
             f"See [ADR 0009]({config.repo_url}/blob/main/docs/adr/"
@@ -1283,13 +1283,13 @@ def _write_notices(
             "and <https://github.com/adefossez/demucs#license>.",
             "",
             "No model weights, `*.safetensors`, or Hugging Face URL are part of this",
-            "licence tree or any StemForge artifact.",
+            "licence tree or any Warblekit artifact.",
             "",
             "---",
             "",
             "## 7. Host dependencies — not distributed",
             "",
-            "These are required on the user's machine but are not part of StemForge's",
+            "These are required on the user's machine but are not part of Warblekit's",
             "bundle. Their terms are between the user and their OS or platform vendor:",
             "",
             "- **Linux:** GTK 3, WebKitGTK 4.1, GStreamer with `gst-plugins-good`,",
@@ -1317,7 +1317,7 @@ def _write_notices(
             "",
             "## 9. Source offer",
             "",
-            "Under GPL-3.0-only section 6(b), StemForge offers the complete",
+            "Under GPL-3.0-only section 6(b), Warblekit offers the complete",
             "Corresponding Source for every GPL-licensed binary it ships. The offer is",
             f"valid for three years from the release date ({config.start_year}-{config.end_year}).",
             f"Requests go to {config.source_offer_contact}. The same-place offer under",
@@ -1417,7 +1417,7 @@ def _write_source_offer(
         "",
         "## Written offer (GPL-3.0-only section 6(b))",
         "",
-        "StemForge offers, under GPL-3.0-only section 6(b), the complete",
+        "Warblekit offers, under GPL-3.0-only section 6(b), the complete",
         "Corresponding Source for every GPL-licensed binary it ships.",
         "",
         "This written offer is valid for **three years** from the release date",
@@ -1446,7 +1446,7 @@ def _write_source_offer(
         lines.extend(
             [
                 "",
-                "An archive URL served from the StemForge release page is a",
+                "An archive URL served from the Warblekit release page is a",
                 "project-controlled mirror of the upstream archive; the original URL is",
                 "recorded as `upstream_url` in `packaging/vendor.lock.json`.",
             ]
@@ -1478,7 +1478,7 @@ def _write_source_offer(
         ]
     )
     for record in records:
-        if record.name == "stemforge":
+        if record.name == "warblekit":
             continue
         if not any(marker in record.spdx for marker in COPILEFT_MARKERS):
             continue
@@ -1498,9 +1498,9 @@ def _write_source_offer(
             "",
             "## Not included",
             "",
-            "StemForge ships **no model weights**. The `htdemucs` weights are downloaded",
+            "Warblekit ships **no model weights**. The `htdemucs` weights are downloaded",
             "from Hugging Face at the user's explicit request under pinned revision and",
-            "SHA-256 and are not covered by StemForge's GPL-3.0 licence (ADR 0009). No",
+            "SHA-256 and are not covered by Warblekit's GPL-3.0 licence (ADR 0009). No",
             "source obligation attaches to them, and no weights are in this tree.",
             "",
         ]

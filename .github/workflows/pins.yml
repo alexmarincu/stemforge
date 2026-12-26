@@ -16,7 +16,7 @@ on:
       - packaging/vendor/SOURCES.md
       - packaging/linux/appimage.lock.json
       - packaging/windows/webview2.lock.json
-      - src/stemforge/models/models.lock.json
+      - src/warblekit/models/models.lock.json
       - scripts/check_pins.py
       - .github/workflows/pins.yml
 

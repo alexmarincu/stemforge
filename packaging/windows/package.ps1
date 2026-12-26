@@ -1,15 +1,15 @@
 # Package the Windows bundle: portable ZIP plus per-user Inno Setup installer.
 #
 # Both artifacts are built from the same
-# dist/StemForge tree:
+# dist/Warblekit tree:
 #
-#   StemForge-<ver>-win64-portable.zip   the tree plus the WebView2 bootstrapper
-#   StemForge-<ver>-win64-setup.exe      the same tree via Inno Setup 6
+#   Warblekit-<ver>-win64-portable.zip   the tree plus the WebView2 bootstrapper
+#   Warblekit-<ver>-win64-setup.exe      the same tree via Inno Setup 6
 #   SHA256SUMS                           GNU coreutils form, basenames only
 #   UNSIGNED.txt                         the SmartScreen / unsigned note
 #
 # The Inno compiler receives /DVersion=<ver> and /DWebView2Installer=<verified
-# path>; stemforge.iss embeds the bootstrapper as a dontcopy file. The build
+# path>; warblekit.iss embeds the bootstrapper as a dontcopy file. The build
 # refuses a bundle carrying LICENCE-GATE-PENDING.txt: a release artifact must
 # contain the full licence tree.
 [CmdletBinding()]
@@ -37,7 +37,7 @@ if (-not (Test-Path -LiteralPath $Python -PathType Leaf)) {
     throw "missing $Python. Run 'uv sync --frozen --group build' first."
 }
 if (-not $Bundle) {
-    $Bundle = Join-Path $RepoRoot 'dist\StemForge'
+    $Bundle = Join-Path $RepoRoot 'dist\Warblekit'
 }
 if (-not $OutputDir) {
     $OutputDir = Join-Path $RepoRoot 'dist'
@@ -58,17 +58,17 @@ if (-not (Test-Path -LiteralPath (Join-Path $Bundle 'LICENSES') -PathType Contai
 }
 
 if (-not $Version) {
-    $Version = (& $Python -c 'import stemforge; print(stemforge.__version__)' | Out-String).Trim()
+    $Version = (& $Python -c 'import warblekit; print(warblekit.__version__)' | Out-String).Trim()
     if ($LASTEXITCODE -ne 0 -or -not $Version) {
-        throw 'cannot read stemforge.__version__'
+        throw 'cannot read warblekit.__version__'
     }
 }
 if ($Version -notmatch '^\d+\.\d+\.\d+$') {
     throw "version '$Version' is not a release semver"
 }
-$declared = (& $Python -c 'import stemforge; print(stemforge.__version__)' | Out-String).Trim()
+$declared = (& $Python -c 'import warblekit; print(warblekit.__version__)' | Out-String).Trim()
 if ($Version -ne $declared) {
-    throw "version '$Version' does not match stemforge.__version__ '$declared'"
+    throw "version '$Version' does not match warblekit.__version__ '$declared'"
 }
 
 function Get-Iscc {
@@ -136,14 +136,14 @@ New-Item -ItemType Directory -Force -Path $OutputDir, $Reports | Out-Null
 $bootstrapper = Get-WebView2Bootstrapper
 
 $stageRoot = Join-Path $RepoRoot 'build\package'
-$stage = Join-Path $stageRoot "StemForge-$Version-win64"
+$stage = Join-Path $stageRoot "Warblekit-$Version-win64"
 Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $stage
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
 Copy-Item -Path (Join-Path $Bundle '*') -Destination $stage -Recurse -Force
 Copy-Item -LiteralPath $bootstrapper -Destination (Join-Path $stage 'MicrosoftEdgeWebview2Setup.exe') -Force
 
-$zip = Join-Path $OutputDir "StemForge-$Version-win64-portable.zip"
-$setup = Join-Path $OutputDir "StemForge-$Version-win64-setup.exe"
+$zip = Join-Path $OutputDir "Warblekit-$Version-win64-portable.zip"
+$setup = Join-Path $OutputDir "Warblekit-$Version-win64-setup.exe"
 Remove-Item -Force -ErrorAction SilentlyContinue $zip, $setup
 
 if (-not $SkipZip) {
@@ -151,7 +151,7 @@ if (-not $SkipZip) {
     if ($null -ne $sevenZip) {
         Push-Location -LiteralPath $stageRoot
         try {
-            & $sevenZip.Source a -tzip -mx=5 -y $zip "StemForge-$Version-win64" | Out-Host
+            & $sevenZip.Source a -tzip -mx=5 -y $zip "Warblekit-$Version-win64" | Out-Host
             if ($LASTEXITCODE -ne 0) {
                 throw '7z.exe failed to create the portable ZIP'
             }
@@ -168,9 +168,9 @@ if (-not $SkipZip) {
 
 if (-not $SkipInno) {
     $iscc = Get-Iscc
-    & $iscc "/DVersion=$Version" "/DWebView2Installer=$bootstrapper" "/O$OutputDir" (Join-Path $RepoRoot 'packaging\windows\stemforge.iss')
+    & $iscc "/DVersion=$Version" "/DWebView2Installer=$bootstrapper" "/O$OutputDir" (Join-Path $RepoRoot 'packaging\windows\warblekit.iss')
     if ($LASTEXITCODE -ne 0) {
-        throw 'ISCC.exe failed to compile stemforge.iss'
+        throw 'ISCC.exe failed to compile warblekit.iss'
     }
     if (-not (Test-Path -LiteralPath $setup -PathType Leaf)) {
         throw "ISCC succeeded but $setup is missing"
@@ -200,7 +200,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 $noteLines = @(
-    "StemForge $Version is unsigned.",
+    "Warblekit $Version is unsigned.",
     '',
     'Windows SmartScreen may show "Windows protected your PC" or "Unknown publisher"',
     'the first time the download is run. This is expected for an unsigned build.',

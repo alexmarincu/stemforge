@@ -582,7 +582,7 @@ def build(
     sources = load_sources(lock_path, sources_md)
     epoch = _epoch()
     output.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="stemforge-sources-") as raw:
+    with tempfile.TemporaryDirectory(prefix="warblekit-sources-") as raw:
         work = Path(raw)
         stage = _stage(
             sources,

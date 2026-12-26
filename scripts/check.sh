@@ -55,7 +55,7 @@ fi
 uv sync --frozen --inexact
 uv run ruff format --check .
 uv run ruff check .
-uv run mypy src/stemforge
+uv run mypy src/warblekit
 uv run lint-imports
 
 if (( fast )); then
@@ -78,9 +78,9 @@ uv run pytest -q \
   tests/ui/test_accessibility.py::test_the_empty_page_has_one_h1_and_named_landmarks \
   tests/unit/test_semantics.py::test_dialog_headings_are_programmatically_focusable_and_marked
 
-self_test_home="$(mktemp -d "${TMPDIR:-/tmp}/stemforge-selftest.XXXXXX")"
+self_test_home="$(mktemp -d "${TMPDIR:-/tmp}/warblekit-selftest.XXXXXX")"
 trap 'rm -rf "$self_test_home"' EXIT
-STEMFORGE_HOME="$self_test_home" uv run stemforge --self-test
+WARBLEKIT_HOME="$self_test_home" uv run warblekit --self-test
 
 # The pinned vendor set is optional locally, but if present it must
 # match vendor.lock.json before the integration layer uses it.

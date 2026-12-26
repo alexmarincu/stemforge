@@ -21,8 +21,8 @@ from settings_about_harness import (
     open_page,
 )
 
-from stemforge import __version__, errors, i18n
-from stemforge.ui import formatting
+from warblekit import __version__, errors, i18n
+from warblekit.ui import formatting
 
 pytestmark = pytest.mark.ui
 
@@ -51,7 +51,7 @@ async def test_about_shows_version_licence_notices_and_source_offer(harness: Har
         await user.should_see("About")
         await user.should_see(marker="about-app-mark")
         await user.should_see(marker="about-version")
-        await user.should_see(f"StemForge {__version__}")
+        await user.should_see(f"Warblekit {__version__}")
         await user.should_see(marker="about-ytdlp-version")
         await user.should_see(marker="about-ytdlp-ejs-version")
         await user.should_see(marker="about-deno-version")

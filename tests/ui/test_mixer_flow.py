@@ -22,18 +22,18 @@ from nicegui.elements.slider import Slider
 from nicegui.testing.user_simulation import user_simulation
 from waits import SEE_RETRIES, poll_page, settle_ui, wait_for_mix, wait_for_new_mix, wait_until
 
-from stemforge import errors, i18n
-from stemforge.application import ServiceEngines, WorkspaceService
-from stemforge.artifacts import ArtifactStore
-from stemforge.domain.models import OriginKind, Source, SourceMetadata, Track
-from stemforge.domain.roles import presentation_roles
-from stemforge.domain.waveform import Waveform, waveform_document, waveform_role
-from stemforge.domain.workspace import Workspace
-from stemforge.errors import StemForgeError
-from stemforge.platform import preflight
-from stemforge.platform.paths import AppPaths
-from stemforge.settings import SettingsStore
-from stemforge.ui import formatting, page
+from warblekit import errors, i18n
+from warblekit.application import ServiceEngines, WorkspaceService
+from warblekit.artifacts import ArtifactStore
+from warblekit.domain.models import OriginKind, Source, SourceMetadata, Track
+from warblekit.domain.roles import presentation_roles
+from warblekit.domain.waveform import Waveform, waveform_document, waveform_role
+from warblekit.domain.workspace import Workspace
+from warblekit.errors import WarblekitError
+from warblekit.platform import preflight
+from warblekit.platform.paths import AppPaths
+from warblekit.settings import SettingsStore
+from warblekit.ui import formatting, page
 
 pytestmark = pytest.mark.ui
 
@@ -66,7 +66,7 @@ def _entry(name: str, role: str, data: bytes) -> Mapping[str, object]:
 def _ample_free_space(monkeypatch: pytest.MonkeyPatch) -> None:
     """The storage gate is exercised by the service suite, not the host disk."""
     monkeypatch.setattr(
-        "stemforge.application.collaborators.mix.require_free_space",
+        "warblekit.application.collaborators.mix.require_free_space",
         lambda *_args, **_kwargs: None,
     )
 
@@ -1265,7 +1265,7 @@ async def test_a_failed_render_keeps_the_old_mix_playable_and_retry_recovers(
         assert first.status == "ready"
         user.find(marker="player").trigger("timeupdate", 15.0)
 
-        harness.media.fail_mix = StemForgeError(
+        harness.media.fail_mix = WarblekitError(
             errors.MEDIA_ENCODE_FAILED,
             "fake mix failure",
             retryable=True,
@@ -1308,7 +1308,7 @@ async def test_a_failed_first_render_shows_the_error_and_does_not_play_nothing(
     harness: Harness,
 ) -> None:
     harness.add_separation()
-    harness.media.fail_mix = StemForgeError(
+    harness.media.fail_mix = WarblekitError(
         errors.MEDIA_ENCODE_FAILED,
         "fake mix failure",
         retryable=True,
@@ -1360,7 +1360,7 @@ async def test_a_failed_render_after_a_version_switch_does_not_restore_the_old_m
         old_temp = _temp_path(harness, first.url)
         assert old_temp.is_file()
 
-        harness.media.fail_mix = StemForgeError(
+        harness.media.fail_mix = WarblekitError(
             errors.MEDIA_ENCODE_FAILED,
             "fake mix failure",
             retryable=True,

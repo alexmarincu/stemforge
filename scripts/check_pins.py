@@ -3,7 +3,7 @@
 
 The release build depends on archives named by ``packaging/vendor.lock.json``,
 ``packaging/linux/appimage.lock.json``, ``packaging/windows/webview2.lock.json``,
-and ``src/stemforge/models/models.lock.json``. CI restores most of them from
+and ``src/warblekit/models/models.lock.json``. CI restores most of them from
 caches, so a pruned upstream release or a rotated bootstrapper would otherwise
 surface only on tag day. This script reads those pins, downloads each unique URL
 without a cache, and fails closed on a missing file, size mismatch, or hash
@@ -33,7 +33,7 @@ REPO_ROOT: Final = Path(__file__).resolve().parents[1]
 VENDOR_LOCK: Final = Path("packaging/vendor.lock.json")
 APPIMAGE_LOCK: Final = Path("packaging/linux/appimage.lock.json")
 WEBVIEW2_LOCK: Final = Path("packaging/windows/webview2.lock.json")
-MODELS_LOCK: Final = Path("src/stemforge/models/models.lock.json")
+MODELS_LOCK: Final = Path("src/warblekit/models/models.lock.json")
 CHUNK_SIZE: Final = 1024 * 1024
 DEFAULT_TIMEOUT: Final = 120.0
 DEFAULT_WORKERS: Final = 4
@@ -282,7 +282,7 @@ def verify_artifact(artifact: Artifact, *, timeout: float = DEFAULT_TIMEOUT) -> 
     resolved_url = ""
     request = urllib.request.Request(
         artifact.url,
-        headers={"User-Agent": "StemForge-pin-health/1"},
+        headers={"User-Agent": "Warblekit-pin-health/1"},
     )
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:

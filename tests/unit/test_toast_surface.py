@@ -9,14 +9,14 @@ from __future__ import annotations
 
 import pytest
 
-from stemforge.ui import toast as toast_module
-from stemforge.ui.toast import TOAST_TIMEOUT_MS, toast
+from warblekit.ui import toast as toast_module
+from warblekit.ui.toast import TOAST_TIMEOUT_MS, toast
 
 pytestmark = pytest.mark.unit
 
 
 def test_a_toast_is_a_dismissible_alert(monkeypatch: pytest.MonkeyPatch) -> None:
-    from stemforge.integration import linux_speech
+    from warblekit.integration import linux_speech
 
     calls: list[tuple[str, dict[str, object]]] = []
     announced: list[tuple[str, bool]] = []

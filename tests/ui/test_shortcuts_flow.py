@@ -31,15 +31,15 @@ from waits import (
     wait_for_new_mix,
 )
 
-from stemforge import i18n
-from stemforge.application import ServiceEngines, WorkspaceService
-from stemforge.artifacts import ArtifactStore
-from stemforge.jobs.runner import JobRunner
-from stemforge.platform import preflight
-from stemforge.platform.paths import AppPaths
-from stemforge.settings import SettingsStore
-from stemforge.ui import page
-from stemforge.ui.shortcuts import (
+from warblekit import i18n
+from warblekit.application import ServiceEngines, WorkspaceService
+from warblekit.artifacts import ArtifactStore
+from warblekit.jobs.runner import JobRunner
+from warblekit.platform import preflight
+from warblekit.platform.paths import AppPaths
+from warblekit.settings import SettingsStore
+from warblekit.ui import page
+from warblekit.ui.shortcuts import (
     AB_ORIGINAL,
     AB_RENDER,
     CLOSE_SHORTCUTS,

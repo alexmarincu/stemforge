@@ -12,19 +12,19 @@ import pytest
 from tests.unit.artifact_fixtures import commit_source as _commit_source
 from tests.unit.artifact_fixtures import file_entry as _entry
 
-from stemforge.application.collaborators.preview import PreviewService
-from stemforge.application.identity import separation_key
-from stemforge.application.state import WorkspaceState
-from stemforge.artifacts import ArtifactStore
-from stemforge.domain.models import OriginKind, Source, SourceMetadata, Track
-from stemforge.domain.waveform import (
+from warblekit.application.collaborators.preview import PreviewService
+from warblekit.application.identity import separation_key
+from warblekit.application.state import WorkspaceState
+from warblekit.artifacts import ArtifactStore
+from warblekit.domain.models import OriginKind, Source, SourceMetadata, Track
+from warblekit.domain.waveform import (
     WAVEFORM_BUCKET_COUNT,
     Waveform,
     waveform_document,
     waveform_role,
     waveform_sidecar_name,
 )
-from stemforge.platform.paths import AppPaths
+from warblekit.platform.paths import AppPaths
 
 pytestmark = pytest.mark.unit
 

@@ -27,7 +27,7 @@ PINS_WORKFLOW = WORKFLOW_DIR / "pins.yml"
 REHEARSAL_WORKFLOW = WORKFLOW_DIR / "release-rehearsal.yml"
 
 MIRROR_PREFIX = (
-    "https://github.com/alexmarincu/stemforge/releases/download/archive-pins-2026-12-18/"
+    "https://github.com/alexmarincu/warblekit/releases/download/archive-pins-2026-12-18/"
 )
 
 EXPECTED_LABELS = {
@@ -258,7 +258,7 @@ def test_pins_workflow_is_scheduled_on_pin_changes_and_never_caches() -> None:
         "packaging/vendor.lock.json",
         "packaging/linux/appimage.lock.json",
         "packaging/windows/webview2.lock.json",
-        "src/stemforge/models/models.lock.json",
+        "src/warblekit/models/models.lock.json",
         "scripts/check_pins.py",
     } <= paths
     text = PINS_WORKFLOW.read_text(encoding="utf-8")
@@ -293,7 +293,7 @@ def test_release_rehearsal_runs_the_release_only_tooling_without_publishing() ->
         "scripts/generate_notices.py",
         "scripts/release_notes.py",
         "scripts/verify-release.sh",
-        "src/stemforge/__init__.py",
+        "src/warblekit/__init__.py",
         ".github/workflows/release.yml",
     } <= paths
     assert workflow["permissions"] == {"contents": "read"}

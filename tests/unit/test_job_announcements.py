@@ -6,10 +6,10 @@ from dataclasses import replace
 
 import pytest
 
-from stemforge import i18n
-from stemforge.domain.progress import CodedText
-from stemforge.jobs.models import JobKind, JobSnapshot, JobState
-from stemforge.ui.announcements import JobAnnouncer
+from warblekit import i18n
+from warblekit.domain.progress import CodedText
+from warblekit.jobs.models import JobKind, JobSnapshot, JobState
+from warblekit.ui.announcements import JobAnnouncer
 
 pytestmark = pytest.mark.unit
 

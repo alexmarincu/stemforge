@@ -3,13 +3,13 @@ requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
-name = "stemforge"
+name = "warblekit"
 dynamic = ["version"]
 description = "Local stem separation, pitch shifting, and export."
 readme = "README.md"
 requires-python = ">=3.14,<3.15"
 license = "GPL-3.0-only"
-authors = [{ name = "StemForge contributors" }]
+authors = [{ name = "Warblekit contributors" }]
 keywords = ["audio", "demucs", "pitch-shifting", "stem-separation"]
 classifiers = [
   "Development Status :: 4 - Beta",
@@ -47,7 +47,7 @@ url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
 [project.scripts]
-stemforge = "stemforge.__main__:main"
+warblekit = "warblekit.__main__:main"
 
 [dependency-groups]
 dev = [
@@ -73,16 +73,16 @@ build = [
 
 [tool.uv]
 default-groups = ["dev"]
-# demucs 4.1.0 declares numpy<2 for macOS x86_64 only. StemForge targets Linux
+# demucs 4.1.0 declares numpy<2 for macOS x86_64 only. Warblekit targets Linux
 # and Windows, so restricting the resolved environments keeps `uv lock`
 # satisfiable; without this, resolution fails.
 environments = ["sys_platform == 'linux'", "sys_platform == 'win32'"]
 
 [tool.hatch.version]
-path = "src/stemforge/__init__.py"
+path = "src/warblekit/__init__.py"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/stemforge"]
+packages = ["src/warblekit"]
 
 [tool.hatch.build.targets.sdist]
 include = ["/src", "/README.md", "/pyproject.toml", "/uv.lock"]
@@ -98,14 +98,14 @@ src = ["src", "tests"]
 select = ["E", "F", "I", "UP", "B", "SIM", "PT", "RUF"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["stemforge"]
+known-first-party = ["warblekit"]
 
 # --- mypy -------------------------------------------------------------------
 
 [tool.mypy]
 python_version = "3.14"
 strict = true
-files = ["src/stemforge"]
+files = ["src/warblekit"]
 mypy_path = "src"
 show_error_codes = true
 pretty = true
@@ -113,7 +113,7 @@ pretty = true
 # The UI is presentation-only NiceGUI code; it keeps strict checking but allows
 # untyped defs.
 [[tool.mypy.overrides]]
-module = ["stemforge.ui.*"]
+module = ["warblekit.ui.*"]
 disallow_untyped_defs = false
 check_untyped_defs = true
 
@@ -147,13 +147,13 @@ markers = [
 # --- Coverage ---------------------------------------------------------------
 
 # Two gates are reported:
-#   overall: >= 70% line over src/stemforge excluding ui/ and workers/ (below)
+#   overall: >= 70% line over src/warblekit excluding ui/ and workers/ (below)
 #   core:    >= 85% line over domain, jobs, artifacts, pipeline, engines,
 #            settings, application, worker_protocol, and errors:
-#   coverage report --fail-under=85 --include="src/stemforge/domain/*,src/stemforge/jobs/*,src/stemforge/artifacts.py,src/stemforge/pipeline/*,src/stemforge/engines/*,src/stemforge/settings.py,src/stemforge/application/*,src/stemforge/worker_protocol.py,src/stemforge/errors.py"
+#   coverage report --fail-under=85 --include="src/warblekit/domain/*,src/warblekit/jobs/*,src/warblekit/artifacts.py,src/warblekit/pipeline/*,src/warblekit/engines/*,src/warblekit/settings.py,src/warblekit/application/*,src/warblekit/worker_protocol.py,src/warblekit/errors.py"
 [tool.coverage.run]
-source = ["stemforge"]
-omit = ["src/stemforge/ui/*", "src/stemforge/workers/*"]
+source = ["warblekit"]
+omit = ["src/warblekit/ui/*", "src/warblekit/workers/*"]
 
 [tool.coverage.report]
 fail_under = 70
@@ -171,35 +171,35 @@ exclude_also = [
 # the server's application pipeline. The explicit forbidden contracts carry the
 # named UI and worker prohibitions.
 [tool.importlinter]
-root_packages = ["stemforge"]
+root_packages = ["warblekit"]
 include_external_packages = false
 
 [[tool.importlinter.contracts]]
 name = "The dependency layers"
 type = "layers"
 layers = [
-  "stemforge.ui",
-  "stemforge.application | stemforge.integration",
-  "stemforge.pipeline",
+  "warblekit.ui",
+  "warblekit.application | warblekit.integration",
+  "warblekit.pipeline",
   # Settings validates the persisted Separation model against the pin, so it
   # sits above the pin while models stay independent of settings.
-  "stemforge.settings",
-  "stemforge.jobs | stemforge.engines | stemforge.artifacts | stemforge.models",
-  "stemforge.domain | stemforge.workers",
-  "stemforge.worker_protocol",
-  "stemforge.platform | stemforge.errors | stemforge.i18n",
+  "warblekit.settings",
+  "warblekit.jobs | warblekit.engines | warblekit.artifacts | warblekit.models",
+  "warblekit.domain | warblekit.workers",
+  "warblekit.worker_protocol",
+  "warblekit.platform | warblekit.errors | warblekit.i18n",
 ]
 
 [[tool.importlinter.contracts]]
 name = "UI never imports engines, workers, pipeline, or jobs"
 type = "forbidden"
-source_modules = ["stemforge.ui"]
+source_modules = ["warblekit.ui"]
 forbidden_modules = [
-  "stemforge.engines",
-  "stemforge.workers",
-  "stemforge.pipeline",
-  "stemforge.jobs",
-  "stemforge.platform",
+  "warblekit.engines",
+  "warblekit.workers",
+  "warblekit.pipeline",
+  "warblekit.jobs",
+  "warblekit.platform",
 ]
 # The UI may import application; application legitimately imports jobs,
 # pipeline, and engines. The contract forbids the direct UI dependency, not the
@@ -209,33 +209,33 @@ allow_indirect_imports = true
 [[tool.importlinter.contracts]]
 name = "UI talks to the application facade only"
 type = "forbidden"
-source_modules = ["stemforge.ui"]
+source_modules = ["warblekit.ui"]
 forbidden_modules = [
-  "stemforge.application.collaborators",
-  "stemforge.application.identity",
-  "stemforge.application.renders",
-  "stemforge.application.service",
-  "stemforge.application.state",
-  "stemforge.application.views",
+  "warblekit.application.collaborators",
+  "warblekit.application.identity",
+  "warblekit.application.renders",
+  "warblekit.application.service",
+  "warblekit.application.state",
+  "warblekit.application.views",
 ]
 # The facade re-exports the view types; UI must keep importing them from
-# ``stemforge.application`` so there is one public path (ADR 0013).
+# ``warblekit.application`` so there is one public path (ADR 0013).
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
 name = "Workers stay below the app"
 type = "forbidden"
-source_modules = ["stemforge.workers"]
+source_modules = ["warblekit.workers"]
 forbidden_modules = [
-  "stemforge.application",
-  "stemforge.pipeline",
-  "stemforge.engines",
-  "stemforge.jobs",
-  "stemforge.artifacts",
-  "stemforge.domain",
-  "stemforge.models",
-  "stemforge.settings",
-  "stemforge.integration",
-  "stemforge.ui",
+  "warblekit.application",
+  "warblekit.pipeline",
+  "warblekit.engines",
+  "warblekit.jobs",
+  "warblekit.artifacts",
+  "warblekit.domain",
+  "warblekit.models",
+  "warblekit.settings",
+  "warblekit.integration",
+  "warblekit.ui",
 ]
 allow_indirect_imports = true

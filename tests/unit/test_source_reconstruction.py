@@ -9,15 +9,15 @@ from pathlib import Path
 
 import pytest
 
-from stemforge.artifacts import ArtifactStore, SourceArtifact
-from stemforge.domain.cancellation import CancelToken
-from stemforge.domain.models import JobKind, OriginKind, Source, SourceMetadata, Track
-from stemforge.engines.media import MediaInfo
-from stemforge.engines.youtube import parse_youtube_url
-from stemforge.jobs.job import JobContext
-from stemforge.pipeline import import_job, youtube_job
-from stemforge.pipeline.source_manifest import source_from_artifact, source_manifest
-from stemforge.platform.paths import AppPaths
+from warblekit.artifacts import ArtifactStore, SourceArtifact
+from warblekit.domain.cancellation import CancelToken
+from warblekit.domain.models import JobKind, OriginKind, Source, SourceMetadata, Track
+from warblekit.engines.media import MediaInfo
+from warblekit.engines.youtube import parse_youtube_url
+from warblekit.jobs.job import JobContext
+from warblekit.pipeline import import_job, youtube_job
+from warblekit.pipeline.source_manifest import source_from_artifact, source_manifest
+from warblekit.platform.paths import AppPaths
 
 pytestmark = pytest.mark.unit
 

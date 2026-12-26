@@ -2,7 +2,7 @@
 #
 # --self-test, --smoke-test, --smoke-pipeline, and --preflight always
 # run. -WithSeparation installs the pinned htdemucs weights into a temporary
-# STEMFORGE_HOME (never the real profile and never the repository), then runs
+# WARBLEKIT_HOME (never the real profile and never the repository), then runs
 # --smoke-separation. The wall time and peak-RSS check are recorded in the JSON
 # report and printed here.
 #
@@ -21,9 +21,9 @@ $ErrorActionPreference = 'Stop'
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 if (-not $Bundle) {
-    $Bundle = Join-Path $RepoRoot 'dist\StemForge'
+    $Bundle = Join-Path $RepoRoot 'dist\Warblekit'
 }
-$Exe = Join-Path $Bundle 'StemForge.exe'
+$Exe = Join-Path $Bundle 'Warblekit.exe'
 $Reports = Join-Path $RepoRoot 'build\reports'
 
 if (-not (Test-Path -LiteralPath $Exe -PathType Leaf)) {
@@ -37,10 +37,10 @@ if ($HomePath) {
     $HomeRoot = [System.IO.Path]::GetFullPath($HomePath)
 }
 else {
-    $HomeRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("stemforge-smoke-" + [guid]::NewGuid().ToString('N'))
+    $HomeRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("warblekit-smoke-" + [guid]::NewGuid().ToString('N'))
 }
 New-Item -ItemType Directory -Force -Path $HomeRoot | Out-Null
-$env:STEMFORGE_HOME = $HomeRoot
+$env:WARBLEKIT_HOME = $HomeRoot
 $status = 0
 
 function Write-ReportSummary([string]$Name, [string]$Path) {
@@ -78,7 +78,7 @@ function Quote-Argument([string]$Value) {
 }
 
 function Invoke-FrozenProcess([string[]]$Arguments) {
-    # StemForge.exe is built with console=False. PowerShell does not wait for a
+    # Warblekit.exe is built with console=False. PowerShell does not wait for a
     # GUI-subsystem process and does not set $LASTEXITCODE, so start it
     # explicitly and read the process exit code.
     $quoted = @($Arguments | ForEach-Object { Quote-Argument $_ })
@@ -125,7 +125,7 @@ try {
         $installCode = Invoke-FrozenProcess @('--install-model', '--accept-model-licence')
         if ($installCode -ne 0) {
             Write-Host "smoke-test: --install-model FAILED (exit $installCode); --smoke-separation cannot run"
-            Write-Host 'smoke-test: this needs network access to Hugging Face; the weights stay in the temporary STEMFORGE_HOME'
+            Write-Host 'smoke-test: this needs network access to Hugging Face; the weights stay in the temporary WARBLEKIT_HOME'
             $status = 1
         }
         else {

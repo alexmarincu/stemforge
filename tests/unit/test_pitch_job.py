@@ -11,20 +11,20 @@ from pathlib import Path
 
 import pytest
 
-from stemforge import errors
-from stemforge.artifacts import ArtifactStore
-from stemforge.domain.cancellation import CancelToken
-from stemforge.domain.models import JobKind, RenderScope
-from stemforge.domain.waveform import (
+from warblekit import errors
+from warblekit.artifacts import ArtifactStore
+from warblekit.domain.cancellation import CancelToken
+from warblekit.domain.models import JobKind, RenderScope
+from warblekit.domain.waveform import (
     WAVEFORM_BUCKET_COUNT,
     parse_waveform_document,
     waveform_role,
 )
-from stemforge.engines.media import MediaInfo, WaveformMeasurement
-from stemforge.errors import StemForgeError
-from stemforge.jobs.job import JobContext
-from stemforge.pipeline.pitch_job import find_pitch_render, run_pitch_job
-from stemforge.platform.paths import AppPaths
+from warblekit.engines.media import MediaInfo, WaveformMeasurement
+from warblekit.errors import WarblekitError
+from warblekit.jobs.job import JobContext
+from warblekit.pipeline.pitch_job import find_pitch_render, run_pitch_job
+from warblekit.platform.paths import AppPaths
 
 pytestmark = pytest.mark.unit
 
@@ -95,7 +95,7 @@ def test_a_full_cache_volume_fails_before_any_render_is_staged(
     Usage = namedtuple("Usage", "total used free")
     monkeypatch.setattr("shutil.disk_usage", lambda path: Usage(10**12, 0, 100 * 1024**2))
 
-    with pytest.raises(StemForgeError) as caught:
+    with pytest.raises(WarblekitError) as caught:
         run_pitch_job(
             _context(),
             artifacts=store,
@@ -130,7 +130,7 @@ def test_a_speed_render_reserves_space_for_the_rendered_duration(
     # 2.72 GB, so reserving only the input duration would let the render start.
     monkeypatch.setattr("shutil.disk_usage", lambda path: Usage(10**12, 0, 2_500_000_000))
 
-    with pytest.raises(StemForgeError) as caught:
+    with pytest.raises(WarblekitError) as caught:
         run_pitch_job(
             _context(),
             artifacts=store,
@@ -198,7 +198,7 @@ class _RenderMedia:
         del log
         cancel.check()
         if self.fail_waveform:
-            raise StemForgeError(errors.MEDIA_PROBE_FAILED, "waveform measurement failed")
+            raise WarblekitError(errors.MEDIA_PROBE_FAILED, "waveform measurement failed")
         return WaveformMeasurement(
             peak_dbfs=self.peak_dbfs,
             duration_s=60.0,
@@ -315,11 +315,11 @@ def test_a_waveform_write_failure_leaves_no_committed_set(
 
     def fail_write(*args: object, **kwargs: object) -> None:
         del args, kwargs
-        raise StemForgeError(errors.STORAGE_PERMISSION_DENIED, "waveform write failed")
+        raise WarblekitError(errors.STORAGE_PERMISSION_DENIED, "waveform write failed")
 
-    monkeypatch.setattr("stemforge.pipeline.waveform.write_waveform_sidecar", fail_write)
+    monkeypatch.setattr("warblekit.pipeline.waveform.write_waveform_sidecar", fail_write)
 
-    with pytest.raises(StemForgeError):
+    with pytest.raises(WarblekitError):
         run_pitch_job(
             _context(),
             artifacts=store,
@@ -338,7 +338,7 @@ def test_a_waveform_write_failure_leaves_no_committed_set(
 def test_a_waveform_measurement_failure_leaves_no_committed_set(tmp_path: Path) -> None:
     store = _store(tmp_path)
 
-    with pytest.raises(StemForgeError):
+    with pytest.raises(WarblekitError):
         run_pitch_job(
             _context(),
             artifacts=store,

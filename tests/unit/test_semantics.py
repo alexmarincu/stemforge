@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from stemforge.ui import semantics
+from warblekit.ui import semantics
 
 pytestmark = pytest.mark.unit
 
@@ -37,7 +37,7 @@ def test_the_page_preserves_focus_across_rerenders_and_dialogs() -> None:
 def test_dialog_headings_are_programmatically_focusable_and_marked() -> None:
     from nicegui import ui
 
-    from stemforge.ui.semantics import dialog_heading
+    from warblekit.ui.semantics import dialog_heading
 
     with ui.dialog():
         heading = dialog_heading("Settings")

@@ -10,12 +10,12 @@ import pytest
 from tests.unit.artifact_fixtures import commit_render_set as _commit_render_set
 from tests.unit.artifact_fixtures import commit_source as _commit_source
 
-from stemforge.application import WorkspaceService
-from stemforge.artifacts import ArtifactStore
-from stemforge.domain.models import OriginKind, Source, SourceMetadata, Track
-from stemforge.domain.workspace import Workspace
-from stemforge.platform.paths import AppPaths
-from stemforge.settings import RestoreEntry, SettingsStore
+from warblekit.application import WorkspaceService
+from warblekit.artifacts import ArtifactStore
+from warblekit.domain.models import OriginKind, Source, SourceMetadata, Track
+from warblekit.domain.workspace import Workspace
+from warblekit.platform.paths import AppPaths
+from warblekit.settings import RestoreEntry, SettingsStore
 
 pytestmark = pytest.mark.unit
 

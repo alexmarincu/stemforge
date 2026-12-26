@@ -35,7 +35,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: ${{ inputs.timeout-minutes || 45 }}
     env:
-      STEMFORGE_HOME: ${{ github.workspace }}/build/smoke-home
+      WARBLEKIT_HOME: ${{ github.workspace }}/build/smoke-home
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.3.3
@@ -73,9 +73,9 @@ jobs:
         run: uv sync --frozen --group build
       - name: Resolve the artifact names from the single version source
         run: |
-          version=$(uv run python -c 'import stemforge; print(stemforge.__version__)')
-          echo "BUNDLE=dist/StemForge-${version}-linux-x86_64" >> "$GITHUB_ENV"
-          echo "APPIMAGE=dist/StemForge-${version}-linux-x86_64.AppImage" >> "$GITHUB_ENV"
+          version=$(uv run python -c 'import warblekit; print(warblekit.__version__)')
+          echo "BUNDLE=dist/Warblekit-${version}-linux-x86_64" >> "$GITHUB_ENV"
+          echo "APPIMAGE=dist/Warblekit-${version}-linux-x86_64.AppImage" >> "$GITHUB_ENV"
       - name: Cache the pinned vendor set
         uses: actions/cache@v4
         with:
@@ -99,17 +99,17 @@ jobs:
           # The Bundle ships PyGObject and takes GTK/WebKitGTK/GStreamer from
           # this runner, so a native-window fallback is a packaging regression,
           # not an acceptable headless result.
-          "$BUNDLE/StemForge" --preflight --json --report build/reports/preflight.json
+          "$BUNDLE/Warblekit" --preflight --json --report build/reports/preflight.json
       - name: Install the pinned model for the separation gate
         if: inputs.separation
         run: |
-          mkdir -p "$STEMFORGE_HOME"
-          "$BUNDLE/StemForge" --install-model --accept-model-licence \
+          mkdir -p "$WARBLEKIT_HOME"
+          "$BUNDLE/Warblekit" --install-model --accept-model-licence \
             --report build/reports/model-install.json
       - name: Run the real separation gate
         if: inputs.separation
         run: |
-          "$BUNDLE/StemForge" --smoke-separation --report build/reports/smoke-separation.json
+          "$BUNDLE/Warblekit" --smoke-separation --report build/reports/smoke-separation.json
       - name: AppImage extraction self-test
         run: |
           APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGE" --appimage-extract-and-run \

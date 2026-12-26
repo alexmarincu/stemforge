@@ -20,11 +20,11 @@ from pathlib import Path
 
 import pytest
 
-from stemforge import errors
-from stemforge.domain.cancellation import CancelToken
-from stemforge.domain.section import Section
-from stemforge.domain.waveform import WAVEFORM_BUCKET_COUNT
-from stemforge.engines.media import (
+from warblekit import errors
+from warblekit.domain.cancellation import CancelToken
+from warblekit.domain.section import Section
+from warblekit.domain.waveform import WAVEFORM_BUCKET_COUNT
+from warblekit.engines.media import (
     CanonicalMetadata,
     ExportFormat,
     FfmpegTool,
@@ -32,7 +32,7 @@ from stemforge.engines.media import (
     MixFormat,
     StemMixInput,
 )
-from stemforge.platform import binaries, process
+from warblekit.platform import binaries, process
 
 pytestmark = pytest.mark.integration
 
@@ -490,7 +490,7 @@ def _assert_empty(directory: Path) -> None:
     assert list(directory.iterdir()) == []
 
 
-def _assert_coded(error: pytest.ExceptionInfo[errors.StemForgeError], code: str) -> None:
+def _assert_coded(error: pytest.ExceptionInfo[errors.WarblekitError], code: str) -> None:
     assert error.value.code == code
 
 
@@ -568,14 +568,14 @@ def test_probe_returns_container_tags(tool: FfmpegTool, fixtures: Fixtures) -> N
 
 
 def test_probe_rejects_a_video_without_audio(tool: FfmpegTool, fixtures: Fixtures) -> None:
-    with pytest.raises(errors.StemForgeError) as error:
+    with pytest.raises(errors.WarblekitError) as error:
         tool.probe(fixtures.video_only_mp4)
 
     _assert_coded(error, errors.IMPORT_NO_AUDIO_STREAM)
 
 
 def test_probe_rejects_random_bytes(tool: FfmpegTool, fixtures: Fixtures) -> None:
-    with pytest.raises(errors.StemForgeError) as error:
+    with pytest.raises(errors.WarblekitError) as error:
         tool.probe(fixtures.random_bytes)
 
     _assert_coded(error, errors.MEDIA_PROBE_FAILED)
@@ -660,7 +660,7 @@ def test_decode_downmixes_more_than_two_channels(
 def test_decode_rejects_sources_over_the_thirty_minute_cap(
     tool: FfmpegTool, fixtures: Fixtures, out_dir: Path
 ) -> None:
-    with pytest.raises(errors.StemForgeError) as error:
+    with pytest.raises(errors.WarblekitError) as error:
         tool.decode_canonical(
             fixtures.too_long_8000_1801s,
             out_dir / "canonical.wav",
@@ -677,7 +677,7 @@ def test_decode_rejects_sources_over_the_thirty_minute_cap(
 def test_a_truncated_wav_fails_the_probe_and_leaves_no_artifact(
     tool: FfmpegTool, fixtures: Fixtures, out_dir: Path
 ) -> None:
-    with pytest.raises(errors.StemForgeError) as error:
+    with pytest.raises(errors.WarblekitError) as error:
         tool.decode_canonical(
             fixtures.truncated_wav,
             out_dir / "canonical.wav",
@@ -692,7 +692,7 @@ def test_a_truncated_wav_fails_the_probe_and_leaves_no_artifact(
 def test_a_truncated_flac_fails_validation_and_leaves_no_artifact(
     tool: FfmpegTool, fixtures: Fixtures, out_dir: Path
 ) -> None:
-    with pytest.raises(errors.StemForgeError) as error:
+    with pytest.raises(errors.WarblekitError) as error:
         tool.decode_canonical(
             fixtures.truncated_flac,
             out_dir / "canonical.wav",
@@ -707,7 +707,7 @@ def test_a_truncated_flac_fails_validation_and_leaves_no_artifact(
 def test_a_corrupt_wav_fails_the_decode_and_leaves_no_artifact(
     tool: FfmpegTool, fixtures: Fixtures, out_dir: Path
 ) -> None:
-    with pytest.raises(errors.StemForgeError) as error:
+    with pytest.raises(errors.WarblekitError) as error:
         tool.decode_canonical(
             fixtures.unknown_codec_wav,
             out_dir / "canonical.wav",
@@ -1034,7 +1034,7 @@ def test_export_mp3_320_carries_all_tags_and_the_cover(
 def test_export_with_a_missing_cover_fails_without_an_artifact(
     tool: FfmpegTool, fixtures: Fixtures, out_dir: Path, tmp_path: Path
 ) -> None:
-    with pytest.raises(errors.StemForgeError) as error:
+    with pytest.raises(errors.WarblekitError) as error:
         tool.encode_export(
             fixtures.stereo_44100_3s,
             out_dir / "export.flac",
@@ -1169,7 +1169,7 @@ def test_a_section_export_keeps_mp3_gapless_metadata_and_one_frame_tolerance(
 def test_a_section_export_requires_a_canonical_source(
     tool: FfmpegTool, fixtures: Fixtures, out_dir: Path
 ) -> None:
-    with pytest.raises(errors.StemForgeError) as non_canonical:
+    with pytest.raises(errors.WarblekitError) as non_canonical:
         tool.encode_export(
             fixtures.stereo_48000_3s,
             out_dir / "resampled.wav",
@@ -1364,7 +1364,7 @@ def test_a_pre_cancelled_peak_measurement_never_starts_ffmpeg(
 def test_measure_peak_requires_a_canonical_source_for_a_section(
     tool: FfmpegTool, fixtures: Fixtures
 ) -> None:
-    with pytest.raises(errors.StemForgeError) as non_canonical:
+    with pytest.raises(errors.WarblekitError) as non_canonical:
         tool.measure_peak(
             fixtures.stereo_48000_3s,
             section=Section(22_050, 55_125),
@@ -1717,7 +1717,7 @@ def test_mix_stems_writes_silence_when_every_stem_is_muted(
 
 
 def test_a_missing_stem_master_leaves_no_partial_or_output(tool: FfmpegTool, out_dir: Path) -> None:
-    with pytest.raises(errors.StemForgeError) as error:
+    with pytest.raises(errors.WarblekitError) as error:
         tool.mix_stems(
             [_mix_input("drums", out_dir / "missing.wav")],
             out_dir / "mix.flac",
@@ -1733,7 +1733,7 @@ def test_a_missing_stem_master_leaves_no_partial_or_output(tool: FfmpegTool, out
 def test_mix_stems_rejects_an_mp3_preview_as_a_stem_master(
     tool: FfmpegTool, fixtures: Fixtures, out_dir: Path
 ) -> None:
-    with pytest.raises(errors.StemForgeError) as error:
+    with pytest.raises(errors.WarblekitError) as error:
         tool.mix_stems(
             [_mix_input("vocals", fixtures.mp3_native)],
             out_dir / "mix.flac",
@@ -1794,7 +1794,7 @@ def _record_ffmpeg_calls(monkeypatch: pytest.MonkeyPatch, tool: FfmpegTool) -> l
 
 
 def _logger() -> logging.Logger:
-    return logging.getLogger("stemforge.tests.media")
+    return logging.getLogger("warblekit.tests.media")
 
 
 def _ffmpeg_of(tool: FfmpegTool) -> Path:

@@ -1,8 +1,8 @@
 # Accessibility: the page-wide Orca, keyboard, and contrast pass
 
 This is the in-tree verification record for the page-wide Accessibility verification
-in [#222](https://github.com/alexmarincu/stemforge/issues/222), under
-[#136](https://github.com/alexmarincu/stemforge/issues/136). The scenarios come from
+in [#222](https://github.com/alexmarincu/warblekit/issues/222), under
+[#136](https://github.com/alexmarincu/warblekit/issues/136). The scenarios come from
 the [Accessibility checklist](../design/10-accessibility-checklist.md); the vocabulary is
 [GLOSSARY.md](../../GLOSSARY.md) (**Accessibility**, **Bundle**, **Track**, **Stem**,
 **Separation**, **Preview**, **Section**, **Mixer**, **Render**, **Export**, **Job**,
@@ -38,9 +38,9 @@ suite. No screenshot asset is committed.
 | Python / NiceGUI | frozen Bundle on Python 3.14, NiceGUI 4.0.0 |
 | Orca | 51.2-1 (AT-SPI2 2.62.2) |
 | Speech stack | speech-dispatcher 0.12.1-3, eSpeak NG 1.52.0, python-atspi 2.58.2-1 |
-| Bundle | `StemForge-0.3.1-linux-x86_64` built at `afdadda` (`03d8910` plus the verification fixes) with `bash packaging/linux/build.sh --bundle-only --skip-host-abi`; PyInstaller 6.22.3; 1,099,012,885 B of the 1,150,000,000 B budget |
+| Bundle | `Warblekit-0.3.1-linux-x86_64` built at `afdadda` (`03d8910` plus the verification fixes) with `bash packaging/linux/build.sh --bundle-only --skip-host-abi`; PyInstaller 6.22.3; 1,099,012,885 B of the 1,150,000,000 B budget |
 | Build note | `--skip-host-abi` was required locally because the checked-out vendor Rubber Band binaries target this host (glibc 2.38/2.43) rather than the 2.35 release floor; every other `verify_bundle.py` gate passed |
-| Launch | `env -u NO_AT_BRIDGE DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1 WEBKIT_INSPECTOR_HTTP_SERVER=127.0.0.1:9223 STEMFORGE_HOME=<probe-home> ./run.sh` |
+| Launch | `env -u NO_AT_BRIDGE DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1 WEBKIT_INSPECTOR_HTTP_SERVER=127.0.0.1:9223 WARBLEKIT_HOME=<probe-home> ./run.sh` |
 
 ### Windows
 
@@ -53,13 +53,13 @@ suite. No screenshot asset is committed.
 | Display | 100% scaling |
 | Audio devices | IDT High Definition Audio CODEC; USB Audio Device; NVIDIA High Definition Audio |
 | NVDA | 2026.3.2 portable (installer `nvda_2026.3.2.exe`, SHA-256 `daf2abfe6f94ba4cb842d39f1a65224a6c6954ad1cb965332d554b70169bd13e`; log `nvda-a11y.log`) |
-| Bundle | `StemForge-0.3.1-win64-portable.zip` (370,423,695 B, SHA-256 `0b776a5cf6c12e33730dc78b0c583ea910de0999eb1141b19384bc22817ed4ce`) from CI run [50264786985](https://github.com/alexmarincu/stemforge/actions/runs/50264786985) on `ci/windows-webview2-pin-222` commit `4f7a24f` (PR [#227](https://github.com/alexmarincu/stemforge/pull/227)) |
+| Bundle | `Warblekit-0.3.1-win64-portable.zip` (370,423,695 B, SHA-256 `0b776a5cf6c12e33730dc78b0c583ea910de0999eb1141b19384bc22817ed4ce`) from CI run [50264786985](https://github.com/alexmarincu/warblekit/actions/runs/50264786985) on `ci/windows-webview2-pin-222` commit `4f7a24f` (PR [#227](https://github.com/alexmarincu/warblekit/pull/227)) |
 | Build note | The accessibility branch is `7a81c36`; the only difference on the verification branch is the WebView2 bootstrapper pin refresh (`packaging/windows/webview2.lock.json` and its unit pin) after Microsoft rotated the fwlink download, which failed the first Windows run. The portable ZIP app payload is the accessibility branch build. |
-| Probe home | Staged copy of the Linux probe home on the shared drive (`stemforge` home via `STEMFORGE_HOME`); the operator imported `Clip30.wav` and ran a real Standard Separation offline from the staged `htdemucs` weights |
+| Probe home | Staged copy of the Linux probe home on the shared drive (`warblekit` home via `WARBLEKIT_HOME`); the operator imported `Clip30.wav` and ran a real Standard Separation offline from the staged `htdemucs` weights |
 
 ## Probe home
 
-`STEMFORGE_HOME` was a fresh directory built through the production `WorkspaceService`
+`WARBLEKIT_HOME` was a fresh directory built through the production `WorkspaceService`
 and `ArtifactStore`, not synthetic service state:
 
 | Item | Value |
@@ -111,7 +111,7 @@ The canonical scenario list. Each ID is referenced by the Results tables.
 | L1 | Interface language | Romanian | Switch to Română reloads with `lang="ro"`; Romanian names with diacritics; Orca switches voice; switch back restores English/system | Names, copy |
 | P6 | Page | Reduced motion check | The real platform preference reaches WebKit and suppresses motion | Reduced motion |
 
-## Results — Linux (Bundle `StemForge-0.3.1-linux-x86_64`, Orca 51.2)
+## Results — Linux (Bundle `Warblekit-0.3.1-linux-x86_64`, Orca 51.2)
 
 Status codes: **Pass**; **Pass + fixed** (defect found and fixed in `afdadda`); **Platform**
 (configured and exposed correctly, but the Linux screen reader does not present it —
@@ -140,7 +140,7 @@ below, not as part of this pass.
 | G6 | `enable-animations=false` was exposed to the Bundle in a separate launch and `prefers-reduced-motion: reduce` matched; transitions were suppressed and controls updated. | Pass |
 | G7 | The polite status region is present from first build and updated by the Job announcer, and toasts carry `role=alert`; **Orca spoke none of the Job starts, stage changes, completions, cancellations or failures**. A plain visible `role=status` and a plain `<div role=alert>` injected into the same WebKit page were also silent: WebKitGTK emits no `object:text-changed:insert` events for DOM text updates, and Orca's LiveRegionPresenter ignores `children-changed`. | Platform (#226; native bridge follow-up below) |
 | R1 | Dialog opens named "Restore open tracks", items YouTube, Orphan, Song all checked. Orca reads the modal title and content (title twice; icon ligatures included; icon ligatures removed in the speech follow-up below). Space on Orphan toggles and speaks "not checked"/"checked". Tab order Dismiss → three checkboxes → Clear list → Not now → Restore selected → wraps to Dismiss (focus never leaves the dialog). Escape closes and keeps the record; relaunch re-offers it; Restore selected opens the three Tracks, selects YouTube, speaks the window title, no toast. | Pass + fixed (focus trap) |
-| I1 | Import audio opens the host GTK "Open files" dialog named and keyboard-operable (file list errors are spoken by Orca as chooser text). Choosing Turnip.wav imports and selects it ("StemForge — Turnip", Focus returns to body instead of the opener after cancel). | Pass (focus return in #225) |
+| I1 | Import audio opens the host GTK "Open files" dialog named and keyboard-operable (file list errors are spoken by Orca as chooser text). Choosing Turnip.wav imports and selects it ("Warblekit — Turnip", Focus returns to body instead of the opener after cancel). | Pass (focus return in #225) |
 | I2 | "Import from YouTube" opens a named modal with heading, notice, Dismiss, `YouTube link` entry, Import. Invalid link "not a url" shows "That doesn't look like a YouTube link." plus Details; the error label now carries `role=alert`. Orca gave no spoken feedback for the alert (platform), focus stayed on Import, and Escape closed the modal with focus on the document body instead of Import from YouTube. | Pass + fixed (alert role; focus return in #225; speech follow-up below) |
 | I3 | The cached YouTube Track was restored from the probe home and its modal/row were exercised; a live UI YouTube import was not re-run during the listening pass (the network import was exercised during probe preparation through the same Job). | Not exercised on UI |
 | S1 | Original version lists Original, Vocals, Instrumental and "Show 3 more stems"; Mixer card appears with rows for Vocals, Drums, Bass, Other; each row has named Play/Export actions. | Pass |
@@ -307,7 +307,7 @@ Portable, or NVDA pass.
 
 Follow-ups filed from the verification pass:
 
-- [#225](https://github.com/alexmarincu/stemforge/issues/225) — focus was dropped to
+- [#225](https://github.com/alexmarincu/warblekit/issues/225) — focus was dropped to
   the document body after state-changing controls rebuilt their subtree (Mixer
   toggle, Mute/Solo, gain sliders after one arrow, Speed presets, semitone stepper,
   Output version tabs, transport Play, Export sheet format/Normalize, refusal
@@ -316,7 +316,7 @@ Follow-ups filed from the verification pass:
   selected Track and workspace view). The branch tip addresses those focus-loss and
   reload-state cases as described above, covered by unit and UI tests; the packaged
   Bundles have not been re-verified with it.
-- [#226](https://github.com/alexmarincu/stemforge/issues/226) — Linux speech gaps
+- [#226](https://github.com/alexmarincu/warblekit/issues/226) — Linux speech gaps
   on WebKitGTK 2.54.4 + Orca 51.2: polite live regions and `role=alert` toasts are
   not spoken (WebKitGTK emits no text-changed events; Orca's presenter ignores
   children-changed); dialog open reads the whole dialog text and aria-hidden
@@ -375,13 +375,13 @@ is claimed.
 - Date: 2026-12-19. Operator: agent (no human listening pass).
 - Host: the same Archcraft rolling host, WebKitGTK 2.54.4-1, GTK 3.24.52-2,
   Orca 51.2-1, speech-dispatcher 0.12.1-3, under Xvfb `:98` 1280x900x24.
-- Build: `StemForge-0.4.0-linux-x86_64` built from the `fix/226-linux-speech`
+- Build: `Warblekit-0.4.0-linux-x86_64` built from the `fix/226-linux-speech`
   working tree on base `8bb18fe` with
   `bash packaging/linux/build.sh --bundle-only --skip-host-abi`; PyInstaller
   6.22.3, 1,105,799,145 B of the 1,150,000,000 B budget. The Bundle verifier
   passed every gate except the intentionally skipped host ABI floor (the vendor
   Rubber Band binaries target this host, as in the original pass).
-- Probe home: a fresh `STEMFORGE_HOME` seeded through the production
+- Probe home: a fresh `WARBLEKIT_HOME` seeded through the production
   `WorkspaceService` and `ArtifactStore` with a synthetic 20 s Track, one
   Separation, one `+3` semitone / `90%` Speed Render, a Recent entry, and a
   Restore record. Orca ran with a clean temporary `XDG_CONFIG_HOME` and wrote its
@@ -410,7 +410,7 @@ is claimed.
 No human listening was performed; the evidence is the mechanical AT-SPI event
 and Orca debug-log record on the probe host.
 
-## Results — Windows (Portable build `StemForge-0.3.1-win64-portable`, NVDA 2026.3.2)
+## Results — Windows (Portable build `Warblekit-0.3.1-win64-portable`, NVDA 2026.3.2)
 
 The operator ran the boot session with `Prepare-NVDA.cmd` + `Start-Pass.cmd` on the
 shared drive and filled `Windows-Results.txt`; `nvda-a11y.log` (497 KB, 1,288 spoken
@@ -452,7 +452,7 @@ post-pass changes listed under **Findings** were not part of this pass.
 | A1 | Operator: **ok** — About dialog. | Pass |
 | K1 | Operator: **ok** — Shortcuts dialog. | Pass |
 | X1 | Operator: **ok** — Remove confirmation. | Pass |
-| L1 | Operator: **partial**. NVDA switched to a Romanian voice for Romanian catalogue strings (`LangChangeCommand ('ro')` on Restore, Settings, rail strings; 35 occurrences in the log) and rendered diacritics, but some strings/role words stayed in the English voice (`en_US`), e.g. `StemForge`, role labels, and mixed-language lines. | Pass with note |
+| L1 | Operator: **partial**. NVDA switched to a Romanian voice for Romanian catalogue strings (`LangChangeCommand ('ro')` on Restore, Settings, rail strings; 35 occurrences in the log) and rendered diacritics, but some strings/role words stayed in the English voice (`en_US`), e.g. `Warblekit`, role labels, and mixed-language lines. | Pass with note |
 | P6 | Operator: **ok** — the real platform reduced-motion preference reached WebView2 and suppressed motion. | Pass |
 
 Operator notes: no missing or wrong surfaces beyond the partial Romanian voice
@@ -486,7 +486,7 @@ which is covered by automated tests. The Linux speech follow-up below adds a new
 packaged Linux Bundle and an automated AT-SPI/Orca probe (no human listening) for
 the speech fixes; no new human Orca, Windows Portable, or NVDA pass was run for
 either delta. The WebView2 pin refresh is carried as PR
-[#227](https://github.com/alexmarincu/stemforge/pull/227) on
+[#227](https://github.com/alexmarincu/warblekit/pull/227) on
 `ci/windows-webview2-pin-222` rather than the accessibility branch so the
 accessibility PR stays scoped (the Windows workflow fails closed on the rotated
 Microsoft download until #227 merges). The original page-wide pass needed no ADR;

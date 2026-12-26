@@ -9,15 +9,15 @@ from pathlib import Path
 import pytest
 from media_fake import FakeMedia, MediaProfile
 
-from stemforge import errors
-from stemforge.domain.cancellation import CancelToken
-from stemforge.domain.section import Section
-from stemforge.engines.media import MediaTool, MixFormat, StemMixInput
-from stemforge.errors import StemForgeError
+from warblekit import errors
+from warblekit.domain.cancellation import CancelToken
+from warblekit.domain.section import Section
+from warblekit.engines.media import MediaTool, MixFormat, StemMixInput
+from warblekit.errors import WarblekitError
 
 pytestmark = pytest.mark.ui
 
-_LOGGER = logging.getLogger("stemforge.tests.media_fake")
+_LOGGER = logging.getLogger("warblekit.tests.media_fake")
 
 _PROTOCOL_METHODS = {
     name: member
@@ -151,12 +151,12 @@ def test_mix_stems_uses_the_requested_format_suffix(tmp_path: Path) -> None:
 
 
 def test_mix_stems_raises_the_configured_failure_without_writing(tmp_path: Path) -> None:
-    failure = StemForgeError(errors.MEDIA_ENCODE_FAILED, "fake mix failure")
+    failure = WarblekitError(errors.MEDIA_ENCODE_FAILED, "fake mix failure")
     fake = FakeMedia(fail_mix=failure)
     drums = _stem(tmp_path, "drums", b"drums")
     target = tmp_path / "mix.flac"
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         fake.mix_stems(
             [drums],
             target,

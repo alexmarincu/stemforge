@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from stemforge import i18n
+from warblekit import i18n
 
 pytestmark = pytest.mark.unit
 
@@ -25,7 +25,7 @@ def test_t_resolves_an_english_message_and_interpolates_named_placeholders() -> 
     language = i18n.Translator()
     language.set_language("en")
 
-    assert language.t("app.window_title", app="StemForge", track="Demo") == "StemForge — Demo"
+    assert language.t("app.window_title", app="Warblekit", track="Demo") == "Warblekit — Demo"
 
 
 def test_a_missing_non_english_key_falls_back_to_english_and_logs(
@@ -36,7 +36,7 @@ def test_a_missing_non_english_key_falls_back_to_english_and_logs(
     language = i18n.Translator(catalog_dir=tmp_path)
     language.set_language("ro")
 
-    with caplog.at_level(logging.WARNING, logger="stemforge.i18n"):
+    with caplog.at_level(logging.WARNING, logger="warblekit.i18n"):
         rendered = language.t("greeting", name="Ana")
 
     assert rendered == "Hello, Ana!"
@@ -50,7 +50,7 @@ def test_a_missing_english_key_renders_the_key_and_logs(
     language = i18n.Translator(catalog_dir=tmp_path)
     language.set_language("en")
 
-    with caplog.at_level(logging.WARNING, logger="stemforge.i18n"):
+    with caplog.at_level(logging.WARNING, logger="warblekit.i18n"):
         rendered = language.t("no.such.message")
 
     assert rendered == "no.such.message"
@@ -75,7 +75,7 @@ def test_a_damaged_catalog_opens_in_english_with_a_logged_warning(
     (tmp_path / "ro.json").write_bytes(damaged)
     language = i18n.Translator(catalog_dir=tmp_path)
 
-    with caplog.at_level(logging.WARNING, logger="stemforge.i18n"):
+    with caplog.at_level(logging.WARNING, logger="warblekit.i18n"):
         resolved = language.set_language("ro")
         rendered = language.t("greeting")
 
@@ -91,7 +91,7 @@ def test_a_missing_locale_catalog_opens_in_english_with_a_logged_warning(
     _write_catalog(tmp_path, "en", {"greeting": "Hello"})
     language = i18n.Translator(catalog_dir=tmp_path)
 
-    with caplog.at_level(logging.WARNING, logger="stemforge.i18n"):
+    with caplog.at_level(logging.WARNING, logger="warblekit.i18n"):
         resolved = language.set_language("ro")
 
     assert resolved == "en"
@@ -123,7 +123,7 @@ def test_an_explicit_preference_wins_over_the_system_locale() -> None:
 def test_an_unknown_preference_falls_back_to_system_and_logs(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    with caplog.at_level(logging.WARNING, logger="stemforge.i18n"):
+    with caplog.at_level(logging.WARNING, logger="warblekit.i18n"):
         resolved = i18n.resolve_language("fr", "ro_RO.UTF-8")
 
     assert resolved == "ro"
@@ -134,7 +134,7 @@ def test_an_unknown_preference_falls_back_to_system_and_logs(
 def test_a_missing_preference_is_system_without_a_warning(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    with caplog.at_level(logging.WARNING, logger="stemforge.i18n"):
+    with caplog.at_level(logging.WARNING, logger="warblekit.i18n"):
         assert i18n.normalize_preference(None) == "system"
 
     assert caplog.records == []
@@ -284,16 +284,16 @@ def test_the_process_translator_switches_language_without_reading_the_host_local
     assert i18n.preference() == "system"
     assert i18n.set_language("en") == "en"
     assert i18n.preference() == "en"
-    assert i18n.t("app.name") == "StemForge"
+    assert i18n.t("app.name") == "Warblekit"
 
 
 def test_the_translation_layer_imports_before_the_window_and_without_nicegui() -> None:
     script = "\n".join(
         [
             "import sys",
-            "import stemforge.i18n",
+            "import warblekit.i18n",
             "assert 'nicegui' not in sys.modules",
-            "assert stemforge.i18n.t('app.name') == 'StemForge'",
+            "assert warblekit.i18n.t('app.name') == 'Warblekit'",
         ]
     )
 
@@ -318,7 +318,7 @@ def test_a_plural_message_without_a_count_does_not_crash(
     language = i18n.Translator(catalog_dir=tmp_path)
     language.set_language("en")
 
-    with caplog.at_level(logging.WARNING, logger="stemforge.i18n"):
+    with caplog.at_level(logging.WARNING, logger="warblekit.i18n"):
         rendered = language.t("items")
 
     assert rendered == "{count} items"
@@ -332,7 +332,7 @@ def test_a_message_with_an_unknown_placeholder_does_not_crash(
     language = i18n.Translator(catalog_dir=tmp_path)
     language.set_language("en")
 
-    with caplog.at_level(logging.WARNING, logger="stemforge.i18n"):
+    with caplog.at_level(logging.WARNING, logger="warblekit.i18n"):
         rendered = language.t("greeting", name="Ana")
 
     assert rendered == "Hello, {name.missing}!"

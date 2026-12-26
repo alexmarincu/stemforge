@@ -7,7 +7,7 @@
 - Source: https://github.com/openssl/openssl
 
 The Windows CPython runtime conveys OpenSSL (`libssl`/`libcrypto`) under
-Apache-2.0. It is part of the platform runtime, not StemForge's own code.
+Apache-2.0. It is part of the platform runtime, not Warblekit's own code.
 
 ## Licence texts
 

@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Warblekit
+Name[ro]=Warblekit
+GenericName=Stem Separator
+GenericName[ro]=Separator de stemuri
+Comment=Local stem separation, pitch shifting, and export
+Comment[ro]=Separare locală de stemuri, transpunere și export.
+Exec=warblekit
+Icon=warblekit
+Terminal=false
+Categories=AudioVideo;Audio;
+StartupWMClass=Warblekit

@@ -10,9 +10,9 @@ from pathlib import Path
 
 import pytest
 
-from stemforge.artifacts import estimate_model_install_bytes, free_space_requirement
-from stemforge.models import ModelSpec, ModelStore, ModelWeightFile
-from stemforge.platform.paths import AppPaths
+from warblekit.artifacts import estimate_model_install_bytes, free_space_requirement
+from warblekit.models import ModelSpec, ModelStore, ModelWeightFile
+from warblekit.platform.paths import AppPaths
 
 pytestmark = pytest.mark.unit
 

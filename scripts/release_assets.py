@@ -31,13 +31,13 @@ from typing import Final
 from urllib.parse import urlparse
 
 ASSET_TEMPLATES: Final = (
-    "StemForge-{version}-linux-x86_64.tar.gz",
-    "StemForge-{version}-linux-x86_64.tar.zst",
-    "StemForge-{version}-linux-x86_64.AppImage",
-    "StemForge-{version}-win64-portable.zip",
-    "StemForge-{version}-win64-setup.exe",
-    "StemForge-{version}-src.tar.gz",
-    "StemForge-{version}-third-party-sources.tar.zst",
+    "Warblekit-{version}-linux-x86_64.tar.gz",
+    "Warblekit-{version}-linux-x86_64.tar.zst",
+    "Warblekit-{version}-linux-x86_64.AppImage",
+    "Warblekit-{version}-win64-portable.zip",
+    "Warblekit-{version}-win64-setup.exe",
+    "Warblekit-{version}-src.tar.gz",
+    "Warblekit-{version}-third-party-sources.tar.zst",
     "SHA256SUMS",
 )
 CHECKSUMS: Final = "SHA256SUMS"
@@ -73,11 +73,11 @@ BUDGET_FAILURE_BYTES: Final[dict[str, int]] = {
     "win64-setup.exe": 500 * MEGABYTE,
 }
 
-LINUX_PREFIX: Final = "StemForge-{version}-linux-x86_64"
-WINDOWS_PREFIX: Final = "StemForge-{version}-win64"
-SOURCE_PREFIX: Final = "StemForge-{version}"
+LINUX_PREFIX: Final = "Warblekit-{version}-linux-x86_64"
+WINDOWS_PREFIX: Final = "Warblekit-{version}-win64"
+SOURCE_PREFIX: Final = "Warblekit-{version}"
 SOURCES_ROOT: Final = "SOURCES"
-APPIMAGE_PAYLOAD: Final = "usr/lib/stemforge"
+APPIMAGE_PAYLOAD: Final = "usr/lib/warblekit"
 
 _HEX64: Final = re.compile(r"^[0-9a-f]{64}$")
 _SUM_LINE: Final = re.compile(r"^(?P<digest>[0-9a-f]{64})  (?P<name>[^/\\]+)$")
@@ -462,7 +462,7 @@ def _weight_findings(archive: Archive, check: str) -> list[Finding]:
 def _budget_findings(directory: Path, version: str) -> list[Finding]:
     findings: list[Finding] = []
     for suffix, target in BUDGET_TARGET_BYTES.items():
-        path = directory / f"StemForge-{version}-{suffix}"
+        path = directory / f"Warblekit-{version}-{suffix}"
         if not path.is_file():
             continue
         size = path.stat().st_size
@@ -621,7 +621,7 @@ def _source_offer_archives(lock: Mapping[str, object]) -> list[dict[str, str]]:
 def _source_bundle_findings(
     directory: Path, version: str, lock: Mapping[str, object]
 ) -> list[Finding]:
-    name = f"StemForge-{version}-third-party-sources.tar.zst"
+    name = f"Warblekit-{version}-third-party-sources.tar.zst"
     path = directory / name
     if not path.is_file():
         return [Finding("sources.contents", "fail", f"{name} is missing")]
@@ -664,7 +664,7 @@ def _source_bundle_findings(
 
 
 def _source_tree_findings(directory: Path, version: str) -> list[Finding]:
-    name = f"StemForge-{version}-src.tar.gz"
+    name = f"Warblekit-{version}-src.tar.gz"
     path = directory / name
     if not path.is_file():
         return [Finding("src.contents", "fail", f"{name} is missing")]
@@ -682,7 +682,7 @@ def _source_tree_findings(directory: Path, version: str) -> list[Finding]:
         "packaging/vendor.lock.json",
         "scripts/vendor-fetch.sh",
         "scripts/vendor-fetch.ps1",
-        "src/stemforge/__init__.py",
+        "src/warblekit/__init__.py",
     )
     missing = [name for name in required if not archive.has(f"{prefix}/{name}")]
     if missing:
@@ -698,7 +698,7 @@ def _setup_findings(
     extracted_root: Path | None = None,
     skip_reason: str | None = None,
 ) -> list[Finding]:
-    name = f"StemForge-{version}-win64-setup.exe"
+    name = f"Warblekit-{version}-win64-setup.exe"
     path = directory / name
     if not path.is_file():
         return [Finding("setup.tree", "fail", f"{name} is missing")]
@@ -725,7 +725,7 @@ def _setup_findings(
         # the publish job always uses innoextract.
         scan_names = [
             *LICENCE_FILES,
-            "StemForge.exe",
+            "Warblekit.exe",
             "vendor\\ffmpeg\\ffmpeg.exe",
             "vendor\\rubberband\\rubberband.exe",
             "vendor\\rubberband\\sndfile.dll",
@@ -797,7 +797,7 @@ def verify(
         version = _release_version(repo_root)
     except (OSError, KeyError, ValueError, AssetError) as error:
         return [Finding("version.read", "fail", str(error))]
-    findings.append(Finding("version.read", "pass", f"StemForge {version}"))
+    findings.append(Finding("version.read", "pass", f"Warblekit {version}"))
     expected_tag = f"v{version}"
     if tag != expected_tag:
         findings.append(
@@ -866,7 +866,7 @@ def _verify_linux_assets(
     prefix = f"{LINUX_PREFIX.format(version=version)}/"
     expected, _versions = _vendor_expectations(lock, "linux-x86_64")
     for suffix in ("linux-x86_64.tar.gz", "linux-x86_64.tar.zst"):
-        name = f"StemForge-{version}-{suffix}"
+        name = f"Warblekit-{version}-{suffix}"
         path = directory / name
         check_prefix = suffix.split(".")[0]
         if not path.is_file():
@@ -906,7 +906,7 @@ def _verify_windows_assets(
     findings: list[Finding] = []
     prefix = f"{WINDOWS_PREFIX.format(version=version)}/"
     expected, _versions = _vendor_expectations(lock, "windows-x64")
-    zip_name = f"StemForge-{version}-win64-portable.zip"
+    zip_name = f"Warblekit-{version}-win64-portable.zip"
     path = directory / zip_name
     if path.is_file():
         try:
@@ -928,7 +928,7 @@ def _verify_windows_assets(
     else:
         findings.append(Finding("licences.zip", "fail", f"{zip_name} is missing"))
 
-    setup_name = f"StemForge-{version}-win64-setup.exe"
+    setup_name = f"Warblekit-{version}-win64-setup.exe"
     setup_path = directory / setup_name
     if not setup_path.is_file():
         findings.append(Finding("setup.tree", "fail", f"{setup_name} is missing"))
@@ -938,7 +938,7 @@ def _verify_windows_assets(
     skip_reason: str | None = None
     if use_innoextract:
         try:
-            scratch = tempfile.TemporaryDirectory(prefix="stemforge-setup-")
+            scratch = tempfile.TemporaryDirectory(prefix="warblekit-setup-")
             extracted = _innoextract_root(setup_path, Path(scratch.name))
         except AssetError as error:
             # innoextract 1.9 supports Inno Setup up to 6.0.5; the runner builds
@@ -994,7 +994,7 @@ def _appimage_findings(
     if not any(name.startswith(payload) for name in archive.names()):
         return [Finding("appimage.extract", "fail", f"{payload} is missing")]
 
-    docs = "usr/share/doc/stemforge/"
+    docs = "usr/share/doc/warblekit/"
     missing = [
         name
         for name in LICENCE_FILES

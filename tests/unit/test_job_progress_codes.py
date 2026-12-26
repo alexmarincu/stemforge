@@ -9,13 +9,13 @@ from pathlib import Path
 
 import pytest
 
-from stemforge.domain import display, progress
-from stemforge.domain.roles import INSTRUMENTAL_ROLE, STEM_ROLES
+from warblekit.domain import display, progress
+from warblekit.domain.roles import INSTRUMENTAL_ROLE, STEM_ROLES
 
 pytestmark = pytest.mark.unit
 
 ENGLISH_CATALOG = (
-    Path(__file__).resolve().parents[2] / "src" / "stemforge" / "i18n" / "catalogs" / "en.json"
+    Path(__file__).resolve().parents[2] / "src" / "warblekit" / "i18n" / "catalogs" / "en.json"
 )
 
 
@@ -106,7 +106,7 @@ def test_context_progress_forwards_the_clamped_fraction_and_coded_detail() -> No
 
 
 def test_source_literals_for_stage_and_detail_codes_are_registered() -> None:
-    src = Path(__file__).resolve().parents[2] / "src" / "stemforge"
+    src = Path(__file__).resolve().parents[2] / "src" / "warblekit"
     known = progress.STAGE_CODES | progress.DETAIL_CODES | display.DISPLAY_CODES
     violations: list[str] = []
     for path in src.rglob("*.py"):

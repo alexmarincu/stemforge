@@ -160,7 +160,7 @@ def parse_sources(root: Path, scripts: list[Path], blocks: list[InlineBlock]) ->
         )
 
     status = 0
-    with tempfile.TemporaryDirectory(prefix="stemforge-pwsh-") as directory:
+    with tempfile.TemporaryDirectory(prefix="warblekit-pwsh-") as directory:
         for engine, request in requests.items():
             shell = available[engine]
             manifest = {"root": str(root), **request}

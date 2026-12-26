@@ -12,12 +12,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from stemforge import errors
-from stemforge.artifacts import ArtifactStore
-from stemforge.domain.cancellation import CancelToken
-from stemforge.domain.models import JobKind
-from stemforge.domain.section import Section
-from stemforge.engines.media import (
+from warblekit import errors
+from warblekit.artifacts import ArtifactStore
+from warblekit.domain.cancellation import CancelToken
+from warblekit.domain.models import JobKind
+from warblekit.domain.section import Section
+from warblekit.engines.media import (
     CanonicalMetadata,
     ExportFormat,
     MediaInfo,
@@ -25,20 +25,20 @@ from stemforge.engines.media import (
     MixResult,
     StemMixInput,
 )
-from stemforge.errors import JobCancelled, StemForgeError
-from stemforge.jobs.job import JobContext
-from stemforge.pipeline import mix_source
-from stemforge.pipeline.export_names import (
+from warblekit.errors import JobCancelled, WarblekitError
+from warblekit.jobs.job import JobContext
+from warblekit.pipeline import mix_source
+from warblekit.pipeline.export_names import (
     MAX_BASE_CHARS,
     MAX_FILENAME_BYTES,
     section_suffix,
 )
-from stemforge.pipeline.mixdown_job import (
+from warblekit.pipeline.mixdown_job import (
     MixdownChannel,
     MixdownSnapshot,
     run_mixdown_job,
 )
-from stemforge.platform.paths import AppPaths
+from warblekit.platform.paths import AppPaths
 
 pytestmark = pytest.mark.unit
 
@@ -650,7 +650,7 @@ def test_a_changed_fingerprint_fails_without_writing(tmp_path: Path) -> None:
     _commit_separation(store)
     destination = _destination(tmp_path)
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         _run(
             store,
             _RecordingMedia(),
@@ -671,7 +671,7 @@ def test_an_empty_audible_set_fails_without_writing(tmp_path: Path) -> None:
     destination = _destination(tmp_path)
     muted = tuple(MixdownChannel(role, 0.0, True, False) for role in ROLES)
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         _run(store, _RecordingMedia(), _snapshot(store, channels=muted), destination)
 
     assert raised.value.code == errors.EXPORT_MIXDOWN_SILENT
@@ -697,7 +697,7 @@ def test_a_cancelled_job_leaves_no_staging_or_partial(tmp_path: Path) -> None:
 def test_free_space_is_checked_for_staging_and_the_destination(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from stemforge.pipeline import export_job, mixdown_job
+    from warblekit.pipeline import export_job, mixdown_job
 
     store = _store(tmp_path)
     _commit_source(store)

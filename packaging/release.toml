@@ -1,4 +1,4 @@
-# The only source of StemForge's repository, release, and source-offer URLs.
+# The only source of Warblekit's repository, release, and source-offer URLs.
 #
 # Read by scripts/generate_notices.py (THIRD_PARTY_NOTICES.md, SOURCE_OFFER.md),
 # the release workflow's prepare job, verify-release.sh, and the packaging
@@ -12,7 +12,7 @@
 # Schema:
 #   schema                     integer; bump when a required key changes.
 #   [project] name             product name used in the generated headers.
-#   [project] license          SPDX id of StemForge itself.
+#   [project] license          SPDX id of Warblekit itself.
 #   [project] copyright        copyright line shown in LICENSE and notices.
 #   [project] version_file     module that holds `__version__` (single source).
 #   [repo] url                 repository home.
@@ -32,15 +32,15 @@
 schema = 1
 
 [project]
-name = "StemForge"
+name = "Warblekit"
 license = "GPL-3.0-only"
-copyright = "Copyright (C) 2026 the StemForge contributors"
-version_file = "src/stemforge/__init__.py"
+copyright = "Copyright (C) 2026 the Warblekit contributors"
+version_file = "src/warblekit/__init__.py"
 
 [repo]
-url = "https://github.com/alexmarincu/stemforge"
-releases_url = "https://github.com/alexmarincu/stemforge/releases"
-source_offer_contact = "https://github.com/alexmarincu/stemforge/issues"
+url = "https://github.com/alexmarincu/warblekit"
+releases_url = "https://github.com/alexmarincu/warblekit/releases"
+source_offer_contact = "https://github.com/alexmarincu/warblekit/issues"
 
 [source_offer]
 # GPL-3.0 §6(b): a written offer valid for three years from the release date.
@@ -49,8 +49,8 @@ years = 3
 start_year = 2026
 
 [assets]
-source_archive = "StemForge-{version}-src.tar.gz"
-third_party_sources_archive = "StemForge-{version}-third-party-sources.tar.zst"
+source_archive = "Warblekit-{version}-src.tar.gz"
+third_party_sources_archive = "Warblekit-{version}-third-party-sources.tar.zst"
 
 [paths]
 license = "LICENSE"

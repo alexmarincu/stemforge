@@ -1,7 +1,7 @@
 """Collect PyGObject itself, never the host's GI libraries or typelibs (ADR 0011).
 
 The built-in ``hook-gi.repository.<Namespace>`` hooks copy the namespace's
-typelib and shared libraries from the build machine. StemForge takes GTK,
+typelib and shared libraries from the build machine. Warblekit takes GTK,
 WebKitGTK, Soup, and GStreamer from the host, so strip that collection centrally:
 only the Python ``gi`` package (including the overrides, collected by the spec)
 belongs in ``_internal/``.

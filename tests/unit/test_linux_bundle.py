@@ -25,13 +25,13 @@ from typing import Any
 import pytest
 from scripts import release_assets
 
-import stemforge
+import warblekit
 
 pytestmark = pytest.mark.unit
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 VERIFIER_PATH = PROJECT_ROOT / "packaging" / "linux" / "verify_bundle.py"
-BUNDLE_NAME = f"StemForge-{stemforge.__version__}-linux-x86_64"
+BUNDLE_NAME = f"Warblekit-{warblekit.__version__}-linux-x86_64"
 
 
 def _load_verifier() -> Any:
@@ -77,9 +77,9 @@ def _vendor_lock(files: dict[str, Path]) -> dict[str, Any]:
 
 def _make_bundle(tmp_path: Path) -> tuple[Path, Path]:
     root = tmp_path / BUNDLE_NAME
-    _write(root / "StemForge", b"launcher", executable=True)
+    _write(root / "Warblekit", b"launcher", executable=True)
     _write(root / "run.sh", b"#!/bin/sh\n", executable=True)
-    _write(root / "README.md", b"# StemForge\n")
+    _write(root / "README.md", b"# Warblekit\n")
     _write(root / "_internal" / "models" / "models.lock.json", b"{}")
     _write(root / "_internal" / "torch" / "bin" / "torch_shm_manager", b"shm")
     _write(root / "_internal" / "torch" / "lib" / "libtorch_cpu.so", b"torch")
@@ -199,7 +199,7 @@ def test_a_bundled_host_runtime_fails(tmp_path: Path, library: str) -> None:
     "relative",
     [
         "_internal/gi_typelibs/Gtk-3.0.typelib",
-        "_internal/share/icons/hicolor/48x48/apps/stemforge.png",
+        "_internal/share/icons/hicolor/48x48/apps/warblekit.png",
         "_internal/libgtk-3.so.0",
         "_internal/libgirepository-1.0.so.1",
     ],
@@ -354,7 +354,7 @@ def test_bundle_budget_is_enforced(tmp_path: Path) -> None:
 
 def _write_tar_gz(path: Path, root: Path) -> None:
     members = {
-        "StemForge": b"launcher",
+        "Warblekit": b"launcher",
         "run.sh": b"#!/bin/sh\n",
         "LICENSE": b"GPL\n",
         "THIRD_PARTY_NOTICES.md": b"notices\n",
@@ -365,7 +365,7 @@ def _write_tar_gz(path: Path, root: Path) -> None:
         for relative, data in members.items():
             info = tarfile.TarInfo(f"{root.name}/{relative}")
             info.size = len(data)
-            info.mode = 0o755 if relative in {"StemForge", "run.sh"} else 0o644
+            info.mode = 0o755 if relative in {"Warblekit", "run.sh"} else 0o644
             archive.addfile(info, io.BytesIO(data))
 
 
@@ -455,7 +455,7 @@ def test_archive_licence_gate_can_be_skipped_only_for_debug_builds(tmp_path: Pat
     root, lock = _make_bundle(tmp_path)
     tarball = tmp_path / f"{root.name}.tar.gz"
     with tarfile.open(tarball, "w:gz") as archive:
-        for name, data in (("StemForge", b"launcher"), ("run.sh", b"#!/bin/sh\n")):
+        for name, data in (("Warblekit", b"launcher"), ("run.sh", b"#!/bin/sh\n")):
             info = tarfile.TarInfo(f"{root.name}/{name}")
             info.size = len(data)
             archive.addfile(info, io.BytesIO(data))
@@ -532,33 +532,33 @@ def test_the_packaging_scripts_parse(script: str, shell: str) -> None:
 
 
 def test_the_linux_spec_ships_the_locale_catalogs() -> None:
-    spec = (PROJECT_ROOT / "packaging" / "pyinstaller" / "stemforge_linux.spec").read_text(
+    spec = (PROJECT_ROOT / "packaging" / "pyinstaller" / "warblekit_linux.spec").read_text(
         encoding="utf-8"
     )
 
-    assert '(str(SRC / "i18n" / "catalogs"), "stemforge/i18n/catalogs")' in spec
+    assert '(str(SRC / "i18n" / "catalogs"), "warblekit/i18n/catalogs")' in spec
 
 
 def test_the_desktop_entry_localises_its_menu_copy_and_keeps_technical_keys() -> None:
     lines = (
-        (PROJECT_ROOT / "packaging" / "linux" / "stemforge.desktop")
+        (PROJECT_ROOT / "packaging" / "linux" / "warblekit.desktop")
         .read_text(encoding="utf-8")
         .splitlines()
     )
     entries = dict(line.split("=", 1) for line in lines if line and not line.startswith("["))
 
-    assert entries["Name"] == "StemForge"
-    assert entries["Name[ro]"] == "StemForge"
+    assert entries["Name"] == "Warblekit"
+    assert entries["Name[ro]"] == "Warblekit"
     assert entries["GenericName"] == "Stem Separator"
     assert entries["GenericName[ro]"] == "Separator de stemuri"
     assert entries["Comment"] == "Local stem separation, pitch shifting, and export"
     assert entries["Comment[ro]"] == "Separare locală de stemuri, transpunere și export."
     assert entries["Type"] == "Application"
-    assert entries["Exec"] == "stemforge"
-    assert entries["Icon"] == "stemforge"
+    assert entries["Exec"] == "warblekit"
+    assert entries["Icon"] == "warblekit"
     assert entries["Terminal"] == "false"
     assert entries["Categories"] == "AudioVideo;Audio;"
-    assert entries["StartupWMClass"] == "StemForge"
+    assert entries["StartupWMClass"] == "Warblekit"
 
 
 def test_the_build_script_wires_the_release_gates() -> None:
@@ -579,15 +579,15 @@ def test_the_build_script_wires_the_release_gates() -> None:
     assert script.index("if ((bundle_only)); then") < script.index(
         'note "building the release archives"'
     )
-    assert "StemForge-${version}-linux-x86_64" in script
+    assert "Warblekit-${version}-linux-x86_64" in script
 
 
 def test_run_sh_falls_back_to_browser_mode() -> None:
     script = (PROJECT_ROOT / "packaging" / "linux" / "run.sh").read_text("utf-8")
 
     assert "--preflight --quiet" in script
-    assert "STEMFORGE_BROWSER=1" in script
-    assert 'exec "$here/StemForge" "$@"' in script
+    assert "WARBLEKIT_BROWSER=1" in script
+    assert 'exec "$here/Warblekit" "$@"' in script
     assert "vendor/rubberband" in script
 
 
@@ -621,12 +621,12 @@ def test_the_bundle_readme_documents_the_host_contract() -> None:
         "sudo apt install",
         "sudo dnf install",
         "sudo pacman -S",
-        "~/.local/share/stemforge",
-        "~/.config/stemforge",
-        "~/.cache/stemforge",
-        "~/.local/state/stemforge/log",
-        "STEMFORGE_HOME",
-        "STEMFORGE_BROWSER",
+        "~/.local/share/warblekit",
+        "~/.config/warblekit",
+        "~/.cache/warblekit",
+        "~/.local/state/warblekit/log",
+        "WARBLEKIT_HOME",
+        "WARBLEKIT_BROWSER",
         "libstdc++",
         "python3-gi",
         "--appimage-extract-and-run",

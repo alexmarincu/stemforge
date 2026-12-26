@@ -1,7 +1,7 @@
 # Peak normalize: sample peak, double gain, MP3 overshoot, Sections, batch balance, and silence
 
 This is the in-tree verification record for the Peak normalize choice in
-[#140](https://github.com/alexmarincu/stemforge/issues/140), decided in
+[#140](https://github.com/alexmarincu/warblekit/issues/140), decided in
 [ADR-0002](../adr/0002-static-safety-gain.md) and
 [ADR-0025](../adr/0025-export-may-derive-a-copy-at-export-time.md), described in
 [6.7 Export](../architecture/06.07-export.md) and
@@ -56,7 +56,7 @@ The harness is outside the repository and is not committed:
 uv run --no-sync python /tmp/opencode/140-verify/peak_normalization_harness.py
 ```
 
-It sets `STEMFORGE_HOME` to `/tmp/opencode/140-verify/run/home`, generates the fixtures
+It sets `WARBLEKIT_HOME` to `/tmp/opencode/140-verify/run/home`, generates the fixtures
 with `ffmpeg aevalsrc`, commits real manifests, and writes
 `/tmp/opencode/140-verify/run/results.json`. Source and Separation manifests carry real
 sizes and SHA-256 digests, so the resolving, hash verification, fingerprint, and manifest
@@ -239,7 +239,7 @@ The final run below exited 0:
 | `uv sync --frozen --inexact` | Checked 97 packages in 1 ms; passed. |
 | `uv run ruff format --check .` | 344 files already formatted. |
 | `uv run ruff check .` | All checks passed. |
-| `uv run mypy src/stemforge` | Success: no issues found in 106 source files. |
+| `uv run mypy src/warblekit` | Success: no issues found in 106 source files. |
 | `uv run lint-imports` | 4 contracts kept, 0 broken. |
 | `shellcheck -x …` | **Not run**: `shellcheck` is not installed; `check.sh` skipped it. |
 | `pwsh` syntax check | **Not run**: `pwsh` is not usable; `check.sh` skipped it. |
@@ -248,7 +248,7 @@ The final run below exited 0:
 | `pytest -m licensing` | 28 passed. |
 | `pytest -m unit` | 1985 passed, 3 skipped. |
 | `pytest -m ui` | 412 passed. |
-| `stemforge --self-test` | 17 ok, 2 skipped, 0 failed; exit 0. |
+| `warblekit --self-test` | 17 ok, 2 skipped, 0 failed; exit 0. |
 | vendor verify | Skipped because `vendor/ffmpeg` and `vendor/deno` are not present; development tools resolve from `PATH`. |
 | `pytest -m integration` | 259 passed, 12 skipped. |
 

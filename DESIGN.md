@@ -1,11 +1,11 @@
-# StemForge Design System
+# Warblekit Design System
 
-The visual language of the StemForge desktop shell: the palette, the type, the component patterns,
-and the layout rules an agent needs before changing `src/stemforge/ui/`. This document mirrors the
+The visual language of the Warblekit desktop shell: the palette, the type, the component patterns,
+and the layout rules an agent needs before changing `src/warblekit/ui/`. This document mirrors the
 shipped language; it is not a redesign brief.
 
-`src/stemforge/ui/theme.py` is canonical. Every value in the chapters comes from there, from
-`SHELL_CSS` in `src/stemforge/ui/page.py`, or from the component that owns the pattern. If the code
+`src/warblekit/ui/theme.py` is canonical. Every value in the chapters comes from there, from
+`SHELL_CSS` in `src/warblekit/ui/page.py`, or from the component that owns the pattern. If the code
 and this document disagree, the code is right and this document is stale. The token-table test in
 `tests/unit/test_design_doc.py` keeps the palette and geometry that a test can check from drifting.
 

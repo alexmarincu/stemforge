@@ -44,7 +44,7 @@
             "sha256": "9932eca5825b9d43d00e653fe17f249c3aa6730ff8e0c3dfb17273de10f7e66b",
             "size": 64498984,
             "upstream_url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-18-12-47/ffmpeg-n9.1-55-g7b14643730-linux64-gpl-9.1.tar.xz",
-            "url": "https://github.com/alexmarincu/stemforge/releases/download/archive-pins-2026-12-18/ffmpeg-n9.1-55-g7b14643730-linux64-gpl-9.1.tar.xz"
+            "url": "https://github.com/alexmarincu/warblekit/releases/download/archive-pins-2026-12-18/ffmpeg-n9.1-55-g7b14643730-linux64-gpl-9.1.tar.xz"
           },
           "windows-x64": {
             "archive_format": "zip",
@@ -67,7 +67,7 @@
             "sha256": "b626f16e52fa370bd65dea03f2dd1e92bd25dc576d284416a7cdad56f2a11522",
             "size": 204452624,
             "upstream_url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-18-12-47/ffmpeg-n9.1-55-g7b14643730-win64-gpl-9.1.zip",
-            "url": "https://github.com/alexmarincu/stemforge/releases/download/archive-pins-2026-12-18/ffmpeg-n9.1-55-g7b14643730-win64-gpl-9.1.zip"
+            "url": "https://github.com/alexmarincu/warblekit/releases/download/archive-pins-2026-12-18/ffmpeg-n9.1-55-g7b14643730-win64-gpl-9.1.zip"
           }
         },
         "version": "n9.1-55-g7b14643730",
@@ -107,7 +107,7 @@
             "sha256": "9932eca5825b9d43d00e653fe17f249c3aa6730ff8e0c3dfb17273de10f7e66b",
             "size": 64498984,
             "upstream_url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-18-12-47/ffmpeg-n9.1-55-g7b14643730-linux64-gpl-9.1.tar.xz",
-            "url": "https://github.com/alexmarincu/stemforge/releases/download/archive-pins-2026-12-18/ffmpeg-n9.1-55-g7b14643730-linux64-gpl-9.1.tar.xz"
+            "url": "https://github.com/alexmarincu/warblekit/releases/download/archive-pins-2026-12-18/ffmpeg-n9.1-55-g7b14643730-linux64-gpl-9.1.tar.xz"
           },
           "windows-x64": {
             "archive_format": "zip",
@@ -124,7 +124,7 @@
             "sha256": "b626f16e52fa370bd65dea03f2dd1e92bd25dc576d284416a7cdad56f2a11522",
             "size": 204452624,
             "upstream_url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-18-12-47/ffmpeg-n9.1-55-g7b14643730-win64-gpl-9.1.zip",
-            "url": "https://github.com/alexmarincu/stemforge/releases/download/archive-pins-2026-12-18/ffmpeg-n9.1-55-g7b14643730-win64-gpl-9.1.zip"
+            "url": "https://github.com/alexmarincu/warblekit/releases/download/archive-pins-2026-12-18/ffmpeg-n9.1-55-g7b14643730-win64-gpl-9.1.zip"
           }
         },
         "version": "n9.1-55-g7b14643730",

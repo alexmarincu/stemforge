@@ -11,10 +11,10 @@ installed.
 Usage::
 
     python3 packaging/linux/verify_bundle.py \
-        --bundle dist/StemForge-<version>-linux-x86_64 \
-        --archive dist/StemForge-<version>-linux-x86_64.tar.gz \
-        --archive dist/StemForge-<version>-linux-x86_64.tar.zst \
-        --archive dist/StemForge-<version>-linux-x86_64.AppImage \
+        --bundle dist/Warblekit-<version>-linux-x86_64 \
+        --archive dist/Warblekit-<version>-linux-x86_64.tar.gz \
+        --archive dist/Warblekit-<version>-linux-x86_64.tar.zst \
+        --archive dist/Warblekit-<version>-linux-x86_64.AppImage \
         --json
 
 ``--self-check`` builds a synthetic bundle in a temporary directory and proves
@@ -62,8 +62,8 @@ BUDGET_FAILURE_BYTES: Final[dict[str, int]] = {
 DEFAULT_LOCK: Final = Path(__file__).resolve().parents[2] / "packaging" / "vendor.lock.json"
 
 REQUIRED_FILES: Final = ("LICENSE", "THIRD_PARTY_NOTICES.md", "SOURCE_OFFER.md")
-REQUIRED_ENTRIES: Final = ("StemForge", "run.sh", "README.md", "_internal", "vendor")
-EXECUTABLE_ENTRIES: Final = ("StemForge", "run.sh")
+REQUIRED_ENTRIES: Final = ("Warblekit", "run.sh", "README.md", "_internal", "vendor")
+EXECUTABLE_ENTRIES: Final = ("Warblekit", "run.sh")
 WEIGHT_SUFFIXES: Final = (".safetensors", ".pt", ".pth", ".ckpt", ".onnx", ".tflite")
 VENDOR_METADATA: Final = ("PROVENANCE.txt",)
 TORCH_BIN_ALLOWED: Final = ("torch_shm_manager",)
@@ -281,7 +281,7 @@ def _check_layout(root: Path) -> Finding:
             problems.append(f"{name} is not executable")
     if problems:
         return Finding("bundle.layout", "fail", "; ".join(problems))
-    return Finding("bundle.layout", "pass", "StemForge, _internal/, vendor/, run.sh, README.md")
+    return Finding("bundle.layout", "pass", "Warblekit, _internal/, vendor/, run.sh, README.md")
 
 
 def _check_licences(root: Path, *, allow_missing: bool) -> Finding:
@@ -579,8 +579,8 @@ def _check_tar_contents(
                 problems.append(f"missing {required}")
         if "LICENSES" not in top:
             problems.append("missing LICENSES/")
-    if "StemForge" not in top:
-        problems.append("missing the StemForge launcher")
+    if "Warblekit" not in top:
+        problems.append("missing the Warblekit launcher")
     if "run.sh" not in top:
         problems.append("missing run.sh")
 
@@ -649,9 +649,9 @@ def _make_self_check_bundle(root: Path) -> Path:
             path.chmod(0o755)
         return path
 
-    write("StemForge", b"launcher", executable=True)
+    write("Warblekit", b"launcher", executable=True)
     write("run.sh", b"#!/bin/sh\n", executable=True)
-    write("README.md", b"# StemForge\n")
+    write("README.md", b"# Warblekit\n")
     write("_internal/models/models.lock.json", b"{}")
     write("_internal/torch/bin/torch_shm_manager", b"shm")
     write("LICENSE", b"GPL-3.0-only\n")
@@ -687,8 +687,8 @@ def _make_self_check_bundle(root: Path) -> Path:
 
 
 def _self_check() -> int:
-    with tempfile.TemporaryDirectory(prefix="stemforge-verify-") as temporary:
-        root = Path(temporary) / "StemForge-9.9.9-linux-x86_64"
+    with tempfile.TemporaryDirectory(prefix="warblekit-verify-") as temporary:
+        root = Path(temporary) / "Warblekit-9.9.9-linux-x86_64"
         lock = _make_self_check_bundle(root)
         good = verify_bundle(root, lock_path=lock)
         if not good.ok:

@@ -16,7 +16,7 @@ on:
         type: boolean
         default: false
       with_separation:
-        description: "Install the pinned weights into a temporary STEMFORGE_HOME and run --smoke-separation"
+        description: "Install the pinned weights into a temporary WARBLEKIT_HOME and run --smoke-separation"
         type: boolean
         default: true
       upload_binaries:
@@ -34,7 +34,7 @@ on:
         type: boolean
         default: false
       with_separation:
-        description: "Install the pinned weights into a temporary STEMFORGE_HOME and run --smoke-separation"
+        description: "Install the pinned weights into a temporary WARBLEKIT_HOME and run --smoke-separation"
         type: boolean
         default: true
       upload_binaries:
@@ -56,7 +56,7 @@ jobs:
     timeout-minutes: ${{ inputs.timeout-minutes || 35 }}
     env:
       PYTHONUTF8: "1"
-      STEMFORGE_REQUIRE_VENDOR: "1"
+      WARBLEKIT_REQUIRE_VENDOR: "1"
     steps:
       - uses: actions/checkout@v7
 

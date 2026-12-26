@@ -20,8 +20,8 @@ import pytest
 pytestmark = pytest.mark.unit
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-UI = REPO_ROOT / "src" / "stemforge" / "ui"
-SOURCE_ROOT = REPO_ROOT / "src" / "stemforge"
+UI = REPO_ROOT / "src" / "warblekit" / "ui"
+SOURCE_ROOT = REPO_ROOT / "src" / "warblekit"
 PAGE_SHELL = (UI / "page.py", UI / "theme.py")
 COMPONENT_SOURCES = tuple(sorted((UI / "components").glob("*.py")))
 ENTRY = SOURCE_ROOT / "__main__.py"
@@ -510,11 +510,11 @@ def test_the_scan_rejects_keywords_and_a_direct_tooltip() -> None:
 
 def test_the_scan_rejects_page_titles_switch_labels_and_expansion_labels() -> None:
     tree = ast.parse(
-        'ui.page_title("StemForge")\nui.switch("YouTube import")\nui.expansion("Details")\n'
+        'ui.page_title("Warblekit")\nui.switch("YouTube import")\nui.expansion("Details")\n'
     )
 
     assert _literal_copy(tree) == [
-        (1, "ui.page_title", "StemForge"),
+        (1, "ui.page_title", "Warblekit"),
         (2, "ui.switch", "YouTube import"),
         (3, "ui.expansion", "Details"),
     ]
@@ -522,17 +522,17 @@ def test_the_scan_rejects_page_titles_switch_labels_and_expansion_labels() -> No
 
 def test_the_scan_rejects_a_props_aria_label_and_an_image_alt() -> None:
     props = ast.parse('ui.element("section").props("aria-label=Transport")\n')
-    alt = ast.parse('ui.html(\'<img src="mark.svg" alt="StemForge">\')\n')
+    alt = ast.parse('ui.html(\'<img src="mark.svg" alt="Warblekit">\')\n')
 
     assert _props_literals(props) == [(1, "props aria-label", "Transport")]
-    assert _alt_literals(alt) == [(1, "alt", "StemForge")]
+    assert _alt_literals(alt) == [(1, "alt", "Warblekit")]
 
 
 def test_the_scan_rejects_a_literal_preflight_chrome_value() -> None:
-    tree = ast.parse('preflight.NativeChrome(fatal_title="StemForge can\'t start")\n')
+    tree = ast.parse('preflight.NativeChrome(fatal_title="Warblekit can\'t start")\n')
 
     assert _literal_copy(tree) == [
-        (1, "preflight.NativeChrome fatal_title", "StemForge can't start")
+        (1, "preflight.NativeChrome fatal_title", "Warblekit can't start")
     ]
 
 
@@ -554,7 +554,7 @@ def test_the_scan_accepts_catalog_keys_and_interpolated_accessibility_text() -> 
 def test_a_missing_catalog_key_is_rejected() -> None:
     tree = ast.parse("i18n.t('page.no_such_message')\n")
 
-    assert _missing_catalog_keys(tree, {"app.name": "StemForge"}) == [(1, "page.no_such_message")]
+    assert _missing_catalog_keys(tree, {"app.name": "Warblekit"}) == [(1, "page.no_such_message")]
     assert _missing_catalog_keys(tree, {"page.no_such_message": "Present"}) == []
 
 

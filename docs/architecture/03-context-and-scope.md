@@ -2,13 +2,13 @@
 
 ## 3.1 System context
 
-StemForge is a single-user desktop program, with no StemForge server, account service, or
+Warblekit is a single-user desktop program, with no Warblekit server, account service, or
 cloud storage.
 
 ```mermaid
 flowchart LR
     user["User"]
-    app["StemForge desktop app"]
+    app["Warblekit desktop app"]
     files["Local audio files"]
     cache["Local cache, models, settings, logs"]
     youtube["YouTube"]
@@ -26,7 +26,7 @@ flowchart LR
     app -->|draws the window with| libs
 ```
 
-Everything inside the solid app box is StemForge: the NiceGUI page, the application
+Everything inside the solid app box is Warblekit: the NiceGUI page, the application
 facade, the Job runner, the pipeline functions, the engine adapters, the artifact store,
 and the separation worker. The host libraries, the bundled vendor binaries, the model
 weights, and the user's filesystem are external.
@@ -48,7 +48,7 @@ weights, and the user's filesystem are external.
 ## 3.3 What is outside the boundary
 
 - The operating system's window stack, audio stack, and C++ runtime are host-provided;
-  YouTube and Hugging Face are network services StemForge calls but does not control.
+  YouTube and Hugging Face are network services Warblekit calls but does not control.
 - The model weights are third-party data with no granted licence and are not part of the
   Bundle (ADR [0009](../adr/0009-demucs-weights-are-downloaded-not-bundled.md)).
 - The user's original audio is never modified; Export writes a new file only.

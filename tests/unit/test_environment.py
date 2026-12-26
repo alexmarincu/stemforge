@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from stemforge.platform.environment import configure
-from stemforge.platform.paths import AppPaths
+from warblekit.platform.environment import configure
+from warblekit.platform.paths import AppPaths
 
 ENV_KEYS = (
     "NICEGUI_STORAGE_PATH",
@@ -42,7 +42,7 @@ def _restore_environment() -> Iterator[None]:
 def test_configure_creates_paths_and_sets_the_pre_import_environment(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setenv("STEMFORGE_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("WARBLEKIT_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("NICEGUI_STORAGE_PATH", "stale-value")
 
     paths = configure()
@@ -71,7 +71,7 @@ def test_configure_restores_the_host_gstreamer_paths(
 ) -> None:
     bundle = tmp_path / "_internal"
     monkeypatch.setattr(sys, "_MEIPASS", str(bundle), raising=False)
-    monkeypatch.setenv("STEMFORGE_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("WARBLEKIT_HOME", str(tmp_path / "home"))
     monkeypatch.setenv(
         "GST_PLUGIN_PATH", os.pathsep.join([str(bundle), str(bundle / "gst_plugins")])
     )
@@ -90,17 +90,17 @@ def test_configure_keeps_a_host_gstreamer_plugin_path(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path / "_internal"), raising=False)
-    monkeypatch.setenv("STEMFORGE_HOME", str(tmp_path / "home"))
-    monkeypatch.setenv("GST_PLUGIN_PATH", "/opt/stemforge-plugins")
+    monkeypatch.setenv("WARBLEKIT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("GST_PLUGIN_PATH", "/opt/warblekit-plugins")
 
     configure()
 
-    assert os.environ["GST_PLUGIN_PATH"] == "/opt/stemforge-plugins"
+    assert os.environ["GST_PLUGIN_PATH"] == "/opt/warblekit-plugins"
 
 
 @pytest.mark.unit
 def test_configure_is_idempotent(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setenv("STEMFORGE_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("WARBLEKIT_HOME", str(tmp_path / "home"))
 
     first = configure()
     second = configure()

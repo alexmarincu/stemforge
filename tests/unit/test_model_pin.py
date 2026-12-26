@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from stemforge import errors
-from stemforge.errors import StemForgeError
-from stemforge.models import (
+from warblekit import errors
+from warblekit.errors import WarblekitError
+from warblekit.models import (
     ModelCatalog,
     ModelSpec,
     ModelWeightFile,
@@ -18,8 +18,8 @@ from stemforge.models import (
     load_specs,
     pinned_model_names,
 )
-from stemforge.platform import resources
-from stemforge.platform.paths import AppPaths
+from warblekit.platform import resources
+from warblekit.platform.paths import AppPaths
 
 pytestmark = pytest.mark.unit
 
@@ -209,7 +209,7 @@ def test_a_bad_hash_is_rejected() -> None:
 
 
 def test_an_unknown_model_name_is_a_coded_pin_error() -> None:
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         load_spec("htdemucs_missing")
 
     assert raised.value.code == errors.SEPARATION_ENGINE_ERROR

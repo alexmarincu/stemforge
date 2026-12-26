@@ -1,6 +1,6 @@
 # 1. Introduction and Goals
 
-StemForge takes a local audio file or one public YouTube video, decodes it once into a
+Warblekit takes a local audio file or one public YouTube video, decodes it once into a
 canonical WAV, and runs it through Demucs, Rubber Band, and FFmpeg without sending audio
 anywhere. The window stays interactive while a Job runs, every Job is cancellable, and a
 restart never destroys finished work.

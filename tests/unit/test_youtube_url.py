@@ -11,9 +11,9 @@ from pathlib import Path
 
 import pytest
 
-from stemforge import errors
-from stemforge.engines.youtube import YouTubeVideo, parse_youtube_url
-from stemforge.errors import StemForgeError
+from warblekit import errors
+from warblekit.engines.youtube import YouTubeVideo, parse_youtube_url
+from warblekit.errors import WarblekitError
 
 pytestmark = pytest.mark.unit
 
@@ -120,14 +120,14 @@ def test_an_id_may_contain_dashes_and_underscores() -> None:
     ],
 )
 def test_rejected_shapes_carry_the_field_level_code(raw: str, code: str) -> None:
-    with pytest.raises(StemForgeError) as caught:
+    with pytest.raises(WarblekitError) as caught:
         parse_youtube_url(raw)
 
     assert caught.value.code == code
 
 
 def test_the_parser_imports_no_network_or_yt_dlp() -> None:
-    module = sys.modules["stemforge.engines.youtube"]
+    module = sys.modules["warblekit.engines.youtube"]
     assert "yt_dlp" not in getattr(module, "__dict__", {})
     source = Path(module.__file__).read_text(encoding="utf-8")
     assert "\nimport yt_dlp" not in source

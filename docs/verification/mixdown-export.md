@@ -30,7 +30,7 @@ not a benchmark suite.
 | FFmpeg and ffprobe | system `n9.1` from `PATH` |
 | FFmpeg and ffprobe (bundled) | pinned `n9.0.2-982-g836df4e858` |
 | Data | `/dev/sda1` |
-| App code | the `stemforge` package in this checkout |
+| App code | the `warblekit` package in this checkout |
 
 ## Procedure
 

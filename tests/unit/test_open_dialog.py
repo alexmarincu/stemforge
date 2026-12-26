@@ -12,9 +12,9 @@ from pathlib import Path
 
 import pytest
 
-from stemforge import errors
-from stemforge.errors import StemForgeError
-from stemforge.integration.dialogs import (
+from warblekit import errors
+from warblekit.errors import WarblekitError
+from warblekit.integration.dialogs import (
     AUDIO_EXTENSIONS,
     AUDIO_FILE_TYPES,
     AUDIO_FILTER,
@@ -82,7 +82,7 @@ async def test_unsupported_extension_is_a_coded_selection_error(tmp_path: Path) 
     backend = FakeBackend([str(tmp_path / "notes.ogg")])
     dialog = NativeOpenDialog(backend=backend)
 
-    with pytest.raises(StemForgeError) as caught:
+    with pytest.raises(WarblekitError) as caught:
         await dialog.choose_audio_files()
 
     assert caught.value.code == errors.IMPORT_UNSUPPORTED_SOURCE

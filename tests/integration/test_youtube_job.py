@@ -21,16 +21,16 @@ from typing import Any
 
 import pytest
 
-from stemforge.application import ServiceEngines, WorkspaceService
-from stemforge.artifacts import ArtifactStore
-from stemforge.domain.waveform import WAVEFORM_BUCKET_COUNT
-from stemforge.engines.media import FfmpegTool
-from stemforge.engines.youtube import YtDlpImporter
-from stemforge.jobs import JobRunner, JobState
-from stemforge.pipeline.waveform import read_waveform_sidecar
-from stemforge.platform import binaries
-from stemforge.platform.paths import AppPaths
-from stemforge.settings import SettingsStore
+from warblekit.application import ServiceEngines, WorkspaceService
+from warblekit.artifacts import ArtifactStore
+from warblekit.domain.waveform import WAVEFORM_BUCKET_COUNT
+from warblekit.engines.media import FfmpegTool
+from warblekit.engines.youtube import YtDlpImporter
+from warblekit.jobs import JobRunner, JobState
+from warblekit.pipeline.waveform import read_waveform_sidecar
+from warblekit.platform import binaries
+from warblekit.platform.paths import AppPaths
+from warblekit.settings import SettingsStore
 
 pytestmark = pytest.mark.integration
 
@@ -50,7 +50,7 @@ def _guard_system_boundaries(no_external_network: None, monkeypatch: pytest.Monk
         del options
         raise AssertionError("tests must inject a YoutubeDL factory")
 
-    monkeypatch.setattr("stemforge.engines.youtube._default_youtube_dl", refuse_youtube_dl)
+    monkeypatch.setattr("warblekit.engines.youtube._default_youtube_dl", refuse_youtube_dl)
 
 
 @pytest.fixture(scope="session")

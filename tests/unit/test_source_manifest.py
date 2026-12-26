@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import pytest
 
-from stemforge.artifacts import SCHEMA_VERSION
-from stemforge.domain.models import OriginKind
+from warblekit.artifacts import SCHEMA_VERSION
+from warblekit.domain.models import OriginKind
 
 pytestmark = pytest.mark.unit
 
 
 def test_source_manifest_carries_the_store_schema_and_shared_fields() -> None:
-    from stemforge.pipeline.source_manifest import source_manifest
+    from warblekit.pipeline.source_manifest import source_manifest
 
     manifest = source_manifest(
         source_id="src-1",
@@ -39,7 +39,7 @@ def test_source_manifest_carries_the_store_schema_and_shared_fields() -> None:
 
 
 def test_source_manifest_adds_origin_specific_fields() -> None:
-    from stemforge.pipeline.source_manifest import source_manifest
+    from warblekit.pipeline.source_manifest import source_manifest
 
     manifest = source_manifest(
         source_id="yt-abc",

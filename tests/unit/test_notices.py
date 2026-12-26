@@ -27,7 +27,7 @@ from scripts.generate_notices import (
     release_problems,
 )
 
-import stemforge
+import warblekit
 
 pytestmark = pytest.mark.licensing
 
@@ -73,9 +73,9 @@ def test_every_lock_package_has_a_coverage_row(generated: GeneratedTree) -> None
     missing = [package["name"] for package in _lock_packages() if package["name"] not in rows]
     assert missing == []
     versionless = [package["name"] for package in _lock_packages() if "version" not in package]
-    assert versionless == ["stemforge"]
+    assert versionless == ["warblekit"]
     for package in _lock_packages():
-        expected = str(package["version"]) if "version" in package else stemforge.__version__
+        expected = str(package["version"]) if "version" in package else warblekit.__version__
         assert rows[package["name"]] == expected
 
 
@@ -227,8 +227,8 @@ def test_placeholder_values_are_rejected() -> None:
     assert release_problems(good) == ()
 
     for field, value in (
-        ("repo_url", "https://CHANGEME.invalid/stemforge"),
-        ("releases_url", "https://example.com/stemforge/releases"),
+        ("repo_url", "https://CHANGEME.invalid/warblekit"),
+        ("releases_url", "https://example.com/warblekit/releases"),
         ("source_offer_contact", ""),
     ):
         broken = load_release(

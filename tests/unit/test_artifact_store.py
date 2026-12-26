@@ -12,9 +12,9 @@ from uuid import uuid4
 
 import pytest
 
-from stemforge.artifacts import ArtifactStore
-from stemforge.errors import StemForgeError
-from stemforge.platform.paths import AppPaths
+from warblekit.artifacts import ArtifactStore
+from warblekit.errors import WarblekitError
+from warblekit.platform.paths import AppPaths
 
 
 @pytest.fixture
@@ -298,7 +298,7 @@ def test_a_routine_lookup_never_reads_audio_bytes(
     def unexpected(path: Path) -> str:
         raise AssertionError(f"lookup read {path}")
 
-    monkeypatch.setattr("stemforge.artifacts._sha256_file", unexpected)
+    monkeypatch.setattr("warblekit.artifacts._sha256_file", unexpected)
 
     assert store.find_source("abc123") is not None
 
@@ -442,9 +442,9 @@ def test_oserror_during_commit_is_wrapped_as_permission_denied(
     def refuse(source: object, destination: object) -> None:
         raise PermissionError(13, "denied")
 
-    monkeypatch.setattr("stemforge.artifacts.os.replace", refuse)
+    monkeypatch.setattr("warblekit.artifacts.os.replace", refuse)
 
-    with pytest.raises(StemForgeError) as caught:
+    with pytest.raises(WarblekitError) as caught:
         store.commit_source(
             staging,
             "abc123",
@@ -464,9 +464,9 @@ def test_enospc_is_wrapped_as_disk_full(
     def full(source: object, destination: object) -> None:
         raise OSError(28, "No space left on device")
 
-    monkeypatch.setattr("stemforge.artifacts.os.replace", full)
+    monkeypatch.setattr("warblekit.artifacts.os.replace", full)
 
-    with pytest.raises(StemForgeError) as caught:
+    with pytest.raises(WarblekitError) as caught:
         store.commit_source(
             staging,
             "abc123",
@@ -646,9 +646,9 @@ def test_manifest_is_written_last_and_a_failed_promotion_is_invisible(
             raise PermissionError(13, "simulated crash before promotion")
         real_replace(source, destination)
 
-    monkeypatch.setattr("stemforge.artifacts.os.replace", fail_on_promotion)
+    monkeypatch.setattr("warblekit.artifacts.os.replace", fail_on_promotion)
 
-    with pytest.raises(StemForgeError):
+    with pytest.raises(WarblekitError):
         store.commit_source(
             staging,
             "abc123",
@@ -958,7 +958,7 @@ def test_cache_full_is_raised_when_everything_left_is_live(store: ArtifactStore)
     store.retain("first")
     store.retain("second")
 
-    with pytest.raises(StemForgeError) as caught:
+    with pytest.raises(WarblekitError) as caught:
         store.enforce_cap()
 
     assert caught.value.code == "storage.cache_full"
@@ -1000,7 +1000,7 @@ def test_cache_full_counts_the_reservation_against_live_sets(store: ArtifactStor
     store = ArtifactStore(store.paths, cap_bytes=size)
     store.retain("live")
 
-    with pytest.raises(StemForgeError) as caught:
+    with pytest.raises(WarblekitError) as caught:
         store.enforce_cap(1)
 
     assert caught.value.code == "storage.cache_full"
@@ -1134,11 +1134,11 @@ def test_clear_cache_keeps_live_work_and_clears_tool_caches(store: ArtifactStore
 
 
 @pytest.mark.unit
-def test_stemforge_home_fully_isolates_the_store(
+def test_warblekit_home_fully_isolates_the_store(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     home = tmp_path / "portable"
-    monkeypatch.setenv("STEMFORGE_HOME", str(home))
+    monkeypatch.setenv("WARBLEKIT_HOME", str(home))
     store = ArtifactStore()
 
     artifact = _commit_source(store, "abc123")

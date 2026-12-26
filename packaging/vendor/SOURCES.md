@@ -12,12 +12,12 @@ configure line recorded in the lock.
 
 ## Written offer
 
-StemForge offers, under GPL-3.0-only section 6(b), the complete corresponding
+Warblekit offers, under GPL-3.0-only section 6(b), the complete corresponding
 source for every GPL-licensed binary it ships. This written offer is valid for
 **three years** from the release date and is fulfilled from the release page.
-Send requests to <https://github.com/alexmarincu/stemforge/issues>.
+Send requests to <https://github.com/alexmarincu/warblekit/issues>.
 
-Release page: <https://github.com/alexmarincu/stemforge/releases>.
+Release page: <https://github.com/alexmarincu/warblekit/releases>.
 
 ## Components
 

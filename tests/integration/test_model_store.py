@@ -2,7 +2,7 @@
 
 The "server" is a file in ``tmp_path``; the transport streams its bytes through
 the same hashing, partial, ``os.replace``, and marker path production uses. No
-test opens a socket, and every write stays under ``STEMFORGE_HOME``.
+test opens a socket, and every write stays under ``WARBLEKIT_HOME``.
 """
 
 from __future__ import annotations
@@ -14,18 +14,18 @@ from pathlib import Path
 
 import pytest
 
-from stemforge import errors
-from stemforge.application import WorkspaceService
-from stemforge.artifacts import ArtifactStore
-from stemforge.domain.models import JobState
-from stemforge.errors import StemForgeError
-from stemforge.models import ModelSpec, ModelStore, ModelWeightFile
-from stemforge.platform.paths import AppPaths
-from stemforge.settings import SettingsStore
+from warblekit import errors
+from warblekit.application import WorkspaceService
+from warblekit.artifacts import ArtifactStore
+from warblekit.domain.models import JobState
+from warblekit.errors import WarblekitError
+from warblekit.models import ModelSpec, ModelStore, ModelWeightFile
+from warblekit.platform.paths import AppPaths
+from warblekit.settings import SettingsStore
 
 pytestmark = pytest.mark.integration
 
-PAYLOAD = (b"stemforge-model-integration\n" * 65_536)[: 2 * 1024 * 1024]
+PAYLOAD = (b"warblekit-model-integration\n" * 65_536)[: 2 * 1024 * 1024]
 PAYLOAD_SHA256 = hashlib.sha256(PAYLOAD).hexdigest()
 
 
@@ -83,7 +83,7 @@ def _spec(size: int, sha256: str) -> ModelSpec:
 @pytest.fixture
 def home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> tuple[AppPaths, Path]:
     portable = tmp_path / "portable"
-    monkeypatch.setenv("STEMFORGE_HOME", str(portable))
+    monkeypatch.setenv("WARBLEKIT_HOME", str(portable))
     paths = AppPaths.from_environment().ensure()
     return paths, portable
 
@@ -147,7 +147,7 @@ def _commit_separation(store: ArtifactStore, source_id: str) -> None:
     )
 
 
-def test_model_store_lives_under_stemforge_home(
+def test_model_store_lives_under_warblekit_home(
     home: tuple[AppPaths, Path], payload_file: Path
 ) -> None:
     paths, portable = home
@@ -184,7 +184,7 @@ def test_consent_is_persisted_before_the_job_downloads(
     paths, _ = home
     service = _service(paths)
 
-    with pytest.raises(StemForgeError) as refused:
+    with pytest.raises(WarblekitError) as refused:
         service.install_model(transport=_file_transport(payload_file))
     assert refused.value.code == errors.SEPARATION_MODEL_MISSING
     assert refused.value.detail == "reason=consent"
@@ -215,7 +215,7 @@ def test_tampering_after_install_is_caught_before_use(
     tampered[-1] ^= 0x01
     service.models.path().write_bytes(bytes(tampered))
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         service.models.require_verified()
     assert raised.value.code == errors.SEPARATION_MODEL_MISSING
     assert raised.value.detail == "reason=checksum"

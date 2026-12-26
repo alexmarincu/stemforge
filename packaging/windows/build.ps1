@@ -7,13 +7,13 @@
 #   2. requires the complete pinned vendor tree;
 #   3. requires the licence tree for a release build, unless the
 #      explicit non-release `-AllowLicencePending` switch is given;
-#   4. generates the version resource from stemforge.__version__;
-#   5. runs PyInstaller with packaging/pyinstaller/stemforge_windows.spec;
+#   4. generates the version resource from warblekit.__version__;
+#   5. runs PyInstaller with packaging/pyinstaller/warblekit_windows.spec;
 #   6. copies vendor/, the licence tree, and README.txt beside _internal/;
 #   7. runs packaging/windows/verify_bundle.py.
 #
 # vendor/, dist/, and build/ are git-ignored. A failure never leaves a
-# half-assembled bundle behind: the previous dist/StemForge is removed first.
+# half-assembled bundle behind: the previous dist/Warblekit is removed first.
 [CmdletBinding()]
 param(
     [string]$Version,
@@ -28,20 +28,20 @@ $ProgressPreference = 'SilentlyContinue'
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $Python = Join-Path $RepoRoot '.venv\Scripts\python.exe'
 $Dist = Join-Path $RepoRoot 'dist'
-$Bundle = Join-Path $Dist 'StemForge'
+$Bundle = Join-Path $Dist 'Warblekit'
 $Work = Join-Path $RepoRoot 'build\pyinstaller'
 $Reports = Join-Path $RepoRoot 'build\windows'
-$Spec = Join-Path $RepoRoot 'packaging\pyinstaller\stemforge_windows.spec'
+$Spec = Join-Path $RepoRoot 'packaging\pyinstaller\warblekit_windows.spec'
 $Verify = Join-Path $RepoRoot 'packaging\windows\verify_bundle.py'
 
 if (-not (Test-Path -LiteralPath $Python -PathType Leaf)) {
     throw "missing $Python. Run 'uv sync --frozen --group build' from $RepoRoot first."
 }
 
-function Get-StemForgeVersion {
-    $value = (& $Python -c 'import stemforge; print(stemforge.__version__)' | Out-String).Trim()
+function Get-WarblekitVersion {
+    $value = (& $Python -c 'import warblekit; print(warblekit.__version__)' | Out-String).Trim()
     if ($LASTEXITCODE -ne 0 -or -not $value) {
-        throw 'cannot read stemforge.__version__ from the build environment'
+        throw 'cannot read warblekit.__version__ from the build environment'
     }
     return $value
 }
@@ -164,14 +164,14 @@ function Get-MissingLicence {
 }
 
 if (-not $Version) {
-    $Version = Get-StemForgeVersion
+    $Version = Get-WarblekitVersion
 }
 if ($Version -notmatch '^\d+\.\d+\.\d+$') {
     throw "version '$Version' is not a release semver (expected e.g. 1.2.3)"
 }
-$declared = Get-StemForgeVersion
+$declared = Get-WarblekitVersion
 if ($Version -ne $declared) {
-    throw "version '$Version' does not match stemforge.__version__ '$declared'"
+    throw "version '$Version' does not match warblekit.__version__ '$declared'"
 }
 
 Assert-CpuTorch
@@ -211,7 +211,7 @@ if ($LASTEXITCODE -ne 0) {
     throw 'packaging/windows/version_info.py failed'
 }
 Assert-File $versionFile 'the generated version resource'
-$env:STEMFORGE_VERSION_FILE = $versionFile
+$env:WARBLEKIT_VERSION_FILE = $versionFile
 
 Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $Bundle, $Work
 New-Item -ItemType Directory -Force -Path $Dist | Out-Null
@@ -222,9 +222,9 @@ if ($LASTEXITCODE -ne 0) {
     throw 'PyInstaller failed'
 }
 
-Assert-File (Join-Path $Bundle 'StemForge.exe') 'dist/StemForge/StemForge.exe'
-Assert-File (Join-Path $Bundle '_internal\vendor.lock.json') 'dist/StemForge/_internal/vendor.lock.json'
-Assert-File (Join-Path $Bundle '_internal\models\models.lock.json') 'dist/StemForge/_internal/models/models.lock.json'
+Assert-File (Join-Path $Bundle 'Warblekit.exe') 'dist/Warblekit/Warblekit.exe'
+Assert-File (Join-Path $Bundle '_internal\vendor.lock.json') 'dist/Warblekit/_internal/vendor.lock.json'
+Assert-File (Join-Path $Bundle '_internal\models\models.lock.json') 'dist/Warblekit/_internal/models/models.lock.json'
 
 $bundleVendor = Join-Path $Bundle 'vendor'
 New-Item -ItemType Directory -Force -Path $bundleVendor | Out-Null

@@ -17,7 +17,7 @@ HARNESS = """
 import sys
 import time
 from pathlib import Path
-from stemforge.platform.instance import InstanceLock
+from warblekit.platform.instance import InstanceLock
 
 lock = InstanceLock(Path(sys.argv[1]))
 acquired = lock.acquire()

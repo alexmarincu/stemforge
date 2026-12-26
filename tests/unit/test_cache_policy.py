@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from stemforge.artifacts import CACHE_KIND_RENDER, CACHE_KIND_SOURCE, CacheEntry, plan_evictions
+from warblekit.artifacts import CACHE_KIND_RENDER, CACHE_KIND_SOURCE, CacheEntry, plan_evictions
 
 
 def _entry(
@@ -155,7 +155,7 @@ def test_reserved_room_with_everything_live_reports_over_cap() -> None:
 def test_disk_estimate_math_is_pinned() -> None:
     from math import ceil
 
-    from stemforge.artifacts import (
+    from warblekit.artifacts import (
         MIB,
         estimate_export_bytes,
         estimate_import_bytes,
@@ -182,7 +182,7 @@ def test_disk_estimate_math_is_pinned() -> None:
         5 * (pcm + preview) * minutes * 1.2
     )
     assert estimate_export_bytes(minutes * 60) == ceil(15_900_000 * minutes * 1.2 + 64 * MIB)
-    from stemforge.models import default_spec
+    from warblekit.models import default_spec
 
     assert estimate_model_install_bytes(default_spec()) == 2 * 84_025_440 + 256 * MIB
     assert free_space_requirement(1000) == 1024**3
@@ -192,7 +192,7 @@ def test_disk_estimate_math_is_pinned() -> None:
 
 @pytest.mark.unit
 def test_estimates_reject_negative_or_missing_inputs() -> None:
-    from stemforge.artifacts import estimate_import_bytes, estimate_render_bytes
+    from warblekit.artifacts import estimate_import_bytes, estimate_render_bytes
 
     with pytest.raises(ValueError, match="duration"):
         estimate_import_bytes(-1)
@@ -209,13 +209,13 @@ def test_require_free_space_uses_the_floor_and_raises_disk_full(
     import shutil
     from collections import namedtuple
 
-    from stemforge.artifacts import require_free_space
-    from stemforge.errors import StemForgeError
+    from warblekit.artifacts import require_free_space
+    from warblekit.errors import WarblekitError
 
     Usage = namedtuple("Usage", "total used free")
     monkeypatch.setattr(shutil, "disk_usage", lambda path: Usage(10**12, 0, 500 * 1024**2))
 
-    with pytest.raises(StemForgeError) as caught:
+    with pytest.raises(WarblekitError) as caught:
         require_free_space(tmp_path, 1024)
 
     assert caught.value.code == "storage.disk_full"
@@ -233,8 +233,8 @@ def test_export_space_checks_measure_the_volume_and_skip_the_one_gib_floor(
     import shutil
     from collections import namedtuple
 
-    from stemforge.artifacts import estimate_export_bytes, require_free_space
-    from stemforge.errors import StemForgeError
+    from warblekit.artifacts import estimate_export_bytes, require_free_space
+    from warblekit.errors import WarblekitError
 
     Usage = namedtuple("Usage", "total used free")
     free = 100 * 1024**2
@@ -244,7 +244,7 @@ def test_export_space_checks_measure_the_volume_and_skip_the_one_gib_floor(
 
     require_free_space(tmp_path, estimate, floor=0)
 
-    with pytest.raises(StemForgeError) as caught:
+    with pytest.raises(WarblekitError) as caught:
         require_free_space(tmp_path, free + 1, floor=0)
 
     assert caught.value.code == "storage.disk_full"
@@ -252,7 +252,7 @@ def test_export_space_checks_measure_the_volume_and_skip_the_one_gib_floor(
     assert caught.value.context["required"] == free + 1
 
     # With the default floor the same volume is short by the one GiB reserve.
-    with pytest.raises(StemForgeError) as floored:
+    with pytest.raises(WarblekitError) as floored:
         require_free_space(tmp_path, estimate)
 
     assert floored.value.code == "storage.disk_full"

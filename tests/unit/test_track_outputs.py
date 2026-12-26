@@ -11,10 +11,10 @@ import pytest
 from tests.unit.artifact_fixtures import commit_source as _commit_source
 from tests.unit.artifact_fixtures import file_entry as _file_entry
 
-from stemforge.application import WorkspaceService
-from stemforge.application.identity import separation_key
-from stemforge.artifacts import ArtifactStore
-from stemforge.domain.display import (
+from warblekit.application import WorkspaceService
+from warblekit.application.identity import separation_key
+from warblekit.artifacts import ArtifactStore
+from warblekit.domain.display import (
     ORIGINAL_LABEL_KEY,
     RENDER_LABEL_KEY,
     RENDER_SHIFT_SPEED_LABEL_KEY,
@@ -23,10 +23,10 @@ from stemforge.domain.display import (
     LabelRef,
     role_label_key,
 )
-from stemforge.domain.models import OriginKind, RenderScope, Source, SourceMetadata, Track
-from stemforge.domain.workspace import Workspace
-from stemforge.platform.paths import AppPaths
-from stemforge.settings import SettingsStore
+from warblekit.domain.models import OriginKind, RenderScope, Source, SourceMetadata, Track
+from warblekit.domain.workspace import Workspace
+from warblekit.platform.paths import AppPaths
+from warblekit.settings import SettingsStore
 
 pytestmark = pytest.mark.unit
 

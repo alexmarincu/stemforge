@@ -8,15 +8,15 @@ from pathlib import Path
 
 import pytest
 
-from stemforge import errors
-from stemforge.artifacts import ArtifactStore
-from stemforge.domain.cancellation import CancelToken
-from stemforge.domain.models import JobKind
-from stemforge.engines.youtube import parse_youtube_url
-from stemforge.errors import StemForgeError
-from stemforge.jobs.job import JobContext
-from stemforge.pipeline.youtube_job import run_youtube_import
-from stemforge.platform.paths import AppPaths
+from warblekit import errors
+from warblekit.artifacts import ArtifactStore
+from warblekit.domain.cancellation import CancelToken
+from warblekit.domain.models import JobKind
+from warblekit.engines.youtube import parse_youtube_url
+from warblekit.errors import WarblekitError
+from warblekit.jobs.job import JobContext
+from warblekit.pipeline.youtube_job import run_youtube_import
+from warblekit.platform.paths import AppPaths
 
 pytestmark = pytest.mark.unit
 
@@ -75,14 +75,14 @@ def _store_with_broken_native(tmp_path: Path) -> tuple[ArtifactStore, Path]:
 
 class _NoNetwork:
     def resolve(self, *args: object, **kwargs: object) -> None:
-        raise StemForgeError(errors.IMPORT_NETWORK, "network is not available in this test")
+        raise WarblekitError(errors.IMPORT_NETWORK, "network is not available in this test")
 
 
 @pytest.mark.unit
 def test_a_native_hash_mismatch_deletes_the_broken_cache_entry(tmp_path: Path) -> None:
     store, source_dir = _store_with_broken_native(tmp_path)
 
-    with pytest.raises(StemForgeError) as caught:
+    with pytest.raises(WarblekitError) as caught:
         run_youtube_import(
             _context(),
             VIDEO,

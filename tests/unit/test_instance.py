@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from stemforge.platform.instance import InstanceAlreadyRunning, InstanceLock
+from warblekit.platform.instance import InstanceAlreadyRunning, InstanceLock
 
 
 @pytest.mark.unit

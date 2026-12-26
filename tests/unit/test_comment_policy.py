@@ -17,7 +17,7 @@ import pytest
 pytestmark = pytest.mark.unit
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-APPLICATION = REPO_ROOT / "src" / "stemforge" / "application"
+APPLICATION = REPO_ROOT / "src" / "warblekit" / "application"
 
 # A work item is not a location in this repository; nothing here can resolve
 # one. The policy is about pointers, not about the words.

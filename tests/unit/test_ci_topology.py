@@ -62,10 +62,10 @@ FULL_SYNC_JOBS = ("integration-linux", "licensing", "frozen-linux")
 
 # The coverage job's two commands.
 CORE_COVERAGE_INCLUDE = (
-    "src/stemforge/domain/*,src/stemforge/jobs/*,src/stemforge/artifacts.py,"
-    "src/stemforge/pipeline/*,src/stemforge/engines/*,src/stemforge/settings.py,"
-    "src/stemforge/application/*,src/stemforge/worker_protocol.py,"
-    "src/stemforge/errors.py"
+    "src/warblekit/domain/*,src/warblekit/jobs/*,src/warblekit/artifacts.py,"
+    "src/warblekit/pipeline/*,src/warblekit/engines/*,src/warblekit/settings.py,"
+    "src/warblekit/application/*,src/warblekit/worker_protocol.py,"
+    "src/warblekit/errors.py"
 )
 COVERAGE_PRODUCERS = {
     "unit-linux": ".coverage.unit-linux",
@@ -74,7 +74,7 @@ COVERAGE_PRODUCERS = {
 }
 
 # Recorded topology for the release workflow.
-RELEASE_WORKFLOW_SHA256 = "9cd159b1dd2990561569c755c5d5ed971e0c936ad709d84515d2819b5a537b5c"
+RELEASE_WORKFLOW_SHA256 = "ec175198a32f4aa284d7fb9810305266b3bc72ece61b66b0ff1f9e0fbf496249"
 
 
 def _load(path: Path) -> dict[str, Any]:
@@ -299,7 +299,7 @@ def test_lint_keeps_every_coverage_gate(ci: dict[str, Any]) -> None:
     for gate in (
         "uv run ruff format --check .",
         "uv run ruff check .",
-        "uv run mypy src/stemforge",
+        "uv run mypy src/warblekit",
         "uv run lint-imports",
         "uv lock --check",
         "shellcheck -x",

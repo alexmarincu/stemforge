@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from stemforge.domain.section import (
+from warblekit.domain.section import (
     SECTION_ARROW_SAMPLES,
     SECTION_DRAG_SAMPLES,
     SECTION_MIN_SAMPLES,

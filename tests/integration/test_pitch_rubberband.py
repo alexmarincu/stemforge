@@ -24,19 +24,19 @@ from pathlib import Path
 
 import pytest
 
-from stemforge import errors
-from stemforge.artifacts import ArtifactStore
-from stemforge.domain.cancellation import CancelToken
-from stemforge.domain.models import JobKind, RenderScope
-from stemforge.domain.waveform import WAVEFORM_BUCKET_COUNT, waveform_role
-from stemforge.engines.media import FfmpegTool
-from stemforge.engines.pitch import RubberBandEngine, file_sha256, shifted_frequency
-from stemforge.errors import JobCancelled, StemForgeError
-from stemforge.jobs.job import JobContext
-from stemforge.pipeline.pitch_job import PitchRenderSet, find_pitch_render, run_pitch_job
-from stemforge.pipeline.waveform import read_waveform_sidecar
-from stemforge.platform import binaries
-from stemforge.platform.paths import AppPaths
+from warblekit import errors
+from warblekit.artifacts import ArtifactStore
+from warblekit.domain.cancellation import CancelToken
+from warblekit.domain.models import JobKind, RenderScope
+from warblekit.domain.waveform import WAVEFORM_BUCKET_COUNT, waveform_role
+from warblekit.engines.media import FfmpegTool
+from warblekit.engines.pitch import RubberBandEngine, file_sha256, shifted_frequency
+from warblekit.errors import JobCancelled, WarblekitError
+from warblekit.jobs.job import JobContext
+from warblekit.pipeline.pitch_job import PitchRenderSet, find_pitch_render, run_pitch_job
+from warblekit.pipeline.waveform import read_waveform_sidecar
+from warblekit.platform import binaries
+from warblekit.platform.paths import AppPaths
 
 pytestmark = pytest.mark.integration
 
@@ -141,7 +141,7 @@ def rubberband_path() -> Path:
     if resolved is None:  # pragma: no cover - layer prerequisite
         pytest.fail(
             "Rubber Band 4.0.0 is required for this layer: install it or point "
-            "STEMFORGE_RUBBERBAND at the CLI"
+            "WARBLEKIT_RUBBERBAND at the CLI"
         )
     return resolved
 
@@ -351,7 +351,7 @@ def test_progress_is_monotonic_and_covers_both_passes(
 def test_missing_rubberband_is_a_coded_error(tmp_path: Path, media: FfmpegTool, tone: Path) -> None:
     engine = RubberBandEngine(rubberband_path=tmp_path / "no-such-rubberband", media=media)
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         engine.shift(
             tone,
             tmp_path / "out.wav",
@@ -372,7 +372,7 @@ def test_a_truncated_input_fails_with_a_coded_error_and_leaves_no_partial(
     truncated.write_bytes(tone.read_bytes()[:30_000])
     output = tmp_path / "out.wav"
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         engine.shift(
             truncated,
             output,
@@ -442,7 +442,7 @@ def commit_source(store: ArtifactStore, canonical: Path, source_id: str = "src-t
             "kind": "source",
             "source_id": source_id,
             "created_at": datetime(2026, 11, 16, 12, 0, tzinfo=UTC).isoformat(),
-            "metadata": {"title": "Pitch Fixture", "artist": "StemForge Tests"},
+            "metadata": {"title": "Pitch Fixture", "artist": "Warblekit Tests"},
             "files": [_entry(target, "canonical")],
         },
     )
@@ -519,7 +519,7 @@ def render(
         speed_percent=speed_percent,
         scope=scope,
         title="Pitch Fixture",
-        artist="StemForge Tests",
+        artist="Warblekit Tests",
     )
 
 
@@ -900,7 +900,7 @@ def test_a_missing_rubberband_fails_the_job_without_staging(
     source_id = commit_source(store, tone)
     missing = RubberBandEngine(rubberband_path=tmp_path / "no-such-rubberband", media=media)
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         render(
             store,
             missing,  # type: ignore[arg-type]
@@ -925,7 +925,7 @@ def test_a_broken_binary_override_is_coded_as_engine_missing(
     monkeypatch.setenv(binaries.RUBBERBAND_ENV, str(tmp_path / "gone"))
     engine = RubberBandEngine(media=media)
 
-    with pytest.raises(StemForgeError) as raised:
+    with pytest.raises(WarblekitError) as raised:
         engine.shift(
             tone,
             tmp_path / "out.wav",

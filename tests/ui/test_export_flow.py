@@ -33,31 +33,31 @@ from media_fake import FakeMedia
 from nicegui.testing.user_simulation import user_simulation
 from waits import NOT_SEE_RETRIES, SEE_RETRIES, finish_jobs, poll_page, settle_ui, wait_until
 
-from stemforge import errors, i18n
-from stemforge.application import (
+from warblekit import errors, i18n
+from warblekit.application import (
     ExportBatchItem,
     ExportBatchItemState,
     ExportBatchResult,
     ServiceEngines,
     WorkspaceService,
 )
-from stemforge.artifacts import ArtifactStore
-from stemforge.domain.display import EXPORT_SHIFTED_LABEL_KEY, ORIGINAL_LABEL_KEY, LabelRef
-from stemforge.domain.section import Section
-from stemforge.engines.media import ExportFormat
-from stemforge.errors import StemForgeError
-from stemforge.integration.dialogs import (
+from warblekit.artifacts import ArtifactStore
+from warblekit.domain.display import EXPORT_SHIFTED_LABEL_KEY, ORIGINAL_LABEL_KEY, LabelRef
+from warblekit.domain.section import Section
+from warblekit.engines.media import ExportFormat
+from warblekit.errors import WarblekitError
+from warblekit.integration.dialogs import (
     NATIVE_SAVE_FILTERS,
     SAVE_FILTERS,
     NativeSaveDialog,
     normalize_selected_paths,
 )
-from stemforge.jobs.runner import JobRunner
-from stemforge.pipeline import save_original_job
-from stemforge.platform.paths import AppPaths
-from stemforge.settings import SettingsStore
-from stemforge.ui import formatting, page
-from stemforge.ui.components.export import (
+from warblekit.jobs.runner import JobRunner
+from warblekit.pipeline import save_original_job
+from warblekit.platform.paths import AppPaths
+from warblekit.settings import SettingsStore
+from warblekit.ui import formatting, page
+from warblekit.ui.components.export import (
     ExportBatchNotice,
     ExportBatchSpec,
     ExportBatchStatusBar,
@@ -570,7 +570,7 @@ async def test_a_failed_section_export_keeps_the_frozen_template_for_every_retry
 
         user.find(marker="section-export").click()
         await user.should_see(marker="export-sheet")
-        harness.media.encode_error = StemForgeError(
+        harness.media.encode_error = WarblekitError(
             errors.EXPORT_WRITE_FAILED,
             "forced destination failure",
             retryable=True,
@@ -804,7 +804,7 @@ async def test_peak_normalize_is_submitted_and_reused_by_retry(harness: Harness)
         destination = harness.root / "exports"
         destination.mkdir()
         harness.save_backend.results = [str(destination / "Normalized.wav")]
-        harness.media.encode_error = StemForgeError(
+        harness.media.encode_error = WarblekitError(
             errors.MEDIA_ENCODE_FAILED, "fake encode failure", retryable=True
         )
 
@@ -1213,7 +1213,7 @@ async def test_a_failed_section_export_keeps_the_section_and_retries_its_span(
         destination = harness.root / "exports"
         destination.mkdir()
         harness.save_backend.results = [str(destination / "Section.wav")]
-        harness.media.encode_error = StemForgeError(
+        harness.media.encode_error = WarblekitError(
             errors.MEDIA_ENCODE_FAILED, "fake encode failure", retryable=True
         )
 
@@ -1420,7 +1420,7 @@ async def test_a_submit_failure_is_inline_and_announced(
         harness.save_backend.results = [str(destination / "Song.wav")]
 
         def fail_submit(*args: object, **kwargs: object) -> None:
-            raise StemForgeError(errors.EXPORT_WRITE_FAILED, "injected submit failure")
+            raise WarblekitError(errors.EXPORT_WRITE_FAILED, "injected submit failure")
 
         monkeypatch.setattr(harness.service, "submit_export", fail_submit)
         await _open_sheet(user)
@@ -1444,7 +1444,7 @@ async def test_a_write_failure_is_inline_with_retry_and_leaves_no_file_or_partia
     harness: Harness,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from stemforge.pipeline import export_job
+    from warblekit.pipeline import export_job
 
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
@@ -1505,7 +1505,7 @@ async def test_an_encode_failure_is_coded_retryable_and_cleans_up(harness: Harne
         destination = harness.root / "exports"
         destination.mkdir()
         harness.save_backend.results = [str(destination / "Song.wav")]
-        harness.media.encode_error = StemForgeError(
+        harness.media.encode_error = WarblekitError(
             errors.MEDIA_ENCODE_FAILED,
             "fake encoder failure",
             detail="stderr tail",
@@ -1559,7 +1559,7 @@ async def test_a_full_destination_is_coded_with_the_export_action(
         destination.mkdir()
         harness.save_backend.results = [str(destination / "Song.wav")]
         monkeypatch.setattr(
-            "stemforge.artifacts.shutil.disk_usage",
+            "warblekit.artifacts.shutil.disk_usage",
             lambda _path: Usage(10**12, 10**12 - 1024, 1024),
         )
 
@@ -1591,7 +1591,7 @@ async def test_an_enospc_write_names_the_folder_and_needed_size(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The write-time ENOSPC path interpolates too."""
-    from stemforge.pipeline import export_job
+    from warblekit.pipeline import export_job
 
     async for user, workspace_page in _open_page(harness):
         await _import(harness, user, workspace_page)
@@ -2360,8 +2360,8 @@ async def test_a_slowed_stems_batch_names_the_pair_and_records_rendered_duration
     harness: Harness,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from stemforge.pipeline import export_batch_job
-    from stemforge.pipeline.export_names import required_export_space
+    from warblekit.pipeline import export_batch_job
+    from warblekit.pipeline.export_names import required_export_space
 
     requested: list[int] = []
 
@@ -2492,7 +2492,7 @@ async def test_a_destination_failure_stops_the_batch_and_choosing_a_folder_resum
     harness: Harness,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from stemforge.pipeline import export_job
+    from warblekit.pipeline import export_job
 
     async for user, workspace_page in _open_page(harness):
         track_id = await _import(harness, user, workspace_page)
@@ -2659,7 +2659,7 @@ async def test_a_full_destination_refuses_the_batch_before_any_file(
         await user.should_see(marker="output-export-vocals")
 
         monkeypatch.setattr(
-            "stemforge.artifacts.shutil.disk_usage",
+            "warblekit.artifacts.shutil.disk_usage",
             lambda _path: Usage(10**12, 10**12 - 1024, 1024),
         )
         user.find(marker="outputs-export-all").click()

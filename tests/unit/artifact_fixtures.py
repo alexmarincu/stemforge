@@ -6,8 +6,8 @@ import hashlib
 import json
 from collections.abc import Mapping
 
-from stemforge.artifacts import ArtifactStore, RenderArtifact, SourceArtifact
-from stemforge.domain.waveform import (
+from warblekit.artifacts import ArtifactStore, RenderArtifact, SourceArtifact
+from warblekit.domain.waveform import (
     WAVEFORM_BUCKET_COUNT,
     Waveform,
     waveform_document,

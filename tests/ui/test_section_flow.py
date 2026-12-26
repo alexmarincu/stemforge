@@ -21,17 +21,17 @@ from nicegui.testing.user_simulation import user_simulation
 from tests import js_runtime
 from waits import SEE_RETRIES, settle_ui
 
-from stemforge.application import ServiceEngines, WorkspaceService
-from stemforge.artifacts import ArtifactStore
-from stemforge.domain.models import OriginKind, Source, SourceMetadata, Track
-from stemforge.domain.roles import STEM_ROLES, presentation_roles
-from stemforge.domain.waveform import Waveform, waveform_document, waveform_role
-from stemforge.domain.workspace import Workspace
-from stemforge.platform import preflight
-from stemforge.platform.paths import AppPaths
-from stemforge.settings import SettingsStore
-from stemforge.ui import page
-from stemforge.ui.components import section as section_component
+from warblekit.application import ServiceEngines, WorkspaceService
+from warblekit.artifacts import ArtifactStore
+from warblekit.domain.models import OriginKind, Source, SourceMetadata, Track
+from warblekit.domain.roles import STEM_ROLES, presentation_roles
+from warblekit.domain.waveform import Waveform, waveform_document, waveform_role
+from warblekit.domain.workspace import Workspace
+from warblekit.platform import preflight
+from warblekit.platform.paths import AppPaths
+from warblekit.settings import SettingsStore
+from warblekit.ui import page
+from warblekit.ui.components import section as section_component
 
 pytestmark = pytest.mark.ui
 

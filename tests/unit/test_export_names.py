@@ -7,11 +7,11 @@ from pathlib import Path
 
 import pytest
 
-from stemforge.domain.export_template import (
+from warblekit.domain.export_template import (
     DEFAULT_EXPORT_FILENAME_TEMPLATE,
     ExportFilenameTemplateError,
 )
-from stemforge.pipeline.export_names import (
+from warblekit.pipeline.export_names import (
     MAX_BASE_CHARS,
     MAX_FILENAME_BYTES,
     ROLE_LABELS,

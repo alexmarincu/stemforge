@@ -23,15 +23,15 @@ from nicegui import ui
 from nicegui.testing.user_simulation import user_simulation
 from waits import NOT_SEE_RETRIES, SEE_RETRIES, finish_jobs, poll_page
 
-from stemforge import errors, i18n
-from stemforge.application import ServiceEngines, WorkspaceService
-from stemforge.artifacts import ArtifactStore
-from stemforge.domain.cancellation import CancelToken
-from stemforge.errors import StemForgeError
-from stemforge.jobs.runner import JobRunner
-from stemforge.platform.paths import AppPaths
-from stemforge.settings import SettingsStore
-from stemforge.ui import page
+from warblekit import errors, i18n
+from warblekit.application import ServiceEngines, WorkspaceService
+from warblekit.artifacts import ArtifactStore
+from warblekit.domain.cancellation import CancelToken
+from warblekit.errors import WarblekitError
+from warblekit.jobs.runner import JobRunner
+from warblekit.platform.paths import AppPaths
+from warblekit.settings import SettingsStore
+from warblekit.ui import page
 
 pytestmark = pytest.mark.ui
 
@@ -41,7 +41,7 @@ DISCLAIMER = (
     "YouTube's Terms of Service prohibit downloading."
 )
 CONSENT_BODY = (
-    "StemForge downloads audio with yt-dlp, entirely on this machine. YouTube's Terms of "
+    "Warblekit downloads audio with yt-dlp, entirely on this machine. YouTube's Terms of "
     "Service prohibit downloading except where the law permits, and downloading may infringe "
     "copyright. Only continue if you have the right to use this content."
 )
@@ -65,7 +65,7 @@ class FakeYouTube:
             self.started.set()
             self.gate.wait(10)
         cancel.check()
-        raise StemForgeError(
+        raise WarblekitError(
             errors.IMPORT_YOUTUBE_UNAVAILABLE,
             "fake YouTube adapter",
             detail="reason=unavailable",
@@ -245,7 +245,7 @@ async def test_consent_appears_once_then_persists_with_the_disclaimer(
         await user.should_not_see(marker="youtube-consent", retries=NOT_SEE_RETRIES)
         assert len(calls) == 2
         await finish_jobs(harness, user, workspace_page, expected_jobs=2)
-        assert "yt_dlp" not in getattr(sys.modules["stemforge.engines.youtube"], "__dict__", {})
+        assert "yt_dlp" not in getattr(sys.modules["warblekit.engines.youtube"], "__dict__", {})
 
         # A fresh page build reads the persisted acknowledgment and stays quiet.
         await user.open("/")
@@ -284,7 +284,7 @@ async def test_escape_abandons_only_the_attempt_and_the_consent_asks_again(
 async def test_decline_state_applies_even_when_the_callback_does_not_mutate_the_row(
     harness: Harness,
 ) -> None:
-    from stemforge.ui.components.youtube import YouTubeRow
+    from warblekit.ui.components.youtube import YouTubeRow
 
     row = YouTubeRow(harness.service, on_declined=lambda: None)
     simulation = user_simulation(root=row.build)

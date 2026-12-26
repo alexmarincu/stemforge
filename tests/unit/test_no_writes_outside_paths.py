@@ -1,4 +1,4 @@
-"""``--self-test`` writes only under ``STEMFORGE_HOME``."""
+"""``--self-test`` writes only under ``WARBLEKIT_HOME``."""
 
 from __future__ import annotations
 
@@ -15,10 +15,10 @@ def _isolated_environment(home: Path, *, fake_home: Path, xdg: Path, temp: Path)
     for key in list(env):
         if key.startswith("XDG_"):
             env.pop(key)
-    env.pop("STEMFORGE_LOG_LEVEL", None)
+    env.pop("WARBLEKIT_LOG_LEVEL", None)
     env.update(
         {
-            "STEMFORGE_HOME": str(home),
+            "WARBLEKIT_HOME": str(home),
             "HOME": str(fake_home),
             "USERPROFILE": str(fake_home),
             "APPDATA": str(fake_home / "AppData" / "Roaming"),
@@ -37,7 +37,7 @@ def _isolated_environment(home: Path, *, fake_home: Path, xdg: Path, temp: Path)
 
 
 @pytest.mark.unit
-def test_self_test_creates_nothing_outside_stemforge_home(tmp_path: Path) -> None:
+def test_self_test_creates_nothing_outside_warblekit_home(tmp_path: Path) -> None:
     home = tmp_path / "home"
     fake_home = tmp_path / "fake-home"
     xdg = tmp_path / "xdg"
@@ -49,7 +49,7 @@ def test_self_test_creates_nothing_outside_stemforge_home(tmp_path: Path) -> Non
     before = {path for path in tmp_path.rglob("*")}
 
     result = subprocess.run(
-        [sys.executable, "-m", "stemforge", "--self-test"],
+        [sys.executable, "-m", "warblekit", "--self-test"],
         cwd=work,
         env=_isolated_environment(home, fake_home=fake_home, xdg=xdg, temp=temp),
         capture_output=True,
@@ -72,7 +72,7 @@ def test_self_test_creates_nothing_outside_stemforge_home(tmp_path: Path) -> Non
     assert list(temp.iterdir()) == []
 
     assert (home / "config" / "settings.json").is_file()
-    assert (home / "logs" / "stemforge.log").is_file()
+    assert (home / "logs" / "warblekit.log").is_file()
     for directory in (
         home / "data",
         home / "cache",

@@ -1,7 +1,7 @@
 """Shared test configuration.
 
-``STEMFORGE_HOME`` is redirected to a session temporary directory before the first
-``stemforge`` import, so no test can write to a real user profile.
+``WARBLEKIT_HOME`` is redirected to a session temporary directory before the first
+``warblekit`` import, so no test can write to a real user profile.
 """
 
 from __future__ import annotations
@@ -17,12 +17,12 @@ from typing import Any
 import pytest
 from tests.nicegui_isolation import reset_nicegui_state
 
-_SESSION_TMP = tempfile.TemporaryDirectory(prefix="stemforge-tests-")
+_SESSION_TMP = tempfile.TemporaryDirectory(prefix="warblekit-tests-")
 SESSION_HOME = Path(_SESSION_TMP.name)
-os.environ["STEMFORGE_HOME"] = str(SESSION_HOME)
+os.environ["WARBLEKIT_HOME"] = str(SESSION_HOME)
 
-from stemforge import i18n  # noqa: E402
-from stemforge.platform.paths import AppPaths  # noqa: E402
+from warblekit import i18n  # noqa: E402
+from warblekit.platform.paths import AppPaths  # noqa: E402
 
 LAYER_MARKERS = frozenset({"unit", "integration", "ui", "licensing"})
 

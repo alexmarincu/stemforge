@@ -27,8 +27,8 @@ pytestmark = pytest.mark.unit
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 WINDOWS = PROJECT_ROOT / "packaging" / "windows"
-ISCC_FILE = WINDOWS / "stemforge.iss"
-SPEC_FILE = PROJECT_ROOT / "packaging" / "pyinstaller" / "stemforge_windows.spec"
+ISCC_FILE = WINDOWS / "warblekit.iss"
+SPEC_FILE = PROJECT_ROOT / "packaging" / "pyinstaller" / "warblekit_windows.spec"
 BUILD_PS1 = WINDOWS / "build.ps1"
 PACKAGE_PS1 = WINDOWS / "package.ps1"
 SMOKE_PS1 = WINDOWS / "smoke-test.ps1"
@@ -48,9 +48,9 @@ def _load(name: str, path: Path) -> ModuleType:
     return module
 
 
-VERIFY = _load("stemforge_verify_bundle", WINDOWS / "verify_bundle.py")
-SUMS = _load("stemforge_sha256sums", WINDOWS / "sha256sums.py")
-VERSION = _load("stemforge_version_info", WINDOWS / "version_info.py")
+VERIFY = _load("warblekit_verify_bundle", WINDOWS / "verify_bundle.py")
+SUMS = _load("warblekit_sha256sums", WINDOWS / "sha256sums.py")
+VERSION = _load("warblekit_version_info", WINDOWS / "version_info.py")
 
 
 def _text(path: Path) -> str:
@@ -97,12 +97,12 @@ def test_inno_installer_has_the_required_per_user_directives() -> None:
 
     assert setup["MinVersion"] == "10.0.19045"
     assert setup["PrivilegesRequired"] == "lowest"
-    assert setup["DefaultDirName"] == r"{localappdata}\Programs\StemForge"
+    assert setup["DefaultDirName"] == r"{localappdata}\Programs\Warblekit"
     assert setup["ArchitecturesInstallIn64BitMode"] == "x64compatible"
     assert setup["ArchitecturesAllowed"] == "x64compatible"
-    assert setup["SetupIconFile"] == r"..\..\src\stemforge\assets\stemforge.ico"
-    assert setup["OutputBaseFilename"] == "StemForge-{#Version}-win64-setup"
-    assert setup["UninstallDisplayIcon"] == r"{app}\StemForge.exe"
+    assert setup["SetupIconFile"] == r"..\..\src\warblekit\assets\warblekit.ico"
+    assert setup["OutputBaseFilename"] == "Warblekit-{#Version}-win64-setup"
+    assert setup["UninstallDisplayIcon"] == r"{app}\Warblekit.exe"
     assert setup["Compression"] == "lzma2/max"
     assert setup["SolidCompression"] == "yes"
     assert setup["CloseApplications"] == "yes"
@@ -137,8 +137,8 @@ def test_uninstaller_never_targets_the_user_data_directory() -> None:
     code = _section(text, "Code")
 
     if uninstall_delete:
-        assert not _has_line(uninstall_delete, r"{localappdata}\StemForge")
-    assert r"{localappdata}\StemForge" in text
+        assert not _has_line(uninstall_delete, r"{localappdata}\Warblekit")
+    assert r"{localappdata}\Warblekit" in text
     assert any("usPostUninstall" in line for line in code)
     assert any("DataDir" in line for line in code)
 
@@ -161,16 +161,16 @@ def test_windows_spec_is_windowed_with_icon_and_version_resource() -> None:
     text = _text(SPEC_FILE)
 
     assert "console=False" in text
-    assert 'icon=str(SRC / "assets" / "stemforge.ico")' in text
+    assert 'icon=str(SRC / "assets" / "warblekit.ico")' in text
     assert "version=str(_version_file)" in text
-    assert "STEMFORGE_VERSION_FILE" in text
+    assert "WARBLEKIT_VERSION_FILE" in text
     assert "version_info.py" in text
 
 
 def test_windows_spec_ships_the_locale_catalogs() -> None:
     text = _text(SPEC_FILE)
 
-    assert '(str(SRC / "i18n" / "catalogs"), "stemforge/i18n/catalogs")' in text
+    assert '(str(SRC / "i18n" / "catalogs"), "warblekit/i18n/catalogs")' in text
 
 
 def test_windows_spec_excludes_the_legacy_engine_and_keeps_edge_chromium() -> None:
@@ -199,7 +199,7 @@ def test_windows_spec_keeps_only_the_required_torch_bin_file() -> None:
 def test_build_script_fails_closed_on_vendor_and_licence_gates() -> None:
     text = _text(BUILD_PS1)
 
-    assert "packaging/pyinstaller/stemforge_windows.spec" in text.replace("\\", "/")
+    assert "packaging/pyinstaller/warblekit_windows.spec" in text.replace("\\", "/")
     assert "PyInstaller" in text
     assert "verify_bundle.py" in text
     assert "vendor\\ffmpeg\\ffmpeg.exe" in text
@@ -246,7 +246,7 @@ def test_smoke_script_runs_every_frozen_flag_and_uses_a_temporary_home() -> None
         assert flag in text
     assert "--install-model" in text
     assert "--accept-model-licence" in text
-    assert "STEMFORGE_HOME" in text
+    assert "WARBLEKIT_HOME" in text
     assert "GetTempPath" in text
     assert "wall_seconds" in text
     assert "separation.rss" in text
@@ -315,7 +315,7 @@ def test_webview2_bootstrapper_pin_is_the_verified_microsoft_mirror() -> None:
 
     assert lock["schema"] == 1
     assert lock["url"] == (
-        "https://github.com/alexmarincu/stemforge/releases/download/"
+        "https://github.com/alexmarincu/warblekit/releases/download/"
         "archive-pins-2026-12-18/MicrosoftEdgeWebview2Setup.exe"
     )
     assert lock["upstream_url"] == "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
@@ -328,20 +328,20 @@ def test_webview2_bootstrapper_pin_is_the_verified_microsoft_mirror() -> None:
 def test_windows_readme_names_the_data_path_smartscreen_and_webview2() -> None:
     text = _text(WINDOWS / "README.txt")
 
-    assert "%LOCALAPPDATA%\\StemForge" in text
+    assert "%LOCALAPPDATA%\\Warblekit" in text
     assert "SmartScreen" in text
     assert "unsigned" in text.lower()
     assert "WebView2" in text
     assert "SHA256SUMS" in text
-    assert "STEMFORGE_HOME" in text
+    assert "WARBLEKIT_HOME" in text
 
 
 _README_ROOT_NAMES = "data|config|cache|logs"
 _README_ROOT_ROW = re.compile(
     rf"(?m)^\s+(?P<root>{_README_ROOT_NAMES})\s+"
-    r"(?P<path>%LOCALAPPDATA%\\StemForge(?:\\Cache|\\Logs)?)\s+\S"
+    r"(?P<path>%LOCALAPPDATA%\\Warblekit(?:\\Cache|\\Logs)?)\s+\S"
 )
-_README_PHANTOM_ROOT = re.compile(rf"%LOCALAPPDATA%\\StemForge\\(?:{_README_ROOT_NAMES})\b")
+_README_PHANTOM_ROOT = re.compile(rf"%LOCALAPPDATA%\\Warblekit\\(?:{_README_ROOT_NAMES})\b")
 
 
 def _readme_data_root_rows(text: str) -> list[tuple[str, str]]:
@@ -355,10 +355,10 @@ def test_windows_readme_maps_each_data_root_to_its_documented_path() -> None:
 
     assert len(rows) == 4
     assert dict(rows) == {
-        "data": r"%LOCALAPPDATA%\StemForge",
-        "config": r"%LOCALAPPDATA%\StemForge",
-        "cache": r"%LOCALAPPDATA%\StemForge\Cache",
-        "logs": r"%LOCALAPPDATA%\StemForge\Logs",
+        "data": r"%LOCALAPPDATA%\Warblekit",
+        "config": r"%LOCALAPPDATA%\Warblekit",
+        "cache": r"%LOCALAPPDATA%\Warblekit\Cache",
+        "logs": r"%LOCALAPPDATA%\Warblekit\Logs",
     }
     assert not _README_PHANTOM_ROOT.search(text)
 
@@ -373,7 +373,7 @@ def test_version_info_renders_the_four_part_resource_and_strings() -> None:
     assert "prodvers=(9, 9, 9, 0)" in text
     assert "StringStruct('FileVersion', '9.9.9')" in text
     assert "StringStruct('ProductVersion', '9.9.9')" in text
-    assert "StringStruct('OriginalFilename', 'StemForge.exe')" in text
+    assert "StringStruct('OriginalFilename', 'Warblekit.exe')" in text
     assert "GPL-3.0-only" in text
     assert "StringTable(" in text
     assert "VarStruct('Translation', [1033, 1200])" in text
@@ -414,7 +414,7 @@ def test_sha256sums_is_sorted_gnu_format_and_verifies(tmp_path: Path) -> None:
 
 
 def test_sha256sums_detects_tampering(tmp_path: Path) -> None:
-    artifact = tmp_path / "StemForge-9.9.9-win64-setup.exe"
+    artifact = tmp_path / "Warblekit-9.9.9-win64-setup.exe"
     artifact.write_bytes(b"original")
     manifest = tmp_path / "SHA256SUMS"
     SUMS.write_manifest([artifact], manifest)
@@ -613,7 +613,7 @@ def _native_manifest(tmp_path: Path) -> Path:
 
 def _bundle(tmp_path: Path, *, licence: bool = True) -> Path:
     bundle = tmp_path / "bundle"
-    _write(bundle / "StemForge.exe", _fake_pe())
+    _write(bundle / "Warblekit.exe", _fake_pe())
     _write(bundle / "_internal" / "vendor.lock.json", b"{}")
     _write(bundle / "_internal" / "models" / "models.lock.json", b"{}")
     _write(bundle / "_internal" / "torch" / "lib" / "torch_cpu.dll")
@@ -641,8 +641,8 @@ def _bundle(tmp_path: Path, *, licence: bool = True) -> Path:
     )
     _write(
         bundle / "SOURCE_OFFER.md",
-        b"StemForge offers the corresponding source for three years from the release date. "
-        b"See https://github.com/alexmarincu/stemforge/issues.\n",
+        b"Warblekit offers the corresponding source for three years from the release date. "
+        b"See https://github.com/alexmarincu/warblekit/issues.\n",
     )
     _write(bundle / "LICENSES" / "README.md", b"# Licence texts\n")
     texts = {
@@ -832,7 +832,7 @@ def test_a_native_file_without_a_python_dependency_row_fails(tmp_path: Path) -> 
 
 def test_console_subsystem_fails_the_bundle(tmp_path: Path) -> None:
     bundle = _bundle(tmp_path)
-    (bundle / "StemForge.exe").write_bytes(_fake_pe(subsystem=3))
+    (bundle / "Warblekit.exe").write_bytes(_fake_pe(subsystem=3))
 
     report = _verify(tmp_path, bundle)
 
@@ -841,7 +841,7 @@ def test_console_subsystem_fails_the_bundle(tmp_path: Path) -> None:
 
 def test_missing_version_resource_fails_the_bundle(tmp_path: Path) -> None:
     bundle = _bundle(tmp_path)
-    (bundle / "StemForge.exe").write_bytes(_fake_pe(version_resource=False))
+    (bundle / "Warblekit.exe").write_bytes(_fake_pe(version_resource=False))
 
     report = _verify(tmp_path, bundle)
 
@@ -861,7 +861,7 @@ def test_budget_boundaries_are_450_and_380_mib_with_hard_fails() -> None:
 
 def test_artifact_budget_checks_use_the_actual_file_size(tmp_path: Path) -> None:
     bundle = _bundle(tmp_path)
-    zip_path = tmp_path / "StemForge-portable.zip"
+    zip_path = tmp_path / "Warblekit-portable.zip"
     with zip_path.open("wb") as handle:
         handle.truncate(451 * MIB)
 
